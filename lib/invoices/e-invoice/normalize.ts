@@ -29,10 +29,10 @@ import { computeInvoiceTotals, formatVatRate, lineTotalCents, parseQuantity, rat
 import { isValidSiren, isValidSiret, isValidVatNumber, normalizeIdentifier, normalizeVatNumber } from '@/lib/tiers/identifiers'
 import { REVERSE_CHARGE_LABELS, reverseChargeDefaultRateBp, reverseChargeCitation, reverseChargeOfCategories, selfAssessedDueAccountText } from '../reverse-charge'
 import { addIsoDays } from '@/lib/utils/date'
-import { purchaseInvoiceAccounts } from '@kledg/law'
 import * as Cgi269 from '@kledg/law/Cgi_269'
 import * as CibsL2143 from '@kledg/law/Cibs_l214_3'
-import { date } from '@kledg/law/valeurs'
+import { date, UNIT } from '@kledg/law/valeurs'
+import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
 import { fitsAmountColumn, formatCentsFr, parseCents } from '@/lib/utils/money'
 import type { EInvoiceLine, EInvoiceParseResult, EInvoiceParty, RawEInvoice, RawParty } from './types'
 
@@ -215,7 +215,7 @@ export function normalizeEInvoice(raw: RawEInvoice): EInvoiceParseResult {
   const depositAcquisition = typeCode === '386' && detected === 'INTRA_EU_ACQUISITION'
   const reverseCharge = depositAcquisition ? null : detected
   if (typeCode === '386') {
-    const advances = purchaseInvoiceAccounts('goodsOrServices').advancesPaid.number
+    const advances = String(factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)
     warnings.push(`Facture d’acompte : Kledg la comptabilise au compte ${advances} (avances et acomptes versés), sa TVA est déductible au paiement de l’acompte. Sur la facture définitive, déduisez l’acompte par une écriture.`)
   }
   if (depositAcquisition) {

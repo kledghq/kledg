@@ -8,10 +8,12 @@
  * thresholds by version of CGI ann. IV art. 4 J and the number of best-paid
  * persons (generalExpensesStatement), the boxes of the form
  * (form2067Lines, lib/general-expenses/rules.ts), and the labels of the
- * accounts (pcgAccount).
+ * accounts (Pcg_1131_1.compteDivisionnaire).
  */
 
-import { pcgAccount, type LawSource } from '@kledg/law'
+import type { LawSource } from '@kledg/law'
+import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import { listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const source = (label: string, id: string): LawSource => ({ label, url: `${LEGIFRANCE}${id}` })
@@ -43,8 +45,8 @@ export interface CategoryAccounts {
 // LAW-MISSING: the PCG accounts of each category of the relevé des frais généraux (CGI ann. IV art. 4 J and 4 K, PCG art. 932-1; no posting scheme in @kledg/law): provisional 641 pay, 6251 and 6256 travel, 6234 gifts, 6257 reception, none for vehicles and property
 export function generalExpensesAccounts(asOf: string): CategoryAccounts[] {
   const label = (number: string) => {
-    const account = pcgAccount(number, asOf)
-    return account.applicable && account.label ? account.label : number
+    const account = compteDivisionnaire(subdivisionIn(number, asOf))
+    return (account.applicable && account.dansLaListe && listLabel(number)) || number
   }
   const roots = (...numbers: string[]) => numbers.map((number) => ({ number, label: label(number) }))
   return [

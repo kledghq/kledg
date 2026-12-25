@@ -14,7 +14,7 @@
  *   - when it finances a non-depreciable asset without such a clause, by a
  *     tenth of its amount each year.
  *   The article does not say from which year the tenths run: Kledg counts
- *   the year of the grant as the first (as investmentGrantTransfer of
+ *   the year of the grant as the first (as Pcg_312_1.repriseDeSubvention of
  *   @kledg/law). `LINEAR` is not a modality of its own: it is modality 1
  *   for a depreciable asset Kledg does not follow in its register, on the
  *   assumption that the asset is depreciated linearly over that duration
@@ -35,14 +35,17 @@
  * - Chart of accounts (ANC 2022-06, fiscal years from 2025): 131 grant
  *   received, 139 subventions d'investissement inscrites au compte de
  *   résultat, 747 quote-part des subventions d'investissement virée au
- *   résultat de l'exercice, their labels read by pcgAccount of
+ *   résultat de l'exercice, their labels read by Pcg_1131_1.compteDivisionnaire of
  *   @kledg/law. The former chart used 777 in exceptional income; the
  *   account can be changed per grant.
  */
 
-import { investmentGrantAccounts, investmentGrantTransfer, pcgAccount } from '@kledg/law'
+import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import { octroi, reprise } from '@kledg/law/Pcg_1211_13'
+import { repriseDeSubvention } from '@kledg/law/Pcg_312_1'
 import * as Cgi42septies from '@kledg/law/Cgi_42_septies'
-import { cents, date, integer, money, textInForce, UNIT } from '@kledg/law/valeurs'
+import { absent, cents, date, integer, money, present, textInForce, UNIT } from '@kledg/law/valeurs'
+import { listedOrNull, listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 // Kept: the linear plan of a grant whose asset is not in the register is lib/fixed-assets' (another agent's area)
 import { buildDepreciationPlan, sumPlanCentsForPeriod } from '@/lib/fixed-assets/depreciation-plan'
 import { isoDateToUtc } from '@/lib/utils/date'
@@ -127,7 +130,7 @@ function depreciationOf(terms: GrantTerms, year: ScheduleYear, context: Schedule
 
 /**
  * Part of the grant that should be in the result at the end of the fiscal
- * year (cumulative, in cents): investmentGrantTransfer of @kledg/law (PCG
+ * year (cumulative, in cents): Pcg_312_1.repriseDeSubvention of @kledg/law (PCG
  * art. 312-1). Nothing before the year the grant is awarded; the whole
  * grant once the financed asset has left the books, whatever the spreading
  * (the tax side, CGI art. 42 septies, fifth paragraph, is
@@ -145,7 +148,7 @@ export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, c
     case 'LINEAR': {
       const asset = depreciationOf(terms, year, context)
       if (!asset) return 0
-      return investmentGrantTransfer({ amountCents: amount, asset: { depreciableBaseCents: asset.baseCents, depreciationCents: asset.depreciatedCents } }).cumulativeCents
+      return cents(repriseDeSubvention({ montantIn: money(amount, 'amountCents'), immobilisationAmortissableIn: true, baseAmortissableIn: money(asset.baseCents, 'baseCents'), amortissementsCumulesIn: money(asset.depreciatedCents, 'depreciatedCents'), dureeDInalienabiliteIn: absent, exercicesEcoulesIn: integer(0) }).repriseCumulee)
     }
     case 'INALIENABILITY':
     case 'TENTHS': {
@@ -153,7 +156,7 @@ export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, c
       if (inalienabilityYears !== null && inalienabilityYears <= 0) return 0
       const yearsElapsed = year.year - context.grantYear + 1
       if (yearsElapsed <= 0) return 0
-      return investmentGrantTransfer({ amountCents: amount, asset: null, inalienabilityYears, yearsElapsed }).cumulativeCents
+      return cents(repriseDeSubvention({ montantIn: money(amount, 'amountCents'), immobilisationAmortissableIn: false, baseAmortissableIn: money(0), amortissementsCumulesIn: money(0), dureeDInalienabiliteIn: inalienabilityYears === null ? absent : present(integer(inalienabilityYears, 'inalienabilityYears')), exercicesEcoulesIn: integer(yearsElapsed, 'yearsElapsed') }).repriseCumulee)
     }
   }
 }
@@ -235,26 +238,26 @@ export function transferLines(
 
 /**
  * Default accounts of a grant (the schema's defaults), those of PCG art.
- * 1211-13 (@kledg/law `investmentGrantAccounts`): 131 credited when granted,
+ * 1211-13 (@kledg/law `Pcg_1211_13.octroi` and `reprise`): 131 credited when granted,
  * each share taken into the result debiting 139 and crediting 747. The user
  * can change them per grant.
  */
 export const GRANT_ACCOUNT_CODES = (() => {
-  const law = investmentGrantAccounts({ shareCents: 0 })
-  return { grant: law.granted.number, transfer: law.shareDebit.number, income: law.shareCredit.number } as const
+  const share = reprise({ quotePartIn: money(0) })
+  return { grant: String(octroi({}).compteCredite), transfer: String(share.compteDebite), income: String(share.compteCredite) } as const
 })()
 
 /**
  * Label of an account of a grant in the list of accounts of the PCG (art.
- * 1121-1, `pcgAccount` of @kledg/law) for the fiscal year opened on
+ * 1121-1, `Pcg_1131_1.compteDivisionnaire` of @kledg/law) for the fiscal year opened on
  * `fiscalYearStart`: its own label, else the label of the account of the
  * list it subdivides. Before the list Kledg holds (fiscal years opened
  * before 2025) or for a number outside it, "Compte n".
  */
 export function grantAccountLabel(code: string, fiscalYearStart: string): string {
-  const account = pcgAccount(code, fiscalYearStart)
+  const account = compteDivisionnaire(subdivisionIn(code, fiscalYearStart))
   if (!account.applicable) return `Compte ${code}`
-  return account.label ?? account.parent?.label ?? `Compte ${code}`
+  return (account.dansLaListe ? listLabel(code) : null) ?? listedOrNull(account.compteSubdivise)?.label ?? `Compte ${code}`
 }
 
 /**

@@ -25,12 +25,17 @@
  * Server side only (imports @kledg/law).
  */
 
-import { cfeInstalment, cfeMinimumBase, cfeYearSituation as lawCfeYearSituation, otherTaxAccounts } from '@kledg/law'
+import { cfeInstalment, cfeMinimumBase, cfeYearSituation as lawCfeYearSituation } from '@kledg/law'
+import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
+import { UNIT } from '@kledg/law/valeurs'
+import { listed } from '@/lib/accounting/pcg-labels'
 
 // PCG art. 1214-44 and the list of accounts: the CET (CFE) is charged to 63511, credited to 447.
-const CET_ACCOUNTS = otherTaxAccounts('cet')
-export const CFE_CHARGE_ACCOUNT = { code: CET_ACCOUNTS.charge.number, label: CET_ACCOUNTS.charge.label }
-export const CFE_PAYABLE_ACCOUNT = { code: CET_ACCOUNTS.credit.number, label: CET_ACCOUNTS.credit.label }
+const CET_ACCOUNTS = autresImpots({ impotIn: AutreImpot.ContributionEconomiqueTerritoriale(UNIT) })
+const CET_CHARGE = listed(CET_ACCOUNTS.compteDeCharge)
+const CET_PAYABLE = listed(CET_ACCOUNTS.compteCredite)
+export const CFE_CHARGE_ACCOUNT = { code: CET_CHARGE.number, label: CET_CHARGE.label }
+export const CFE_PAYABLE_ACCOUNT = { code: CET_PAYABLE.number, label: CET_PAYABLE.label }
 
 export type CfeYearSituation =
   /** No CFE: the year the company was created (CGI art. 1478, II). */

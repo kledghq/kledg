@@ -31,7 +31,10 @@ import { SIZE_LABELS } from '@/lib/approval/size'
 import { STAKE_THRESHOLDS, stakeOutcome } from '@/lib/approval/stakes'
 import { legalReserveRule } from '@/components/features/accounting/legal-reserve-copy'
 import { formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
-import { companySize } from '@kledg/law'
+import * as D123_200 from '@kledg/law/Ccom_d123_200'
+import * as L123_16 from '@kledg/law/Ccom_l123_16'
+import * as L123_16_1 from '@kledg/law/Ccom_l123_16_1'
+import { absent, cents, date, int, integer, money, optional, present, textInForce, UNIT } from '@kledg/law/valeurs'
 import { decisionDay, priorDividendsRule, saQuorums, sarlAmendmentRule, sarlSecondConsultationHint, sarlWrittenConsultationHint } from './approval-law-copy'
 
 /** "du vingtième, du dixième, [...] ou de la moitié": the fractions of C. com. L233-6 as @kledg/law names them (lib/approval/stakes). */
@@ -94,32 +97,37 @@ function PaymentDelaysSummary({ delays }: { delays: PaymentDelaysView }) {
 
 /**
  * The size rule in words (C. com. L123-16, L123-16-1, D123-200) for a fiscal
- * year opened on `openedOn`, read from companySize: how many of the three
- * thresholds must be exceeded, whether over two consecutive exercices, and
- * the thresholds themselves.
+ * year opened on `openedOn`, read from Ccom_l123_16.categorieEntreprise and
+ * Ccom_d123_200.seuils: how many of the three thresholds must be exceeded,
+ * whether over two consecutive exercices, and the thresholds themselves.
  */
 function sizeRuleHelp(openedOn: string): string {
-  const zero = { totalAssetsCents: 0, revenueCents: 0, employees: 0 }
-  const base = companySize({ asOf: openedOn, year: zero, previousYear: null })
-  if (!base.applicable) return 'Seuils de taille du Code de commerce (art. L123-16, D123-200) non disponibles dans @kledg/law pour cet exercice.'
-  const micro = base.thresholds.micro
-  const above = (count: number) => ({
-    revenueCents: count >= 1 ? micro.revenueCents + 100 : 0,
-    totalAssetsCents: count >= 2 ? micro.totalAssetsCents + 100 : 0,
-    employees: count >= 3 ? micro.employees + 1 : 0,
-  })
-  const leavesMicro = (count: number) => {
-    const r = companySize({ asOf: openedOn, year: above(count), previousYear: null })
-    return r.applicable && r.categoryOfYear !== 'micro'
-  }
-  const needed = [1, 2, 3].find(leavesMicro)
-  const oneYear = companySize({ asOf: openedOn, year: above(3), previousYear: zero })
-  const twoYears = companySize({ asOf: openedOn, year: above(3), previousYear: above(3) })
-  const consecutive = oneYear.applicable && twoYears.applicable && oneYear.category === 'micro' && twoYears.category !== 'micro'
+  const day = date(openedOn)
+  if (!textInForce(D123_200, openedOn) || !textInForce(L123_16, openedOn)) return 'Seuils de taille du Code de commerce (art. L123-16, D123-200) non disponibles dans @kledg/law pour cet exercice.'
+  const thresholds = D123_200.seuils({ dateAppreciationIn: day })
+  const micro = thresholds.micro
+  const exercice = (totalAssetsCents: number, revenueCents: number, employees: number): L123_16_1.Exercice => ({ totalBilan: money(totalAssetsCents), chiffreAffaires: money(revenueCents), salaries: integer(employees), dureeMois: integer(12) })
+  const zero = exercice(0, 0, 0)
+  const above = (count: number) =>
+    exercice(count >= 2 ? cents(micro.totalBilan) + 100 : 0, count >= 1 ? cents(micro.chiffreAffaires) + 100 : 0, count >= 3 ? int(micro.salaries) + 1 : 0)
+  const category = (exerciceIn: L123_16_1.Exercice, previous: L123_16_1.Exercice | null) =>
+    L123_16.categorieEntreprise({ dateAppreciationIn: day, exerciceIn, exercicePrecedentIn: previous === null ? absent : present(previous), categorieAnterieureIn: L123_16.Categorie.Micro(UNIT) })
+  const needed = [1, 2, 3].find((count) => category(above(count), null).categorieDeLExercice.tag !== 'Micro')
+  const consecutive = category(above(3), zero).categorie.tag === 'Micro' && category(above(3), above(3)).categorie.tag !== 'Micro'
   const count = needed === undefined ? 'Les' : `${['Un', 'Deux', 'Trois'][needed - 1]} des`
-  const set = (t: typeof micro) => `bilan ${formatEuros(t.totalAssetsCents)}, chiffre d'affaires ${formatEuros(t.revenueCents)}, ${t.employees} salariés`
-  const sets = [`micro\u00a0: ${set(micro)}`, `petite\u00a0: ${set(base.thresholds.small)}`, base.thresholds.medium ? `moyenne\u00a0: ${set(base.thresholds.medium)}` : null].filter(Boolean).join('\u00a0; ')
-  return `${count} trois seuils (bilan, chiffre d'affaires, effectif) ${consecutive ? 'sur deux exercices consécutifs' : 'sur le dernier exercice'} (${base.sources.map((s) => s.label).join(', ')}). Seuils ${sets}.`
+  const set = (t: D123_200.Seuil) => `bilan ${formatEuros(cents(t.totalBilan))}, chiffre d'affaires ${formatEuros(cents(t.chiffreAffaires))}, ${t.salaries} salariés`
+  const medium = optional(thresholds.moyenne)
+  const sets = [`micro\u00a0: ${set(micro)}`, `petite\u00a0: ${set(thresholds.petite)}`, medium ? `moyenne\u00a0: ${set(medium)}` : null].filter(Boolean).join('\u00a0; ')
+  const texts = (
+    [
+      ['Code de commerce, art. L123-16', L123_16],
+      ['Code de commerce, art. L123-16-1', L123_16_1],
+      ['Code de commerce, art. D123-200', D123_200],
+    ] as const
+  )
+    .filter(([, module]) => textInForce(module, openedOn))
+    .map(([label]) => label)
+  return `${count} trois seuils (bilan, chiffre d'affaires, effectif) ${consecutive ? 'sur deux exercices consécutifs' : 'sur le dernier exercice'} (${texts.join(', ')}). Seuils ${sets}.`
 }
 
 const STATUS_LABELS = { present: 'Présent', represented: 'Représenté', remote: 'À distance', absent: 'Absent' } as const

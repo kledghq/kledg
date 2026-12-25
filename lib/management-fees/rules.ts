@@ -29,10 +29,10 @@
  * Rates are integer basis points (500 = 5 %): no float touches an amount.
  */
 
-import { incomeTaxChargeAccounts } from '@kledg/law'
+import { impotsSurLesBenefices } from '@kledg/law/Pcg_1221_69'
 
 /** The accounts of the taxes on profits (PCG art. 1221-69): 695, 696, 698, 699. */
-const INCOME_TAX_ACCOUNTS = incomeTaxChargeAccounts()
+const INCOME_TAX = impotsSurLesBenefices({})
 
 export type ManagementFeePricing = 'COST_PLUS' | 'FIXED'
 export type ManagementFeeAllocationKey = 'EQUAL' | 'REVENUE' | 'CUSTOM'
@@ -63,11 +63,11 @@ export const DEFAULT_EXCLUDED_PREFIXES: ReadonlyArray<{ prefix: string; reason: 
   { prefix: '67', reason: 'Charges exceptionnelles\u00a0: sans lien avec les services courants' },
   { prefix: '686', reason: 'Dotations financières' },
   { prefix: '687', reason: 'Dotations exceptionnelles' },
-  { prefix: INCOME_TAX_ACCOUNTS.tax.number, reason: 'Impôt sur les bénéfices de la holding' },
-  { prefix: INCOME_TAX_ACCOUNTS.distributionSupplement.number, reason: 'Suppléments d’impôt sur les sociétés' },
+  { prefix: String(INCOME_TAX.compteImpot), reason: 'Impôt sur les bénéfices de la holding' },
+  { prefix: String(INCOME_TAX.compteSupplementDistributions), reason: 'Suppléments d’impôt sur les sociétés' },
   { prefix: '697', reason: 'Imposition forfaitaire annuelle' },
-  { prefix: INCOME_TAX_ACCOUNTS.taxGroup.number, reason: 'Intégration fiscale' },
-  { prefix: INCOME_TAX_ACCOUNTS.carryBack.number, reason: 'Produits de report en arrière des déficits' },
+  { prefix: String(INCOME_TAX.compteIntegrationFiscale), reason: 'Intégration fiscale' },
+  { prefix: String(INCOME_TAX.compteReportEnArriere), reason: 'Produits de report en arrière des déficits' },
 ]
 
 /** Mark-ups outside this range are allowed but flagged in the form (OECD TPG §7.61: 5 % for low value-adding services). */

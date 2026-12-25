@@ -13,7 +13,9 @@
  */
 
 import { z } from 'zod'
-import { otherTaxAccounts } from '@kledg/law'
+import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
+import { UNIT } from '@kledg/law/valeurs'
+import { listed } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
 import { computeDeadlines } from '@/lib/deadlines/engine'
 import { loadDeadlineContext, type CompanyContext } from '@/lib/deadlines/load-deadlines.service'
@@ -216,9 +218,10 @@ async function draftState(companyId: string, reference: string): Promise<DraftSt
 }
 
 // PCG art. 1214-44 and the list of accounts: the CET (CFE and CVAE) is charged to 63511, credited to 447.
-const CET_ACCOUNTS = otherTaxAccounts('cet')
-// The taxe additionnelle à la CVAE, which prepare-cvae-entry.service.ts books on 63513 (otherTaxAccounts('otherLocalTax'))
-const LOCAL_TAX_CHARGE = otherTaxAccounts('otherLocalTax').charge
+const CET = autresImpots({ impotIn: AutreImpot.ContributionEconomiqueTerritoriale(UNIT) })
+const CET_ACCOUNTS = { charge: listed(CET.compteDeCharge), credit: listed(CET.compteCredite) }
+// The taxe additionnelle à la CVAE, which prepare-cvae-entry.service.ts books on 63513 (Pcg_1214_44.autresImpots, AutresImpotsLocaux)
+const LOCAL_TAX_CHARGE = listed(autresImpots({ impotIn: AutreImpot.AutresImpotsLocaux(UNIT) }).compteDeCharge)
 /** A line that names the CVAE or its relevé, and not the liquidation of the year before (1329-DEF). */
 const NAMES_CVAE = /cvae|1329-?ac|valeur ajout/i
 const NAMES_LIQUIDATION = /1329-?def|liquidation|solde/i

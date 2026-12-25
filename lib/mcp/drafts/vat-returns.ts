@@ -44,27 +44,27 @@ import { addEuGoodsMovement, deleteEuGoodsMovement, EuGoodsMovementBodySchema } 
 import { addStockRegularisation, deleteStockRegularisation, prepareStockRegularisationEntry, StockRegularisationBodySchema } from '@/lib/vat-returns/stock-regularisations.service'
 import { DISAPPEARANCE_CAUSES, STOCK_REGULARISATION_KINDS } from '@/lib/vat-returns/stock-regularisations'
 import { draftTool, type RegisterDraftTool } from './define'
-import { vatAccountsFor, vatSettlementAccounts } from '@kledg/law'
 import * as Cgi287 from '@kledg/law/Cgi_287'
-import { absent, cents, date, money, optional } from '@kledg/law/valeurs'
+import { absent, cents, date, money, optional, UNIT } from '@kledg/law/valeurs'
+import { compteDeTaxe, liquidation, Taxe } from '@kledg/law/Pcg_1214_44'
 import { typedBaseLineCodes } from '@/lib/vat-returns/adjustments'
 import { CA12_LINES, CA3_LINES } from '@/lib/vat-returns/forms'
 import { instalmentReduction } from '@/lib/vat-returns/law-missing'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** VAT accounts of the settlement, from the PCG in @kledg/law (art. 1214-44 and the list of art. 1121-1). */
-const vatAccount = (kind: Parameters<typeof vatAccountsFor>[0]) => {
-  const accounts = vatAccountsFor(kind)
-  return (accounts.subdivision ?? accounts.account).number
+const vatAccount = (kind: Taxe['tag']) => {
+  const accounts = compteDeTaxe({ taxeIn: Taxe[kind](UNIT) })
+  return String(optional(accounts.subdivision) ?? accounts.compte)
 }
-const SETTLEMENT = vatSettlementAccounts()
+const SETTLEMENT = liquidation({})
 
 const prepareVatSettlementTool = draftTool({
   name: 'prepare_vat_settlement',
   title: 'Préparer l’écriture de liquidation de la TVA',
   summary:
     // The rounding accounts 658 / 758 are Kledg's choice (lib/vat-returns/settlement.ts), not a rule of the PCG
-    `Prepares, as a DRAFT entry in the OD journal dated on the last day of the period, the settlement of the VAT return of a period (get_vat_return): debit of the collected VAT (${SETTLEMENT.debit.number}) and self-assessed VAT (${vatAccount('intraCommunityDue')}) of the period, credit of the deductible VAT (${vatAccount('deductibleFixedAssets')}, ${vatAccount('deductibleGoodsAndServices')}, ${vatAccount('transferredByOtherEntities')}), of the credit carried (${vatAccount('creditCarriedForward')}) and, on a CA12, of the acomptes (${vatAccount('simplifiedRegimeInstalments')}), then credit of ${vatAccount('toPay')} by the amount due on the form or debit of ${vatAccount('creditCarriedForward')} by the credit to carry; the rounding of the form to the euro goes to 658 or 758. Reference TVA-<form>-<period>. Idempotent: status unchanged when the draft already matches, replaced when a stale draft was deleted and prepared again, validated when the settlement is already validated (nothing changed), nothing when the period has no VAT.`,
+    `Prepares, as a DRAFT entry in the OD journal dated on the last day of the period, the settlement of the VAT return of a period (get_vat_return): debit of the collected VAT (${SETTLEMENT.compteDebite}) and self-assessed VAT (${vatAccount('DueIntracommunautaire')}) of the period, credit of the deductible VAT (${vatAccount('DeductibleSurImmobilisations')}, ${vatAccount('DeductibleSurAutresBiensEtServices')}, ${vatAccount('TransfereeParDAutresEntites')}), of the credit carried (${vatAccount('CreditAReporter')}) and, on a CA12, of the acomptes (${vatAccount('AcomptesRegimeSimplifie')}), then credit of ${vatAccount('ADecaisser')} by the amount due on the form or debit of ${vatAccount('CreditAReporter')} by the credit to carry; the rounding of the form to the euro goes to 658 or 758. Reference TVA-<form>-<period>. Idempotent: status unchanged when the draft already matches, replaced when a stale draft was deleted and prepared again, validated when the settlement is already validated (nothing changed), nothing when the period has no VAT.`,
   never: 'validates or posts an entry, files or submits a return, pays a tax, or changes a validated entry.',
   amounts: 'euros',
   input: {

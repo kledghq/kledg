@@ -19,10 +19,10 @@ import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-wit
 import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate } from '@/lib/invoices/amounts'
 import { VAT_PENDING_PREFIX } from '@/lib/liasse/vat'
-import { vatAccountsFor } from '@kledg/law'
 import * as Cgi269 from '@kledg/law/Cgi_269'
 import * as CibsL2146 from '@kledg/law/Cibs_l214_6'
-import { date, UNIT } from '@kledg/law/valeurs'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import { date, optional, UNIT } from '@kledg/law/valeurs'
 import { INVOICE_STATUS_LABELS, INVOICE_STATUS_TONES, type InvoiceStatus } from '@/lib/invoices/status'
 import { WriteOffDialog } from './write-off-dialog'
 import { downloadFile } from '@/components/features/reports/download-file'
@@ -135,9 +135,9 @@ function servicesVatNote(day: string): string {
   const dueOn: Cgi269.Moment['tag'] = cibs
     ? CibsL2146.exigibilitePrestation({ dateAppreciationIn, optionDebitsIn: false }).exigibleALEmissionDeLaFacture ? 'Debit' : 'Encaissement'
     : Cgi269.exigibilite({ dateAppreciationIn, operationIn: Cgi269.Operation.PrestationDeServices(UNIT), optionDebitsIn: false }).moment.tag
-  const collected = vatAccountsFor('collected')
+  const collected = compteDeTaxe({ taxeIn: Taxe.Collectee(UNIT) })
   const sources = cibs ? 'CIBS, art. L214-6' : 'CGI, art. 269, 2, c'
-  const waiting = dueOn === 'Encaissement' ? ` Sans option, elle attend au compte ${VAT_PENDING_PREFIX} et passe au ${(collected.subdivision ?? collected.account).number} quand un règlement est enregistré sur la facture.` : ''
+  const waiting = dueOn === 'Encaissement' ? ` Sans option, elle attend au compte ${VAT_PENDING_PREFIX} et passe au ${optional(collected.subdivision) ?? collected.compte} quand un règlement est enregistré sur la facture.` : ''
   return `TVA sur les prestations de services\u00a0: exigible ${DUE_MOMENT[dueOn]}, sauf option pour les débits (${sources}).${waiting} L’option se règle sur la page Factures de vente.`
 }
 

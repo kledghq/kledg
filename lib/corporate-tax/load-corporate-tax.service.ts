@@ -53,12 +53,20 @@ import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { formatPercent } from '@/lib/utils/law-format'
-import { corporateTaxAccounts, currentAccountAccounts, depreciationAllowanceAccounts, listedAccountFor, reversalAccounts, type ListedAccountRole } from '@kledg/law'
 import * as Cgi1655sexies from '@kledg/law/Cgi_1655_sexies'
 import * as Cgi206 from '@kledg/law/Cgi_206'
 import * as Cgi209 from '@kledg/law/Cgi_209'
 import * as Cgi219 from '@kledg/law/Cgi_219'
-import { cents as lawCents, date, decimal, money, textInForce, UNIT } from '@kledg/law/valeurs'
+import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
+import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
+import { Rubrique } from '@kledg/law/Pcg_1212_28'
+import { impotSurLesBenefices } from '@kledg/law/Pcg_1214_44'
+import { comptesCourants } from '@kledg/law/Pcg_1214_45'
+import { dotation, Element } from '@kledg/law/Pcg_1221_68'
+import { integrationFiscale, Nature as TaxGroupNature } from '@kledg/law/Pcg_1221_69'
+import { reprise } from '@kledg/law/Pcg_1222_78'
+import { roleAccount } from '@/lib/accounting/pcg-labels'
+import { cents as lawCents, date, decimal, money, optional, textInForce, UNIT } from '@kledg/law/valeurs'
 import { contributionsPaid, exceptionalContributionSchedule, firstAcompteOnPrevious, mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type ContributionsPaid, type AcompteReference, type AcompteSchedule, paidOnline } from './acomptes'
 import { averageHeadcount } from '@/lib/annexe/headcount'
 import { CONTRIBUTION_GAIN_ROWS, answered, centsAt, parseStoredLiasseAnswers } from '@/lib/liasse/answers'
@@ -466,26 +474,30 @@ const sumWhere = (accounts: readonly AccountTotals[], test: (code: string) => bo
 
 /**
  * The inputs of the tax EBITDA of CGI art. 212 bis, II from the books: the
- * depreciation booked (6811, 6871: depreciationAllowanceAccounts of
+ * depreciation booked (6811, 6871: Pcg_1221_68.dotation of
  * @kledg/law) less the depreciation the worksheet adds back (vehicles,
  * goodwill) plus what it deducts, and its reversals
- * (7811: reversalAccounts); the impairment allowances booked (6816, 6817,
- * 6866, 6876: listedAccountFor) less the non-deductible provisions added
+ * (7811: Pcg_1222_78.reprise); the impairment allowances booked (6816, 6817,
+ * 6866, 6876: Pcg_1121_1.compteDuRole) less the non-deductible provisions added
  * back, and their reversals less those already taxed. `firstDay` of the
  * exercice, for the list of accounts.
  */
 function ebitdaInputs(accounts: readonly AccountTotals[], taxResultCents: number, adjustments: { depreciation: readonly Adjustment[]; provisions: readonly Adjustment[] }, firstDay: string): EbitdaInputs {
   const debitOf = (roots: readonly string[]) => Math.max(sumWhere(accounts, (code) => roots.some((r) => code.startsWith(r))), 0)
   const creditOf = (roots: readonly string[]) => Math.max(-sumWhere(accounts, (code) => roots.some((r) => code.startsWith(r))), 0)
-  const subdivision = (ref: { debitSubdivision: { number: string } | null }) => (ref.debitSubdivision ? [ref.debitSubdivision.number] : [])
-  const depreciation = [...subdivision(depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })), ...subdivision(depreciationAllowanceAccounts({ element: 'depreciation', level: 'exceptional' }))]
-  const reversal = reversalAccounts({ element: 'depreciation', level: 'operating' }).creditSubdivision
-  const listed = (roles: readonly ListedAccountRole[]) => roles.flatMap((role) => {
-    const law = listedAccountFor(role, firstDay)
-    return law.applicable ? [law.account.number] : []
+  const subdivision = (rubriqueIn: Rubrique) => {
+    const s = optional(dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn }).subdivisionDebitee)
+    return s === null ? [] : [String(s)]
+  }
+  const depreciation = [...subdivision(Rubrique.Exploitation(UNIT)), ...subdivision(Rubrique.Exceptionnelle(UNIT))]
+  const reversalSubdivision = optional(reprise({ elementIn: Element.Amortissement(UNIT), rubriqueIn: Rubrique.Exploitation(UNIT) }).subdivisionCreditee)
+  const reversal = reversalSubdivision === null ? null : { number: String(reversalSubdivision) }
+  const listed = (roles: readonly Role['tag'][]) => roles.flatMap((role) => {
+    const account = roleAccount(compteDuRole({ dateAppreciationIn: date(firstDay), roleIn: Role[role](UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: date(firstDay), roleIn: Pcg2019_932_1.Role[role](UNIT) }))
+    return account ? [account.number] : []
   })
-  const impairments = listed(['fixedAssetImpairmentAllowances', 'currentAssetImpairmentAllowances', 'financialImpairmentAllowances', 'exceptionalImpairmentAllowances'])
-  const impairmentReversals = listed(['fixedAssetImpairmentReversals', 'currentAssetImpairmentReversals', 'financialImpairmentReversals', 'exceptionalImpairmentReversals'])
+  const impairments = listed(['DotationsPourDepreciationsDesImmobilisations', 'DotationsPourDepreciationsDesActifsCirculants', 'DotationsPourDepreciationDesElementsFinanciers', 'DotationsPourDepreciationsExceptionnelles'])
+  const impairmentReversals = listed(['ReprisesSurDepreciationsDesImmobilisations', 'ReprisesSurDepreciationsDesActifsCirculants', 'ReprisesSurDepreciationsDesElementsFinanciers', 'ReprisesSurDepreciationsExceptionnelles'])
   const total = (list: readonly Adjustment[], kind: Adjustment['kind']) => list.filter((a) => a.kind === kind).reduce((s, a) => s + a.amountCents, 0)
   return {
     taxResultCents,
@@ -673,14 +685,14 @@ export async function depreciatedVehiclesOf(companyId: string, fy: Pick<Fy, 'sta
 
 /**
  * The average sums the partners left with the company over the exercice:
- * the credit balance of their current accounts (455, `currentAccountAccounts`
+ * the credit balance of their current accounts (455, `Pcg_1214_45.comptesCourants`
  * of @kledg/law, PCG art. 1214-45) day by day from the validated entries,
  * opening included, closing entry left out (`averageSumsLeftCents`).
  */
 async function averagePartnerSumsOf(companyId: string, fy: Fy): Promise<number> {
   const lines = await prisma.entryLine.findMany({
     where: {
-      account: { companyId, fiscalYearId: fy.id, code: { startsWith: currentAccountAccounts().partners.number } },
+      account: { companyId, fiscalYearId: fy.id, code: { startsWith: String(comptesCourants({}).compteDesAssocies) } },
       accountingEntry: { companyId, fiscalYearId: fy.id, status: 'validated', journal: { code: { not: 'CL' } } },
     },
     take: MAX_CURRENT_ACCOUNT_LINES,
@@ -724,7 +736,7 @@ async function registerLoansOf(companyId: string, fy: Fy, duration: FiscalYearDu
     const from = loan.concludedOn > fy.startDate ? loan.concludedOn : fy.startDate
     booksAverageCents.set(loan.id, await averageAccountSumsOf(companyId, fy, loan.accountCode, from))
   }
-  return registerLoanSums({ loans, opening: fy.startDate, closing: fy.endDate, duration, currentAccountRoot: currentAccountAccounts().partners.number, booksAverageCents })
+  return registerLoanSums({ loans, opening: fy.startDate, closing: fy.endDate, duration, currentAccountRoot: String(comptesCourants({}).compteDesAssocies), booksAverageCents })
 }
 
 /** The average credit balance of one account (and its subdivisions) from `from` to the closing, day by day. */
@@ -1202,7 +1214,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const acomptesPaid = parseList(AcomptePaidSchema, row?.acomptesPaid)
   // The acomptes the books show: the debits of 444 of the year, less the balance of the year before paid during it (the
   // credit opening of 444) and the carry-back claim booked to 444 (debit 444, credit 699, PCG art. 1214-44)
-  const carryBackBookedCents = Math.max(-sumWhere(accounts, (code) => code.startsWith(corporateTaxAccounts().carryBack.number)), 0)
+  const carryBackBookedCents = Math.max(-sumWhere(accounts, (code) => code.startsWith(String(impotSurLesBenefices({}).compteDuReportEnArriere))), 0)
   const openingCreditCents = Math.max(cents(opening444._sum.credit) - cents(opening444._sum.debit), 0)
   const acomptesBookedCents = Math.max(cents(booked444._sum.debit) - openingCreditCents - carryBackBookedCents, 0)
   const paidFrom: 'recorded' | 'books' = acomptesPaid.length > 0 ? 'recorded' : 'books'
@@ -1308,8 +1320,8 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     receptionsCents: Math.max(sumWhere(accounts, (code) => code.startsWith('6257')), 0),
     // 6954 « Impôts dus à l'étranger » (PCG art. 1121-1, `pcgAccount` through `listedAccount`)
     foreignTaxCents: sumWhere(accounts, (code) => code.startsWith(FOREIGN_TAX_ACCOUNT)),
-    // 698 « Intégration fiscale » (PCG art. 1221-69, `corporateTaxAccounts`)
-    taxGroupCents: sumWhere(accounts, (code) => code.startsWith(corporateTaxAccounts().taxGroup.number)),
+    // 698 « Intégration fiscale » (PCG art. 1221-69, `Pcg_1221_69.integrationFiscale`)
+    taxGroupCents: sumWhere(accounts, (code) => code.startsWith(String(integrationFiscale({ natureIn: TaxGroupNature.Charge(UNIT) }).compte))),
     acomptes: { recordedCents: paidCents, bookedCents: acomptesBookedCents },
     nonProfessionalAssets: nonProfessionalAssetsTest({ endDate: fy.endDate, accounts, rentsIn706: context.company.legalType === 'SCI' }),
     nonProfessionalAssetsTax: assetsTax,

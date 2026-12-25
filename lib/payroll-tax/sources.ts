@@ -10,10 +10,10 @@
  * (articles 231, 231 A and 1679 linked to the version the law cites).
  */
 
-import { otherTaxAccounts } from '@kledg/law'
 import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
-import { textInForce } from '@kledg/law/valeurs'
-import { chartLabel } from '@/lib/accounting/pcg-labels'
+import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
+import { textInForce, UNIT } from '@kledg/law/valeurs'
+import { chartLabel, listed, pcgCitation } from '@/lib/accounting/pcg-labels'
 import { firstDayInForce, formatLawDay } from '@/lib/utils/law-format'
 import { payrollTaxRates, payrollTaxYearRules, reliefAmounts } from './rules'
 
@@ -23,8 +23,9 @@ export interface PayrollTaxSource {
 }
 
 const BOFIP = 'https://bofip.impots.gouv.fr/bofip/'
-/** The charge and the debt of the tax (PCG art. 1214-44 and list of art. 1121-1, @kledg/law `otherTaxAccounts`): 6311 and 447. */
-const PAYROLL_TAX_ACCOUNTS = otherTaxAccounts('payrollTax')
+/** The charge and the debt of the tax (PCG art. 1214-44 and list of art. 1121-1, @kledg/law `Pcg_1214_44.autresImpots`): 6311 and 447. */
+const PAYROLL_TAX = autresImpots({ impotIn: AutreImpot.TaxeSurLesSalaires(UNIT) })
+const PAYROLL_TAX_ACCOUNTS = { charge: listed(PAYROLL_TAX.compteDeCharge), credit: listed(PAYROLL_TAX.compteCredite) }
 const accountText = (ref: { number: string; label: string }) => `${ref.number} ${chartLabel(ref.label)}`
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 
@@ -47,7 +48,7 @@ export const PAYROLL_TAX_SOURCES = {
   notice2501of2025: { label: 'Notice 2501-SD 2025', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2501-sd/2025/2501-sd_4914.pdf' },
   notice2502: { label: 'Notice 2502-SD (déclaration annuelle des salaires 2025, calcul par tranches puis rapport)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2502-sd/2025/2502-sd_5241.pdf' },
   faq: { label: 'impots.gouv.fr : comment déclarer et payer ma taxe sur les salaires', url: 'https://www.impots.gouv.fr/professionnel/questions/comment-declarer-et-payer-ma-taxe-sur-les-salaires-ts' },
-  pcg: { label: `PCG, liste des comptes (${accountText(PAYROLL_TAX_ACCOUNTS.charge)}, ${accountText(PAYROLL_TAX_ACCOUNTS.credit)})`, url: PAYROLL_TAX_ACCOUNTS.sources[PAYROLL_TAX_ACCOUNTS.sources.length - 1].url },
+  pcg: { label: `PCG, liste des comptes (${accountText(PAYROLL_TAX_ACCOUNTS.charge)}, ${accountText(PAYROLL_TAX_ACCOUNTS.credit)})`, url: pcgCitation('1121-1', 133).url },
 } as const satisfies Record<string, PayrollTaxSource>
 
 /**

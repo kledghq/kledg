@@ -15,7 +15,8 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
-import { dividendsPayableAccounts } from '@kledg/law'
+import { dividendesAPayer, Origine } from '@kledg/law/Pcg_1214_45'
+import { UNIT } from '@kledg/law/valeurs'
 import { centsToDecimal, formatCentsFr, parseCents } from '@/lib/utils/money'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { assertDistributionNotInscribed } from '@/lib/registers/record-decision.service'
@@ -44,13 +45,13 @@ const totalOf = (body: DistributionBody) => body.beneficiaries.reduce((s, b) => 
 /**
  * The dividends voted cannot exceed what the allocation of the result of the
  * exercice (entry AFF-<year>, lib/accounting/result-allocation) credited to
- * the dividends payable (dividendsPayableAccounts of @kledg/law, 457): that
+ * the dividends payable (Pcg_1214_45.dividendesAPayer of @kledg/law, 457): that
  * allocation is the one checked against the distributable profit
  * (distributableProfit, distributionLimit, C. com. L232-11). Before the
  * allocation is booked, the page asks for it; nothing is refused.
  */
 async function checkAllocated(tx: Tx, companyId: string, year: number, totalCents: number): Promise<void> {
-  const payable = dividendsPayableAccounts({ from: 'result' }).credit.number
+  const payable = String(dividendesAPayer({ origineIn: Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite)
   const lines = await tx.entryLine.findMany({
     where: { accountingEntry: { companyId, reference: `AFF-${year}` }, account: { code: { startsWith: payable } } },
     select: { credit: true, debit: true },

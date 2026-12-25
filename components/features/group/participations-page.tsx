@@ -9,7 +9,10 @@ import { cn } from '@/lib/utils'
 import type { ParticipationsReport } from '@/lib/group/get-participations.service'
 import { formatBp, lawToday } from '@/lib/utils/law-format'
 import { participationThresholds } from '@/lib/group/periods'
-import { listedAccountFor, type ListedAccountRole } from '@kledg/law'
+import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
+import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
+import { date, UNIT } from '@kledg/law/valeurs'
+import { roleAccount } from '@/lib/accounting/pcg-labels'
 import { ExportButtons, LoadError, ownership, useGroupReport, useReportUrl, SectionIntro } from './space'
 
 const cents = (value: number | null | undefined, signed = false) =>
@@ -30,10 +33,11 @@ export function GroupParticipationsSection() {
   )
 }
 
-/** The account of the list of PCG art. 1121-1 (932-1 before 2025) for a role, in the fiscal year opened on `asOf` (listedAccountFor of @kledg/law). */
-function listedNumber(role: ListedAccountRole, asOf: string): string {
-  const listed = listedAccountFor(role, asOf)
-  return listed.applicable ? listed.account.number : '?'
+/** The account of the list of PCG art. 1121-1 (932-1 before 2025) for a role, in the fiscal year opened on `asOf` (Pcg_1121_1.compteDuRole, else Pcg2019_932_1.compteDuRole, of @kledg/law). */
+function listedNumber(role: 'TitresDeParticipation' | 'DepreciationDesTitresDeParticipation', asOf: string): string {
+  const day = date(asOf)
+  const account = roleAccount(compteDuRole({ dateAppreciationIn: day, roleIn: Role[role](UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: day, roleIn: Pcg2019_932_1.Role[role](UNIT) }))
+  return account ? account.number : '?'
 }
 
 function ParticipationsTab({ report, loading }: { report: ParticipationsReport | null; loading: boolean }) {
@@ -45,9 +49,9 @@ function ParticipationsTab({ report, loading }: { report: ParticipationsReport |
         <CardTitle>
           <h2>Filiales et participations</h2>
         </CardTitle>
-        {/* 261 and 2961 from the list of accounts of the fiscal year (listedAccountFor, PCG art. 1121-1) */}
+        {/* 261 and 2961 from the list of accounts of the fiscal year (Pcg_1121_1.compteDuRole, PCG art. 1121-1) */}
         <CardDescription>
-          Les titres détenus par la holding ({listedNumber('participatingInterests', yearStart)}, nets de la dépréciation {listedNumber('participatingInterestsImpairment', yearStart)}) et les chiffres de chaque filiale, pour le tableau des filiales et participations (formulaires 2059-G-SD ou
+          Les titres détenus par la holding ({listedNumber('TitresDeParticipation', yearStart)}, nets de la dépréciation {listedNumber('DepreciationDesTitresDeParticipation', yearStart)}) et les chiffres de chaque filiale, pour le tableau des filiales et participations (formulaires 2059-G-SD ou
           2033-G-SD, annexe).{' '}
           {bounds
             ? `Plus de ${formatBp(bounds.subsidiaryAboveBp)} du capital : filiale ; de ${formatBp(bounds.participationFromBp)} à ${formatBp(bounds.subsidiaryAboveBp)} : participation (Code de commerce, art. L233-1 et L233-2).`

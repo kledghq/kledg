@@ -38,13 +38,16 @@ import { linkDepreciationRecord, saveDepreciationRecord } from '@/lib/fixed-asse
 import { postOpeningBalances } from '@/lib/accounting/opening-balance/post-opening-balances.service'
 import { ConfirmAllBodySchema, confirmHighConfidenceExpenses } from '@/lib/simple/confirm-expense.service'
 import { draftTool, type RegisterDraftTool } from './define'
-import { otherTaxAccounts, salesInvoiceAccounts } from '@kledg/law'
+import { factureDeVente } from '@kledg/law/Pcg_1214_41'
+import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
+import { UNIT } from '@kledg/law/valeurs'
 import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 
 /** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-41, 1214-44, 1215-51). */
-const SALES = salesInvoiceAccounts()
+const SALES = factureDeVente({})
 const BANK_ACCOUNT = String(soldesBancaires({ soldesIn: [] }).compte)
-const CET = otherTaxAccounts('cet')
+const CET = autresImpots({ impotIn: AutreImpot.ContributionEconomiqueTerritoriale(UNIT) })
+const OTHER_LOCAL_TAX = autresImpots({ impotIn: AutreImpot.AutresImpotsLocaux(UNIT) })
 
 const id = (what: string) => z.string().min(1, `${what} est requis`).max(64)
 
@@ -209,7 +212,7 @@ const reclassifyTool = draftTool({
   name: 'reclassify_doubtful_receivable',
   title: 'Reclasser une créance douteuse',
   summary:
-    `Prepares, as a DRAFT entry, the reclassification of what a customer owes from ${SALES.customer.number} to ${SALES.doubtfulCustomers.number} (doubtful receivable) at the closing of a fiscal year; the customer (tiersCode, its auxiliary account) comes from list_doubtful_receivables.`,
+    `Prepares, as a DRAFT entry, the reclassification of what a customer owes from ${SALES.compteClient} to ${SALES.compteDesClientsDouteux} (doubtful receivable) at the closing of a fiscal year; the customer (tiersCode, its auxiliary account) comes from list_doubtful_receivables.`,
   never: 'validates the entry or books the impairment (create_provision and prepare_year_end_entries do).',
   amounts: 'euros',
   input: { fiscalYearId: id("L'exercice"), tiersCode: z.string().min(1).max(40) },
@@ -267,7 +270,7 @@ const prepareCfeTool = draftTool({
   name: 'prepare_cfe_entry',
   title: 'Préparer l’écriture de CFE',
   summary:
-    `Prepares the CFE entry of a year as a DRAFT: the payment of the acompte or of the solde (${CET.charge.number} / ${BANK_ACCOUNT}) or the charge (${CET.charge.number} / ${CET.credit.number} with counterpart payable). A matching draft is kept, a stale one replaced, a validated entry left alone.`,
+    `Prepares the CFE entry of a year as a DRAFT: the payment of the acompte or of the solde (${CET.compteDeCharge} / ${BANK_ACCOUNT}) or the charge (${CET.compteDeCharge} / ${CET.compteCredite} with counterpart payable). A matching draft is kept, a stale one replaced, a validated entry left alone.`,
   never: 'validates the entry, pays or files anything.',
   amounts: 'euros',
   input: CfeEntryBodySchema.shape,
@@ -285,7 +288,7 @@ const prepareCfeTool = draftTool({
 const prepareCvaeTool = draftTool({
   name: 'prepare_cvae_entry',
   title: 'Préparer l’écriture de CVAE',
-  summary: `Prepares a CVAE entry of a year as a DRAFT, from the figures of get_local_taxes: kind acompte-1 or acompte-2, the payment of the relevé 1329-AC of 15 June or 15 September (box L, with box O of September in 2025, to ${CET.charge.number}; the taxe additionnelle, box M, to ${otherTaxAccounts('otherLocalTax').charge.number}; credit ${BANK_ACCOUNT}), nothing when the relevé is dispensed of payment; kind liquidation, the balance of the 1329-DEF paid through the bank, or the excess of line 28 as a receivable on ${CET.credit.number}. Dated the day the tracker says it was paid, else the day it is due. A matching draft is kept, a stale one replaced, a validated entry left alone.`,
+  summary: `Prepares a CVAE entry of a year as a DRAFT, from the figures of get_local_taxes: kind acompte-1 or acompte-2, the payment of the relevé 1329-AC of 15 June or 15 September (box L, with box O of September in 2025, to ${CET.compteDeCharge}; the taxe additionnelle, box M, to ${OTHER_LOCAL_TAX.compteDeCharge}; credit ${BANK_ACCOUNT}), nothing when the relevé is dispensed of payment; kind liquidation, the balance of the 1329-DEF paid through the bank, or the excess of line 28 as a receivable on ${CET.compteCredite}. Dated the day the tracker says it was paid, else the day it is due. A matching draft is kept, a stale one replaced, a validated entry left alone.`,
   never: 'validates the entry, pays or files anything.',
   amounts: 'euros',
   input: CvaeEntryBodySchema.shape,

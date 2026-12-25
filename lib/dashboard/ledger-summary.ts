@@ -8,10 +8,15 @@
  * first digit is the class, the following digits subdivide it).
  */
 
-import { accountNumber, pcgAccount, purchaseInvoiceAccounts, salesInvoiceAccounts, vatSettlementAccounts } from '@kledg/law'
+import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
+import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
+import { factureDeVente } from '@kledg/law/Pcg_1214_41'
+import { liquidation } from '@kledg/law/Pcg_1214_44'
+import { optional, UNIT } from '@kledg/law/valeurs'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { lawAccountCodes } from '@/lib/reports/statements/law-placement'
-import { currentChartDay, listedAccount } from '@/lib/accounting/pcg-labels'
+import { accountClassIn, classAccounts, classDigit, currentChartDay, listedAccount, subdivisionIn } from '@/lib/accounting/pcg-labels'
 import { cashAccountPrefixes } from './cash-accounts'
 
 /** Debit minus credit of the accounts whose number starts with one of `prefixes`. */
@@ -25,12 +30,11 @@ function debitBalance(accounts: readonly AccountTotals[], prefixes: readonly str
 
 const creditBalance = (accounts: readonly AccountTotals[], prefixes: readonly string[]) => -debitBalance(accounts, prefixes)
 
-/** Debit minus credit of the income statement accounts of a class (PCG art. 1111-1: class 6 charges, class 7 produits; @kledg/law accountNumber). */
+/** Debit minus credit of the income statement accounts of a class (PCG art. 1111-1: class 6 charges, class 7 produits; @kledg/law Pcg_1111_1.classeDeCompte). */
 function classDebitBalance(accounts: readonly AccountTotals[], accountClass: 6 | 7): number {
   let cents = 0
   for (const a of accounts) {
-    const number = accountNumber(a.code)
-    if (number.kind === 'incomeStatement' && number.accountClass === accountClass) cents += a.debitCents - a.creditCents
+    if (classAccounts(classeDeCompte(accountClassIn(a.code))) === 'Gestion' && classDigit(a.code) === accountClass) cents += a.debitCents - a.creditCents
   }
   return cents
 }
@@ -44,20 +48,22 @@ function hasMovement(accounts: readonly AccountTotals[], prefixes: readonly stri
  * shows, a Kledg choice; PCG, list of accounts:
  * 60 Achats, 61 Services extérieurs, 62 Autres services extérieurs, 63
  * Impôts, taxes et versements assimilés, 64 Charges de personnel, 65 Autres
- * charges de gestion courante), labels from @kledg/law pcgAccount through
+ * charges de gestion courante), labels from @kledg/law Pcg_1121_1.compteDuPlan through
  * listedAccount, the list in force for a fiscal year opened today.
  */
 export const EXPENSE_POSTS: ReadonlyArray<{ code: string; label: string }> = ['60', '61', '62', '63', '64', '65'].map((code) => listedAccount(code))
 
 /** 70 (ventes, PCG art. 1214-41), 411 clients and 401 fournisseurs (art. 1214-40, 1214-41), from @kledg/law. */
-const SALES_ACCOUNT = salesInvoiceAccounts().sales.number
-const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
-const SUPPLIER_ACCOUNT = purchaseInvoiceAccounts('goodsOrServices').supplier.number
+const SALES_INVOICE = factureDeVente({})
+const SALES_ACCOUNT = String(SALES_INVOICE.compteDesVentes)
+const CUSTOMER_ACCOUNT = String(SALES_INVOICE.compteClient)
+const SUPPLIER_ACCOUNT = String(factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteFournisseur)
 /** 445 État, taxes sur le chiffre d'affaires: the account above 4455, 4456 and 4457 (PCG art. 1214-44). */
 const TURNOVER_TAX_ACCOUNT = (() => {
-  const parent = pcgAccount(vatSettlementAccounts().toPay.number, currentChartDay())
-  if (!parent.applicable || !parent.parent) throw new Error('PCG art. 1121-1 has no account above 4455')
-  return parent.parent.number
+  const parent = compteDivisionnaire(subdivisionIn(String(liquidation({}).compteDeLaTaxeAVerser), currentChartDay()))
+  const above = parent.applicable ? optional(parent.compteSubdivise) : null
+  if (above === null) throw new Error('PCG art. 1121-1 has no account above 4455')
+  return String(above)
 })()
 
 /**

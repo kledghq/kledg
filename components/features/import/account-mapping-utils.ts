@@ -5,7 +5,9 @@
  * including account code simplification and parent account resolution.
  */
 
-import { pcgAccount } from '@kledg/law'
+import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import { optional } from '@kledg/law/valeurs'
+import { classDigit, subdivisionIn } from '@/lib/accounting/pcg-labels'
 import { lawToday } from '@/lib/utils/law-format'
 
 /**
@@ -54,9 +56,10 @@ export function getParentAccountCode(code: string, asOf: string = lawToday()): s
   // First simplify the code
   const simplifiedCode = simplifyAccountCode(code)
 
-  // The account of the list it subdivides: the longest of its first digits in the list (PCG art. 1131-1, `pcgAccount` of @kledg/law)
-  const account = pcgAccount(simplifiedCode, asOf)
-  if (account.applicable && account.parent) return account.parent.number
+  // The account of the list it subdivides: the longest of its first digits in the list (PCG art. 1131-1, `Pcg_1131_1.compteDivisionnaire` of @kledg/law)
+  const account = compteDivisionnaire(subdivisionIn(simplifiedCode, asOf))
+  const parent = account.applicable ? optional(account.compteSubdivise) : null
+  if (parent !== null) return String(parent)
 
   // No account of the list starts it: Kledg files it under its first two digits
   if (simplifiedCode.length > 2) {
@@ -64,7 +67,8 @@ export function getParentAccountCode(code: string, asOf: string = lawToday()): s
   }
 
   // A two-digit account of the list sits under its class (PCG art. 1121-1)
-  if (account.applicable && account.inList && account.accountClass !== null) return String(account.accountClass)
+  const accountClass = classDigit(simplifiedCode)
+  if (account.applicable && account.dansLaListe && accountClass !== null) return String(accountClass)
 
   return null
 }

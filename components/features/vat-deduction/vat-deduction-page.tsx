@@ -23,22 +23,22 @@ import type { VatDeductionView } from '@/lib/vat-deduction/load-vat-deduction.se
 import type { VatRegularisationResult } from '@/lib/vat-deduction/prepare-regularisation.service'
 import type { FixedAssetVatRegularisationResult } from '@/lib/vat-deduction/prepare-fixed-asset-regularisation.service'
 import type { VatTreatment } from '@/lib/vat-deduction/revenue'
-import { vatAccountsFor, type VatAccountKind } from '@kledg/law'
 import * as Cgian2206 from '@kledg/law/Cgian2_206'
 import * as Cgian2207 from '@kledg/law/Cgian2_207'
 import * as CibsL22324 from '@kledg/law/Cibs_l223_24'
 import * as CibsL22325 from '@kledg/law/Cibs_l223_25'
 import * as CibsL22326 from '@kledg/law/Cibs_l223_26'
-import { Decimal, UNIT, cents, date, decimal, int, integer, money, textInForce } from '@kledg/law/valeurs'
+import { Decimal, UNIT, cents, date, decimal, int, integer, money, textInForce, optional } from '@kledg/law/valeurs'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
 import { formatPercent } from '@/lib/utils/law-format'
 
 /** The account of a VAT movement (PCG art. 1214-44): the subdivision the article or the list names, else the account. */
-const vatAccount = (kind: VatAccountKind) => {
-  const accounts = vatAccountsFor(kind)
-  return (accounts.subdivision ?? accounts.account).number
+const vatAccount = (taxe: Taxe) => {
+  const accounts = compteDeTaxe({ taxeIn: taxe })
+  return String(optional(accounts.subdivision) ?? accounts.compte)
 }
-const FIXED_ASSET_VAT = vatAccount('deductibleFixedAssets')
-const OTHER_VAT = vatAccount('deductibleGoodsAndServices')
+const FIXED_ASSET_VAT = vatAccount(Taxe.DeductibleSurImmobilisations(UNIT))
+const OTHER_VAT = vatAccount(Taxe.DeductibleSurAutresBiensEtServices(UNIT))
 // LAW-MISSING: accounts of the VAT regularisation postings (758 produits divers de gestion courante, 6352 taxes sur le
 // chiffre d'affaires non récupérables, 658 charges diverses de gestion courante), PCG list art. 1121-1: @kledg/law gives
 // no posting scheme for a deduction regularisation.

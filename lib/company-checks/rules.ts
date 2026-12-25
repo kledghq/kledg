@@ -5,7 +5,7 @@
  *
  * - A commercial company holds a bank account (C. com. L123-24): warned
  *   when Kledg knows none (no bank account recorded, no 512 account used).
- * - The current account of an associé (455, currentAccountAccounts of
+ * - The current account of an associé (455, Pcg_1214_45.comptesCourants of
  *   @kledg/law, PCG art. 1214-45) in debit is money the company lends to
  *   its associé: presumed distributed income (CGI 111, a), whose
  *   beneficiary the company names within thirty days of a request at an
@@ -27,7 +27,8 @@
  * checks out.
  */
 
-import { currentAccountAccounts, type LawSource } from '@kledg/law'
+import type { LawSource } from '@kledg/law'
+import { comptesCourants } from '@kledg/law/Pcg_1214_45'
 import * as CcomL12324 from '@kledg/law/Ccom_l123_24'
 import * as CcomL22543 from '@kledg/law/Ccom_l225_43'
 import * as CcomL22712 from '@kledg/law/Ccom_l227_12'
@@ -109,7 +110,7 @@ export function companyChecks(facts: CompanyCheckFacts): CompanyCheck[] {
     })
   }
 
-  const partners = currentAccountAccounts().partners.number
+  const partners = String(comptesCourants({}).compteDesAssocies)
   for (const account of facts.currentAccounts) {
     if (!account.code.startsWith(partners) || account.debitBalanceCents <= 0) continue
     const presumption = partnerAdvancePresumedDistributed({ asOf: facts.asOf, debitCents: account.debitBalanceCents })

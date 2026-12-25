@@ -9,7 +9,7 @@
  * nothing.
  */
 
-import { currentAccountAccounts } from '@kledg/law'
+import { comptesCourants } from '@kledg/law/Pcg_1214_45'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -59,7 +59,7 @@ async function loadInquiryHolders(companyId: string): Promise<InquiryHolder[]> {
  * exercice and day.
  */
 async function loadClosings(companyId: string, receivedDays: string[]): Promise<Map<string, CurrentAccountClosing[]>> {
-  const partners = currentAccountAccounts().partners.number
+  const partners = String(comptesCourants({}).compteDesAssocies)
   const fiscalYears = await prisma.fiscalYear.findMany({ where: { companyId }, select: { id: true, year: true, startDate: true, endDate: true }, orderBy: { startDate: 'desc' }, take: 100 })
   const plans = new Map(
     receivedDays.map((received) => [

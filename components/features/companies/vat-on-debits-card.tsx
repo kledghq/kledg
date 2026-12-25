@@ -11,16 +11,16 @@ import { Button } from '@/components/ui/button'
 import { Field } from '@/components/shared'
 import { AccessNotice, useCompanyAccess } from '@/components/features/companies/company-access'
 import { responseError } from '@/hooks/use-cursor-list'
-import { vatAccountsFor } from '@kledg/law'
 import * as Cgi269 from '@kledg/law/Cgi_269'
 import * as CibsL2146 from '@kledg/law/Cibs_l214_6'
-import { date, UNIT } from '@kledg/law/valeurs'
+import { date, UNIT, optional } from '@kledg/law/valeurs'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** Collected VAT (PCG art. 1214-44, 44571 of the list) and the sub-account of 4457 Kledg opens for the VAT of services waiting for the payment (art. 1131-1). */
-const COLLECTED = vatAccountsFor('collected')
-const COLLECTED_VAT = COLLECTED.subdivision?.number ?? COLLECTED.account.number
-const PENDING_VAT = `${COLLECTED.account.number}4`
+const COLLECTED = compteDeTaxe({ taxeIn: Taxe.Collectee(UNIT) })
+const COLLECTED_VAT = String(optional(COLLECTED.subdivision) ?? COLLECTED.compte)
+const PENDING_VAT = `${COLLECTED.compte}4`
 
 const DUE_MOMENTS: Record<Cgi269.Moment['tag'], string> = { Encaissement: 'à l’encaissement', Debit: 'à la facturation', FaitGenerateur: 'à l’exécution de la prestation', QuinzeDuMoisSuivant: 'à la facture ou au 15 du mois suivant' }
 

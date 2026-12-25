@@ -27,7 +27,8 @@ import type { CvaeAdjustment, LocalTaxesView } from '@/lib/local-taxes/load-loca
 import type { CfeEntryResult } from '@/lib/local-taxes/prepare-cfe-entry.service'
 import type { CvaeEntryResult } from '@/lib/local-taxes/prepare-cvae-entry.service'
 import { formatBp, formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
-import { otherTaxAccounts } from '@kledg/law'
+import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
+import { UNIT } from '@kledg/law/valeurs'
 import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 import { cvaeBoxPlace, type CvaeForm } from '@/lib/local-taxes/cvae-form-lines'
 import { cfeCreationFigures, cfeInstalmentFigures, cfeMinimumExemptUpTo, cvaeAbolishedIn, cvaeFigures, cvaeInstalmentFigures } from './local-tax-law-figures'
@@ -36,7 +37,8 @@ const LOAD_ERROR = 'Les impôts locaux ne se sont pas chargés. Réessayez dans 
 const SAVE_ERROR = 'Les informations n’ont pas été enregistrées. Réessayez dans un instant.'
 
 /** The CET charge and the State account it is credited to (PCG art. 1214-44), and the bank account (art. 1215-51), through @kledg/law. */
-const CET_ACCOUNTS = otherTaxAccounts('cet')
+const CET_RULE = autresImpots({ impotIn: AutreImpot.ContributionEconomiqueTerritoriale(UNIT) })
+const CET_ACCOUNTS = { charge: String(CET_RULE.compteDeCharge), credit: String(CET_RULE.compteCredite) }
 const BANK_ACCOUNT = String(soldesBancaires({ soldesIn: [] }).compte)
 
 const LAW_NOT_HELD = 'règle non disponible pour cette année dans @kledg/law'
@@ -352,8 +354,8 @@ function CfeCard({ companyId, view, canWrite, onSaved }: { companyId: string; vi
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="bank">Paiement ({CET_ACCOUNTS.charge.number} / {BANK_ACCOUNT})</SelectItem>
-                    <SelectItem value="payable">Charge à payer ({CET_ACCOUNTS.charge.number} / {CET_ACCOUNTS.credit.number})</SelectItem>
+                    <SelectItem value="bank">Paiement ({CET_ACCOUNTS.charge} / {BANK_ACCOUNT})</SelectItem>
+                    <SelectItem value="payable">Charge à payer ({CET_ACCOUNTS.charge} / {CET_ACCOUNTS.credit})</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

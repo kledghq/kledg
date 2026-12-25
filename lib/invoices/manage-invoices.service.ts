@@ -43,9 +43,10 @@
  *   due (CGI art. 269, 2, d, second paragraph).
  */
 
-import { purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
 import { mentionsDeLaFacture, texteApplicable } from '@kledg/law/Cgian2_242_nonies_a'
-import { date } from '@kledg/law/valeurs'
+import { date, optional, UNIT } from '@kledg/law/valeurs'
+import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
+import { factureDeVente } from '@kledg/law/Pcg_1214_41'
 import { vatAccount } from './law-accounts'
 import { Prisma, type InvoiceDirection, type InvoiceOrigin } from '@prisma/client'
 import { z } from 'zod'
@@ -276,11 +277,12 @@ export function deliveryMention(input: { typeCode: string; issueDay: string; del
  * VAT is due, and what is left to do by hand on the final invoice.
  */
 export function depositInvoiceNote(direction: InvoiceDirection, day: string): string {
-  const advances = purchaseInvoiceAccounts('goodsOrServices').advancesPaid
-  const received = salesInvoiceAccounts().advancesReceived
+  // PCG art. 1214-40 and 1214-41 (Pcg_1214_40.factureDAchat, Pcg_1214_41.factureDeVente)
+  const advances = { number: String(factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees) }
+  const received = { number: String(factureDeVente({}).compteDesAvancesRecues) }
   const collected = vatAccount('collected').root
-  const tangible = purchaseInvoiceAccounts('tangibleAsset').advancesAtYearEnd
-  const intangible = purchaseInvoiceAccounts('intangibleAsset').advancesAtYearEnd
+  const tangible = { number: optional(factureDAchat({ natureIn: NatureDeLAchat.ImmobilisationCorporelle(UNIT) }).compteDesAvancesEnFinDExercice) }
+  const intangible = { number: optional(factureDAchat({ natureIn: NatureDeLAchat.ImmobilisationIncorporelle(UNIT) }).compteDesAvancesEnFinDExercice) }
   const due = `la TVA d’un acompte sur une livraison de biens est exigible à son encaissement (${vatCitation('goodsDue', day)}), comme celle d’un acompte sur une prestation`
   return direction === 'SALE'
     ? `Facture d’acompte : l’acompte est comptabilisé au compte ${received.number} (avances et acomptes reçus), pas en produits ; ${due}. Kledg la passe au compte ${collected} quand le règlement est enregistré. Sur la facture définitive, déduisez l’acompte : Kledg ne le fait pas, passez une écriture qui solde le compte ${received.number} et reprend la TVA déjà collectée sur l’acompte.`

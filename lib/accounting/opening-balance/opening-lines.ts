@@ -17,9 +17,9 @@
  *   (Pcg_1031_1.ecriture of @kledg/law, PCG art. 1031-1).
  */
 
-import { accountNumber } from '@kledg/law'
+import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
 import { entryBalance } from '../entry-balance'
-import { listedAccount } from '../pcg-labels'
+import { accountClassIn, classAccounts, listedAccount } from '../pcg-labels'
 
 export interface OpeningLineInput {
   accountCode: string
@@ -41,7 +41,7 @@ export function checkOpeningLines(lines: OpeningLineInput[]): OpeningCheck {
   filled.forEach((line, index) => {
     const n = index + 1
     const code = line.accountCode.trim()
-    if (!/^\d+$/.test(code) || accountNumber(code).kind !== 'balanceSheet') {
+    if (!/^\d+$/.test(code) || classAccounts(classeDeCompte(accountClassIn(code))) !== 'Bilan') {
       errors.push(`Ligne ${n} : le compte ${code || '(vide)'} n'est pas un compte de bilan (classes 1 à 5).`)
     }
     if (seen.has(code)) errors.push(`Ligne ${n} : le compte ${code} apparaît deux fois, regroupez ses montants.`)
@@ -73,7 +73,7 @@ export interface OpeningPreset {
 /**
  * The usual lines of a small company's balance sheet, in the order of the
  * bilan, on accounts every new chart of accounts has (lib/accounting/pcg-data.ts),
- * with their label in the list of PCG art. 1121-1 (pcgAccount of @kledg/law).
+ * with their label in the list of PCG art. 1121-1 (Pcg_1121_1.compteDuPlan, through listedAccount).
  */
 export const OPENING_PRESETS: readonly OpeningPreset[] = (
   [

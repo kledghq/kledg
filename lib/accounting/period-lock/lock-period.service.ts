@@ -23,7 +23,8 @@
  *   (assertEntryWritableInFiscalYear, lib/accounting/entry-guards.ts).
  */
 
-import { periodClosingDeadline } from '@kledg/law'
+import { delaiDeCloture } from '@kledg/law/Pcg_1031_4'
+import { date, isoDate } from '@kledg/law/valeurs'
 import { sealFiscalYearInTx } from '@/lib/accounting/integrity/ledger-integrity.service'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
@@ -50,7 +51,7 @@ export interface PeriodLock {
   /**
    * Last day the text allowed for this closing, the end of the month after
    * the closed day (monthly periods), and whether it was met
-   * (periodClosingDeadline of @kledg/law, PCG art. 1031-4).
+   * (Pcg_1031_4.delaiDeCloture of @kledg/law, PCG art. 1031-4).
    */
   closingDeadline: string
   closedInTime: boolean
@@ -107,12 +108,12 @@ export async function lockPeriod(companyId: string, fiscalYearId: string, throug
 
   const nextMonth = addIsoDays(`${through.slice(0, 7)}-01`, 32).slice(0, 7)
   const nextPeriodEnd = addIsoDays(`${addIsoDays(`${nextMonth}-01`, 32).slice(0, 7)}-01`, -1)
-  const deadline = periodClosingDeadline({ nextPeriodEnd, closedOn: parisDayOf(new Date()) })
+  const deadline = delaiDeCloture({ finDeLaPeriodeSuivanteIn: date(nextPeriodEnd), dateDeClotureEffectiveIn: date(parisDayOf(new Date())) })
   return {
     fiscalYearId,
     periodLockedThrough: through,
     firstOpenDay: addIsoDays(through, 1),
-    closingDeadline: deadline.lastDay,
-    closedInTime: deadline.inTime,
+    closingDeadline: isoDate(deadline.dernierJourPourCloturer),
+    closedInTime: deadline.dansLeDelai,
   }
 }

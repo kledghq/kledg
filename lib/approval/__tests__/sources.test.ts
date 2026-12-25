@@ -13,7 +13,6 @@ import {
   accountsFiling,
   civilCompanyDecision,
   civilCompanyWrittenConsultation,
-  companySize,
   control,
   managementReport,
   distributionLimit,
@@ -27,6 +26,10 @@ import {
   stakeTaken,
   type Dated,
 } from '@kledg/law'
+import * as CcomD123200 from '@kledg/law/Ccom_d123_200'
+import * as CcomL12316 from '@kledg/law/Ccom_l123_16'
+import * as CcomL123161 from '@kledg/law/Ccom_l123_16_1'
+import { textInForce, type Versioned } from '@kledg/law/valeurs'
 import { RULES } from '@/lib/deadlines/rules'
 import { buildApprovalPack } from '../pack'
 import { ApprovalDetailsSchema } from '../schemas'
@@ -55,7 +58,6 @@ describe('citations of company law (GAPS 58)', () => {
   })
 
   it('cites the versions in force that the Catala rules of @kledg/law return', () => {
-    const size = { totalAssetsCents: 1, revenueCents: 1, employees: 1 }
     const cases: Array<[SourceKey[], Dated<unknown>]> = [
       [['L223_26'], accountsApprovalDeadline({ form: 'SARL', closing: asOf })],
       [['L223_31'], accountsApprovalDeadline({ form: 'EURL', closing: asOf })],
@@ -71,8 +73,6 @@ describe('citations of company law (GAPS 58)', () => {
       [['L225_248', 'R225_166_1'], equityBelowHalfCapital({ asOf, form: 'SA', equityCents: 0, shareCapitalCents: 100, lossesNotedYearEnd: '2026-12-31' })],
       [['L223_42_2003'], equityBelowHalfCapital({ asOf: '2023-03-10', form: 'SARL', equityCents: 0, shareCapitalCents: 100, lossesNotedYearEnd: '2023-12-31' })],
       [['L225_248_2000'], equityBelowHalfCapital({ asOf: '2023-03-10', form: 'SA', equityCents: 0, shareCapitalCents: 100, lossesNotedYearEnd: '2023-12-31' })],
-      [['L123_16', 'L123_16_1', 'D123_200'], companySize({ asOf, year: size, previousYear: null })],
-      [['L123_16', 'L123_16_1', 'D123_200_2020'], companySize({ asOf: '2023-12-31', year: size, previousYear: null })],
       [['L232_10'], legalReserve({ asOf, subject: true, profitCents: 100, priorLossesCents: 0, legalReserveCents: 0, shareCapitalCents: 1000 })],
       [['L232_11'], distributionLimit({ asOf, equityCents: 1, shareCapitalCents: 1, nonDistributableReservesCents: 0, distributionCents: 0 })],
       [['L232_22'], accountsFiling({ asOf, form: 'SARL', online: true })],
@@ -85,6 +85,12 @@ describe('citations of company law (GAPS 58)', () => {
     for (const [keys, result] of cases) {
       expect(keys.map((k) => idOf(SOURCES[k].url)), keys.join(', ')).toEqual(lawIds(result))
     }
+    // The size categories: the versions of the modules of L123-16, L123-16-1 and D123-200 in force on the day
+    const inForceIds = (day: string, modules: Versioned<string>[]) => modules.map((m) => idOf(textInForce(m, day)?.text?.url ?? ''))
+    expect(['L123_16', 'L123_16_1'].map((k) => idOf(SOURCES[k as SourceKey].url))).toEqual(inForceIds(asOf, [CcomL12316, CcomL123161]))
+    expect([idOf(SOURCES.D123_200_2020.url)]).toEqual(inForceIds('2023-12-31', [CcomD123200]))
+    // D123-200 in force since 2024 (LEGIARTI000049216681): the version Ccom2024 of the module carries the link of the 2020 version
+    expect(textInForce(CcomD123200, asOf)?.version).toBe('Ccom2024')
   })
 
   it('cites the same versions in the deadline calendar', () => {

@@ -9,19 +9,23 @@
  * art. 214-6): it reminds the user at each closing, and reads the test as
  * done once an impairment of the asset carries an assessment for the
  * fiscal year, even of zero (Saisie, Dépréciations). Whether a test is due
- * is `impairmentTest` of @kledg/law, so this module stays out of client
+ * is `Pcg_214_15.obligationDeTest` of @kledg/law, so this module stays out of client
  * bundles (components import its types only).
  */
 
-import { impairmentTest, listedAccountFor } from '@kledg/law'
+import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
+import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
+import { obligationDeTest } from '@kledg/law/Pcg_214_15'
+import { date, UNIT } from '@kledg/law/valeurs'
+import { roleAccount } from '@/lib/accounting/pcg-labels'
 import { LawNotHeldError } from '@/lib/corporate-tax/rules'
 import { ValidationError } from '@/lib/accounting/errors'
 
 /** The account of the fonds commercial in the list of the PCG for a closing on `asOf` (art. 1121-1; 932-1 for fiscal years opened 2019 to 2024): 207. */
 export function goodwillAccount(asOf: string): string {
-  const rule = listedAccountFor('goodwill', asOf)
-  if (!rule.applicable) throw new ValidationError(new LawNotHeldError('le compte du fonds commercial (PCG, art. 1121-1)', asOf).message)
-  return rule.account.number
+  const account = roleAccount(compteDuRole({ dateAppreciationIn: date(asOf), roleIn: Role.FondsCommercial(UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: date(asOf), roleIn: Pcg2019_932_1.Role.FondsCommercial(UNIT) }))
+  if (!account) throw new ValidationError(new LawNotHeldError('le compte du fonds commercial (PCG, art. 1121-1)', asOf).message)
+  return account.number
 }
 
 export interface GoodwillAsset {
@@ -53,6 +57,6 @@ export function goodwillTests(assets: readonly GoodwillAsset[], year: { id: stri
   return assets
     .filter((a) => a.accountCode.startsWith(account))
     .filter((a) => a.acquiredOn <= year.endDate && (a.disposedOn === null || a.disposedOn > year.endDate))
-    .filter((a) => impairmentTest({ indicationOfLoss: false, goodwillWithUnlimitedLife: !a.depreciated }).required)
+    .filter((a) => obligationDeTest({ indiceDePerteDeValeurIn: false, fondsCommercialDureeNonLimiteeIn: !a.depreciated, valeurActuelleIsoleeDeterminableIn: true }).testRequis)
     .map((a) => ({ assetId: a.id, label: a.label, accountCode: a.accountCode, netBookValueCents: a.netBookValueCents, tested: a.assessedFiscalYearIds.includes(year.id) }))
 }

@@ -33,42 +33,49 @@ import {
   type MethodTopic,
 } from '@/lib/annexe/methods/rules'
 import type { AccountingChangeView, AccountingMethodView } from '@/lib/annexe/methods/manage-accounting-methods.service'
-import { accountingChangeTreatment, type AccountingChangeTreatment } from '@kledg/law'
+import { traitementDuChangementDeMethode, type Imputation } from '@kledg/law/Pcg_122_3'
+import { changementDEstimation } from '@kledg/law/Pcg_122_5'
+import { correctionDErreur, type Comptabilisation, type Presentation } from '@kledg/law/Pcg_122_6'
+import { cents, money } from '@kledg/law/valeurs'
 
 interface Register {
   methods: AccountingMethodView[]
   changes: AccountingChangeView[]
 }
 
-const BOOKING_LABELS: Record<NonNullable<AccountingChangeTreatment['booking']>, string> = {
-  openingRetainedEarnings: 'impact calculé à l’ouverture, en report à nouveau',
-  resultOutsideCurrentResult: 'en résultat, hors résultat courant',
-  currentAndFutureYears: 'sur l’exercice en cours et les suivants',
-  resultOfTheYear: 'en résultat de l’exercice',
-  equity: 'en capitaux propres',
+const IMPUTATION_LABELS: Record<Imputation['tag'], string> = {
+  ReportANouveau: 'impact calculé à l’ouverture, en report à nouveau',
+  ResultatHorsResultatCourant: 'en résultat, hors résultat courant',
+  AucuneALOuverture: 'sur l’exercice en cours et les suivants',
 }
-const PRESENTATION_LABELS: Record<AccountingChangeTreatment['presentation'], string> = {
-  separateLineOutsideCurrentResult: 'sur une ligne distincte hors résultat courant',
-  separateLineOfRetainedEarnings: 'sur une ligne distincte du report à nouveau',
-  ordinary: '',
+const CURRENT_AND_FUTURE_YEARS = IMPUTATION_LABELS.AucuneALOuverture
+const COMPTABILISATION_LABELS: Record<Comptabilisation['tag'], string> = {
+  ResultatDeLExercice: 'en résultat de l’exercice',
+  CapitauxPropres: 'en capitaux propres',
 }
-const bookingOf = (t: AccountingChangeTreatment) => (t.booking ? BOOKING_LABELS[t.booking] : '')
-const applicationOf = (t: AccountingChangeTreatment) => (t.application === 'prospective' ? 'prospectif' : t.application === 'retrospective' ? 'rétrospectif' : '')
+const PRESENTATION_LABELS: Record<Presentation['tag'], string> = {
+  LigneSepareeHorsResultatCourant: 'sur une ligne distincte hors résultat courant',
+  LigneSepareeDuReportANouveau: 'sur une ligne distincte du report à nouveau',
+  SansLigneSeparee: '',
+}
+const applicationOf = (prospective: boolean) => (prospective ? 'prospectif' : 'rétrospectif')
 
-/** Help of the treatment field, from the treatments accountingChangeTreatment gives (PCG art. 122-2 to 122-6). */
+/** Help of the treatment field, from the treatments of a method change, an estimate change and an error correction (PCG art. 122-3, 122-5, 122-6). */
 function treatmentHelp(): string {
-  const method = accountingChangeTreatment({ kind: 'regulation', openingEffectComputable: true, effectBeforeTaxCents: 100, taxCents: 25 })
-  const taxRule = accountingChangeTreatment({ kind: 'regulation', openingEffectComputable: true, taxRulesRequireResult: true })
-  const notComputable = accountingChangeTreatment({ kind: 'regulation', openingEffectComputable: false })
-  const estimate = accountingChangeTreatment({ kind: 'estimate' })
-  const error = accountingChangeTreatment({ kind: 'error', correctsEquityEntry: false, significant: true })
-  const equityError = accountingChangeTreatment({ kind: 'error', correctsEquityEntry: true, significant: true })
-  const afterTax = method.impactAfterTaxCents !== null && method.impactAfterTaxCents !== 100 ? ', après impôt' : ''
-  const significant = PRESENTATION_LABELS[error.presentation]
+  const change = (effetALOuvertureCalculableIn: boolean, reglesFiscalesImposentLeResultatIn: boolean, effectCents: number, taxCents: number) =>
+    traitementDuChangementDeMethode({ effetALOuvertureCalculableIn, reglesFiscalesImposentLeResultatIn, effetAvantImpotIn: money(effectCents), impotIn: money(taxCents) })
+  const method = change(true, false, 100, 25)
+  const taxRule = change(true, true, 0, 0)
+  const notComputable = change(false, false, 0, 0)
+  const estimate = changementDEstimation({ donneesAnterieuresManifestementErroneesIn: false })
+  const error = correctionDErreur({ ecritureImputeeSurLesCapitauxPropresIn: false, significativeIn: true })
+  const equityError = correctionDErreur({ ecritureImputeeSurLesCapitauxPropresIn: true, significativeIn: true })
+  const afterTax = method.application.tag === 'Retrospective' && cents(method.impactApresImpot) !== 100 ? ', après impôt' : ''
+  const significant = PRESENTATION_LABELS[error.presentation.tag]
   return (
-    `Changement de méthode : ${bookingOf(method)}${afterTax}, sauf règle fiscale qui l'impose ${bookingOf(taxRule)} ; ${applicationOf(notComputable)} s'il ne peut être calculé objectivement (PCG art. 122-3). ` +
-    `Changement d'estimation : ${applicationOf(estimate)}, ${bookingOf(estimate)} (art. 122-5). ` +
-    `Correction d'erreur : ${bookingOf(error)}${significant ? `, ${significant} si elle est significative` : ''}, ou ${bookingOf(equityError)} si elle corrige une écriture imputée sur les capitaux propres (art. 122-6).`
+    `Changement de méthode : ${IMPUTATION_LABELS[method.imputation.tag]}${afterTax}, sauf règle fiscale qui l'impose ${IMPUTATION_LABELS[taxRule.imputation.tag]} ; ${applicationOf(notComputable.application.tag === 'Prospective')} s'il ne peut être calculé objectivement (PCG art. 122-3). ` +
+    `Changement d'estimation : ${applicationOf(estimate.prospectif)}, ${estimate.incidenceDansLesComptesDeLExercice ? CURRENT_AND_FUTURE_YEARS : ''} (art. 122-5). ` +
+    `Correction d'erreur : ${COMPTABILISATION_LABELS[error.comptabilisation.tag]}${significant ? `, ${significant} si elle est significative` : ''}, ou ${COMPTABILISATION_LABELS[equityError.comptabilisation.tag]} si elle corrige une écriture imputée sur les capitaux propres (art. 122-6).`
   )
 }
 
@@ -302,7 +309,7 @@ function ChangeDialog({
                   <AmountInput id="change-impact" value={impactCents} onValueChange={setImpactCents} allowNegative />
                 </Field>
                 {treatment === 'EQUITY' ? (
-                  // LAW-MISSING: account of the tax effect of a method change (444), PCG art. 122-3; accountingChangeTreatment gives the impact after tax, not the account
+                  // LAW-MISSING: account of the tax effect of a method change (444), PCG art. 122-3; Pcg_122_3.traitementDuChangementDeMethode gives the impact after tax, not the account
                   <Field label="Effet d'impôt" htmlFor="change-tax" optional hint="L'impact imputé en report à nouveau est net d'impôt (compte 444).">
                     <AmountInput id="change-tax" value={taxCents} onValueChange={setTaxCents} />
                   </Field>

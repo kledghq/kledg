@@ -13,10 +13,11 @@ import { responseError } from '@/hooks/use-cursor-list'
 import { localDateToIso } from '@/lib/utils/date'
 import { WRITE_OFF_EVENTS, WRITE_OFF_EVENT_LABELS, type WriteOffEvent } from '@/lib/invoices/write-off'
 import { VAT_PENDING_PREFIX } from '@/lib/liasse/vat'
-import { badDebtAccount } from '@kledg/law'
 import * as Cgi272 from '@kledg/law/Cgi_272'
 import * as CibsL21414 from '@kledg/law/Cibs_l214_14'
-import { date as lawDate } from '@kledg/law/valeurs'
+import { date as lawDate, optional } from '@kledg/law/valeurs'
+import { perteSurCreance } from '@kledg/law/Pcg_1221_65'
+import { chargeExceptionnelle } from '@kledg/law/Pcg_1221_67'
 
 /** Answer of GET /api/invoices/[id]/write-off (lib/invoices/write-off-invoice.service.ts). */
 interface Preview {
@@ -36,10 +37,20 @@ interface Preview {
  * irrécouvrable): the day, the reason and whether the duplicate bearing the
  * mention was sent; shows what the entry will book before it is created.
  */
-/** The loss accounts Kledg books (badDebtAccount of @kledg/law, PCG art. 1221-65): a receivable of the year, an earlier one. */
-const LOSS_ACCOUNTS = [true, false].map((currentYear) => badDebtAccount({ habitual: true, currentYear }).account?.number).filter(Boolean).join(' ou ')
-/** The account of a loss that is not habitual and exceptional by its nature (PCG art. 1221-67). */
-const EXCEPTIONAL_LOSS_ACCOUNT = badDebtAccount({ habitual: false, currentYear: true, exceptional: true }).account?.number ?? null
+/** The loss accounts Kledg books (Pcg_1221_65.perteSurCreance of @kledg/law, PCG art. 1221-65): a receivable of the year, an earlier one. */
+const LOSS_ACCOUNTS = [true, false]
+  .map((creanceDeLExerciceIn) => optional(perteSurCreance({ caractereHabituelIn: true, creanceDeLExerciceIn }).subdivision))
+  .filter((account) => account !== null)
+  .join(' ou ')
+/**
+ * The account of a loss that is not habitual and exceptional by its nature (PCG art. 1221-67).
+ * LAW-IN-KLEDG: a loss on a receivable that is not habitual leaves 654 (PCG art. 1221-65) for the account of an exceptional charge (art. 1221-67).
+ */
+const EXCEPTIONAL_LOSS_ACCOUNT = (() => {
+  const loss = perteSurCreance({ caractereHabituelIn: false, creanceDeLExerciceIn: true })
+  const account = loss.auCompte654 ? optional(loss.subdivision) : optional(chargeExceptionnelle({ exceptionnelleIn: true, distingueeALEcritureIn: true }).compte)
+  return account === null ? null : String(account)
+})()
 
 /** The article that gives the collected VAT back on `day` (CGI art. 272, 1 until 2026, CIBS art. L214-14 from 2027). */
 function vatRecoverySource(day: string): string {

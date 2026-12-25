@@ -19,15 +19,16 @@ import { downloadFile } from '@/components/features/reports/download-file'
 import { responseError } from '@/hooks/use-cursor-list'
 import type { ThirdPartyKind } from '@/lib/reports/third-parties/third-party-balances'
 import type { AuxiliaryBalanceReport } from '@/lib/reports/third-parties/get-third-party-reports.service'
-import { purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
+import { factureDeVente } from '@kledg/law/Pcg_1214_41'
 import * as Fec from '@kledg/law/Lpf_a47_a_1'
-import { date, textInForce } from '@kledg/law/valeurs'
+import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 import { FEC_DEBIT_CREDIT, fecFields } from '@/lib/fec/law'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** Collective customer and supplier accounts of the PCG (art. 1214-40, 1214-41), through @kledg/law. */
-const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
-const SUPPLIER_ACCOUNT = purchaseInvoiceAccounts('goodsOrServices').supplier.number
+const CUSTOMER_ACCOUNT = String(factureDeVente({}).compteClient)
+const SUPPLIER_ACCOUNT = String(factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteFournisseur)
 
 /** The FEC zone of the auxiliary account number and its rank (LPF art. A47 A-1, VII), from Lpf_a47_a_1.champs today; null when the law holds none. */
 function auxiliaryFecZone(): string | null {

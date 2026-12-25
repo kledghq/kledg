@@ -8,7 +8,8 @@ import { getAccountByCode, getAccountClass } from '../pcg-utils'
 import { PCG_ACCOUNTS } from '../pcg-data'
 import { isAccountCode, isAccountReference } from '../account-code'
 import { validateAccountCode } from '../validator'
-import { accountNumber } from '@kledg/law'
+import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
+import { accountClassIn, classAccounts } from '../pcg-labels'
 
 describe('getAccountByCode', () => {
   it('finds the account of the chart with its parent', () => {
@@ -79,10 +80,10 @@ describe('account classes of the cadre comptable (PCG art. 1111-1, https://www.a
   it('accepts exactly the classes the PCG holds, as @kledg/law reads them', () => {
     for (let digit = 0; digit <= 9; digit++) {
       const code = `${digit}12`
-      expect(isAccountCode(code), code).toBe(accountNumber(code).inFramework)
+      expect(isAccountCode(code), code).toBe(classeDeCompte(accountClassIn(code)).dansLeCadreComptable)
     }
-    expect(accountNumber('912').inFramework).toBe(false)
-    expect(accountNumber('801').kind).toBe('special')
+    expect(classeDeCompte(accountClassIn('912')).dansLeCadreComptable).toBe(false)
+    expect(classAccounts(classeDeCompte(accountClassIn('801')))).toBe('Speciaux')
   })
 
   it('holds no class 8 account outside those of art. 1231-80, 1231-88 and 1231-89', () => {

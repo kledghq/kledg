@@ -55,13 +55,14 @@ import {
 } from "@/lib/group/labels";
 import { participationThresholds } from "@/lib/group/periods";
 import { fromCents, toCents } from "@/lib/utils/money";
-import { pcgAccount } from "@kledg/law";
+import { compteDuPlan } from "@kledg/law/Pcg_1121_1";
 import { soldesBancaires } from "@kledg/law/Pcg_1215_51";
 import * as Cgi216 from "@kledg/law/Cgi_216";
 import * as Cgi223a from "@kledg/law/Cgi_223_a";
 import * as Cgi223b from "@kledg/law/Cgi_223_b";
 import { date, integer, money, percentOf, textInForce, type Versioned } from "@kledg/law/valeurs";
-import { formatBp, formatPercent, inForce, lawToday } from "@/lib/utils/law-format";
+import { formatBp, formatPercent, lawToday } from "@/lib/utils/law-format";
+import { accountNumberIn } from "@/lib/accounting/pcg-labels";
 
 const input = z.object({
   companyId: z.string().describe("Holding company id, from list_companies."),
@@ -78,9 +79,11 @@ const euros = (cents: number | null) =>
 
 /** An account number of the descriptions, checked against the PCG list of @kledg/law. */
 function account(number: string): string {
-  const found = inForce(pcgAccount(number, lawToday()), `PCG ${number}`);
-  if (!found.inList) throw new Error(`Compte ${number} absent de la liste du PCG`);
-  return found.number;
+  const day = lawToday();
+  const found = compteDuPlan({ dateAppreciationIn: date(day), numeroIn: accountNumberIn(number) });
+  if (!found.applicable) throw new Error(`PCG ${number}: aucune règle de @kledg/law au ${day}`);
+  if (!found.dansLaListe) throw new Error(`Compte ${number} absent de la liste du PCG`);
+  return number;
 }
 
 /** Bank accounts (512, PCG art. 1215-51, Pcg_1215_51.soldesBancaires) and other financial bodies read as the books' cash. */

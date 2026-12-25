@@ -12,10 +12,10 @@
  */
 
 import { vatIncludedInCents, vatOnBaseCents } from '@/lib/invoices/amounts'
-import { vatAccountsFor } from '@kledg/law'
 import * as Cgi278 from '@kledg/law/Cgi_278'
 import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
-import { date, textInForce, UNIT } from '@kledg/law/valeurs'
+import { date, textInForce, UNIT, optional } from '@kledg/law/valeurs'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr, isIsoDate } from '@/lib/utils/date'
 import type { BankSide } from '@/lib/banking/side'
@@ -89,14 +89,14 @@ export function maxVatRatePercent(asOf: string): number | null {
   return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den) / 100
 }
 
-/** The subdivision of the list for a VAT movement (vatAccountsFor of @kledg/law, PCG art. 1214-44 and 1121-1). */
-function vatSubdivision(kind: 'deductibleFixedAssets' | 'deductibleGoodsAndServices' | 'collected'): string {
-  const { subdivision } = vatAccountsFor(kind)
-  if (!subdivision) throw new Error(`PCG art. 1214-44 names no subdivision for ${kind}`)
-  return subdivision.number
+/** The subdivision of the list for a VAT movement (Pcg_1214_44.compteDeTaxe of @kledg/law, PCG art. 1214-44 and 1121-1). */
+function vatSubdivision(taxe: Taxe): string {
+  const subdivision = optional(compteDeTaxe({ taxeIn: taxe }).subdivision)
+  if (subdivision === null) throw new Error(`PCG art. 1214-44 names no subdivision for ${taxe.tag}`)
+  return String(subdivision)
 }
-const DEDUCTIBLE_VAT_ACCOUNTS = [vatSubdivision('deductibleFixedAssets'), vatSubdivision('deductibleGoodsAndServices')]
-const COLLECTED_VAT_ACCOUNT = vatSubdivision('collected')
+const DEDUCTIBLE_VAT_ACCOUNTS = [vatSubdivision(Taxe.DeductibleSurImmobilisations(UNIT)), vatSubdivision(Taxe.DeductibleSurAutresBiensEtServices(UNIT))]
+const COLLECTED_VAT_ACCOUNT = vatSubdivision(Taxe.Collectee(UNIT))
 
 /** Deductible VAT (PCG art. 1214-44: 44562 on fixed assets, 44566 on goods and services). */
 export const isDeductibleVatAccount = (code: string) => DEDUCTIBLE_VAT_ACCOUNTS.some((root) => code.startsWith(root))

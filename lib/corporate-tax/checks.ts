@@ -62,11 +62,11 @@
  *   missing one (`Cgi_54_septies.etatDeSuivi` and `registre`, `Cgi_1763.amendeDocument`).
  */
 
-import { corporateTaxAccounts } from '@kledg/law'
 import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
 import * as F2058B2026 from '@kledg/law/F2050_2026_2058_b'
 import * as Cgi1763 from '@kledg/law/Cgi_1763'
 import * as Cgi201 from '@kledg/law/Cgi_201'
+import { integrationFiscale, Nature as TaxGroupNature } from '@kledg/law/Pcg_1221_69'
 import * as Cgi220quinquies from '@kledg/law/Cgi_220_quinquies'
 import * as Cgi221 from '@kledg/law/Cgi_221'
 import * as Cgi238bis from '@kledg/law/Cgi_238_bis'
@@ -515,7 +515,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'tax-group',
       severity: 'warning',
       title: 'Intégration fiscale',
-      detail: `Le compte ${corporateTaxAccounts().taxGroup.number} a bougé : dans un groupe intégré, l’impôt est calculé par la société tête de groupe (CGI, art. 223 A). Kledg ne prépare pas cet impôt.`,
+      detail: `Le compte ${integrationFiscale({ natureIn: TaxGroupNature.Charge(UNIT) }).compte} a bougé : dans un groupe intégré, l’impôt est calculé par la société tête de groupe (CGI, art. 223 A). Kledg ne prépare pas cet impôt.`,
     })
   }
   const { recordedCents, bookedCents } = input.acomptes

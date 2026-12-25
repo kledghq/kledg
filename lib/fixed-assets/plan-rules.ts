@@ -29,9 +29,10 @@
  *   value.
  */
 
-import { depreciableAmount, depreciationPeriod } from '@kledg/law'
 import * as Cgian222 from '@kledg/law/Cgian2_22'
-import { date, decimal, textInForce } from '@kledg/law/valeurs'
+import { dureeAmortissement, Nature } from '@kledg/law/Pcg_214_3'
+import { montantAmortissable } from '@kledg/law/Pcg_214_4'
+import { absent, cents, date, decimal, money, optional, textInForce, UNIT } from '@kledg/law/valeurs'
 import { decliningDurationRefusal } from './depreciation-plan'
 
 /** Development costs (203). */
@@ -86,7 +87,7 @@ export function usefulLifeWarnings(input: { assetAccountCode: string; method: st
   const warnings: string[] = []
   const depreciated = input.method !== 'none'
   if (isDevelopmentCostsAccount(input.assetAccountCode)) {
-    const cap = depreciationPeriod({ nature: 'developmentCosts', estimatedYears: null }).years ?? 5
+    const cap = periodYears(Nature.FraisDeDeveloppement(UNIT), false) ?? 5
     if (!depreciated) {
       warnings.push(`Les frais de développement s'amortissent sur la durée d'utilisation estimée du projet, sur ${cap} ans au plus quand elle ne peut pas être déterminée de façon fiable (PCG, art. 214-3) : indiquez un plan d'amortissement.`)
     } else if (input.durationYears !== null && input.durationYears > cap) {
@@ -94,7 +95,7 @@ export function usefulLifeWarnings(input: { assetAccountCode: string; method: st
     }
   }
   if (isGoodwillAccount(input.assetAccountCode) && depreciated) {
-    const fallback = depreciationPeriod({ nature: 'goodwill', estimatedYears: null, limitedLife: true }).years ?? 10
+    const fallback = periodYears(Nature.FondsCommercial(UNIT), true) ?? 10
     if (input.durationYears !== null && input.durationYears > fallback) {
       warnings.push(`Fonds commercial amorti sur ${input.durationYears} ans : il ne s'amortit que si sa durée d'utilisation est limitée, sur cette durée ou sur ${fallback} ans quand elle ne peut pas être déterminée de manière fiable (PCG, art. 214-3).`)
     } else {
@@ -104,6 +105,12 @@ export function usefulLifeWarnings(input: { assetAccountCode: string; method: st
   return warnings
 }
 
+/** The depreciation period of PCG art. 214-3 (`Pcg_214_3.dureeAmortissement`) when the useful life cannot be estimated reliably, in years; null when not depreciated. */
+function periodYears(natureIn: Nature, limitedLife: boolean): number | null {
+  const years = optional(dureeAmortissement({ natureIn, dureeEstimeeIn: absent, dureeLimiteeIn: limitedLife, optionDixAnsIn: false }).dureeAnnees)
+  return years === null ? null : Number(years)
+}
+
 /**
  * Refusal of a depreciable amount above the gross value (PCG art. 214-4:
  * gross value less the residual value), or null. Amounts in cents.
@@ -111,7 +118,7 @@ export function usefulLifeWarnings(input: { assetAccountCode: string; method: st
 export function depreciableAmountRefusal(grossCents: number, amortizableCents: number | null): string | null {
   if (amortizableCents === null) return null
   // The largest depreciable amount of the article: a residual value of zero
-  const ceiling = depreciableAmount({ grossCents, residualCents: 0, residualSignificantAndMeasurable: true }).amountCents
+  const ceiling = cents(montantAmortissable({ valeurBruteIn: money(grossCents, 'grossCents'), valeurResiduelleIn: money(0), residuelleSignificativeEtMesurableIn: true }).montant)
   if (amortizableCents <= ceiling) return null
   return "Le montant amortissable ne peut pas dépasser la valeur d'acquisition : c'est la valeur brute diminuée de la valeur résiduelle, quand celle-ci est significative et mesurable (PCG, art. 214-4)."
 }

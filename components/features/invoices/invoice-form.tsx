@@ -24,12 +24,15 @@ import { isForeignVatCountry } from '@/lib/invoices/foreign-vat'
 import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
 import { localDateToIso } from '@/lib/utils/date'
 import { formatLawDay } from '@/lib/utils/law-format'
-import { maxPaymentDueDate, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor } from '@kledg/law'
+import { maxPaymentDueDate } from '@kledg/law'
 import * as Cgi269 from '@kledg/law/Cgi_269'
 import * as Cgi278 from '@kledg/law/Cgi_278'
 import * as CibsL2142 from '@kledg/law/Cibs_l214_2'
 import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
-import { date, UNIT } from '@kledg/law/valeurs'
+import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
+import { factureDeVente } from '@kledg/law/Pcg_1214_41'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import { date, optional, UNIT } from '@kledg/law/valeurs'
 import { InvoiceTotals } from './invoice-totals'
 
 export type InvoiceDirection = 'SALE' | 'PURCHASE'
@@ -178,7 +181,7 @@ function dueDateHint(day: string): string {
 
 /** Copy of a deposit invoice: its account (PCG art. 1214-40, 1214-41) and when its VAT is due (@kledg/law Cgi_269.exigibilite, Cibs_l214_2.exigibiliteLivraison from 2027, on `day`). */
 function depositHint(sale: boolean, day: string): string {
-  const account = sale ? salesInvoiceAccounts().advancesReceived.number : purchaseInvoiceAccounts('goodsOrServices').advancesPaid.number
+  const account = String(sale ? factureDeVente({}).compteDesAvancesRecues : factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)
   return `Facture d’acompte\u00a0: comptabilisée en avances et acomptes (${account}), ${day ? goodsAdvanceVat(day) : 'Kledg ne connaît pas la règle d’exigibilité de la TVA à cette date.'}`
 }
 
@@ -197,8 +200,8 @@ function goodsAdvanceVat(day: string): string {
 }
 
 const FIXED_ASSET_VAT = (() => {
-  const accounts = vatAccountsFor('deductibleFixedAssets')
-  return (accounts.subdivision ?? accounts.account).number
+  const accounts = compteDeTaxe({ taxeIn: Taxe.DeductibleSurImmobilisations(UNIT) })
+  return String(optional(accounts.subdivision) ?? accounts.compte)
 })()
 
 const emptyLine = (day: string, tiers?: TiersOption): InvoiceFormValues['lines'][number] => ({

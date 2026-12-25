@@ -58,7 +58,7 @@
  * imported by server code and the deadline engine only.
  */
 
-import { pcgAccount, pcgAccountBefore2025, type LawSource } from '@kledg/law'
+import { type LawSource } from '@kledg/law'
 import * as Ts2502_2025 from '@kledg/law/Ts2502_2025_declaration'
 import * as Ts2502_2026 from '@kledg/law/Ts2502_2026_declaration'
 import { cents, decimal, money, UNIT, date, integer, textInForce, type Versioned, isoDate, absent, cents as centsOf } from '@kledg/law/valeurs'
@@ -78,6 +78,8 @@ import * as Securite_sociale_l136_2 from '@kledg/law/Securite_sociale_l136_2'
 import * as Cgian369 from '@kledg/law/Cgian3_369'
 import * as Cgi293B from '@kledg/law/Cgi_293_b'
 import * as CibsL2333 from '@kledg/law/Cibs_l233_3'
+import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
+import { natureDesVentes } from '@kledg/law/Pcg_1121_1'
 import { percentOf4, quantity } from '@/lib/law/numbers'
 import { versionSource } from '@/lib/law/text-source'
 import { ValidationError } from '@/lib/accounting/errors'
@@ -721,8 +723,8 @@ export function vatGroupMemberRatioPercent(ratio: { truncatedPercent: number | n
 
 /**
  * A receipt from a sale of goods for the services ceiling (CGI art. 293 B, I, 2°): an account of 70 whose label in the
- * list of PCG art. 1121-1 says it sells goods (@kledg/law pcgAccount salesNature, read for `asOf`; the list of the 2019
- * consolidation, pcgAccountBefore2025, for the years before 2025): 701 to 703 and 707, and their rebates 7091, 7092 and
+ * list of PCG art. 1121-1 says it sells goods (@kledg/law Pcg_1121_1.natureDesVentes, read for `asOf`; the list of the 2019
+ * consolidation, Pcg2019_932_1.natureDesVentes, for the years before 2025): 701 to 703 and 707, and their rebates 7091, 7092 and
  * 7097. An account the label does not settle (70, 708 and 7098 "by operation"), an account outside 70, or a year no list
  * is held for (before 2019), counts as services: a company is never shown exempt by mistake.
  */
@@ -730,9 +732,17 @@ export function vatGroupMemberRatioPercent(ratio: { truncatedPercent: number | n
 const KLEDG_GOODS_REBATE_ROOTS = ['7093']
 function isSaleOfGoods(code: string, asOf: string): boolean {
   if (KLEDG_GOODS_REBATE_ROOTS.some((root) => code.startsWith(root))) return true
-  const listed = pcgAccount(code, asOf)
-  const law = listed.applicable ? listed : pcgAccountBefore2025(code, asOf)
-  return law.applicable && law.salesNature === 'goods'
+  const input = salesDigitsIn(code, asOf)
+  const listed = natureDesVentes(input)
+  const law = listed.applicable ? listed : Pcg2019_932_1.natureDesVentes(input)
+  return law.applicable && law.nature.tag === 'VenteDeBiens'
+}
+
+/** The root (three digits) and subdivision (four digits, 0 when none) of an account code, as `natureDesVentes` takes them; 70 alone reads as 700. */
+function salesDigitsIn(code: string, asOf: string): { dateAppreciationIn: ReturnType<typeof date>; racineIn: bigint; subdivisionIn: bigint } {
+  const digits = /^\d*/.exec(code)?.[0] ?? ''
+  const racineIn = digits === '70' ? BigInt(700) : digits.length >= 3 ? BigInt(digits.slice(0, 3)) : BigInt(-1)
+  return { dateAppreciationIn: date(asOf), racineIn, subdivisionIn: digits.length >= 4 ? BigInt(digits.slice(0, 4)) : BigInt(0) }
 }
 
 /**

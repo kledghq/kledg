@@ -30,24 +30,33 @@ import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { companyLock, invoiceTarget } from './fingerprint'
 import { cancelInvoiceWriteOff, previewInvoiceWriteOff, writeOffInvoice, type WriteOffPreview } from '@/lib/invoices/write-off-invoice.service'
 import { WRITE_OFF_EVENTS } from '@/lib/invoices/write-off'
-import { badDebtAccount, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor } from '@kledg/law'
 import * as Cgi272 from '@kledg/law/Cgi_272'
 import * as CibsL21414 from '@kledg/law/Cibs_l214_14'
-import { date, money, UNIT } from '@kledg/law/valeurs'
+import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
+import { factureDeVente } from '@kledg/law/Pcg_1214_41'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import { perteSurCreance } from '@kledg/law/Pcg_1221_65'
+import { chargeExceptionnelle } from '@kledg/law/Pcg_1221_67'
+import { date, money, optional, UNIT } from '@kledg/law/valeurs'
+import { pcgCitation } from '@/lib/accounting/pcg-labels'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-40, 1214-41, 1214-44, 1221-65). */
-const DEPOSIT_SALE = salesInvoiceAccounts().advancesReceived.number
-const DEPOSIT_PURCHASE = purchaseInvoiceAccounts('goodsOrServices').advancesPaid.number
+const DEPOSIT_SALE = String(factureDeVente({}).compteDesAvancesRecues)
+const DEPOSIT_PURCHASE = String(factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)
 const COLLECTED_VAT = (() => {
-  const accounts = vatAccountsFor('collected')
-  return (accounts.subdivision ?? accounts.account).number
+  const accounts = compteDeTaxe({ taxeIn: Taxe.Collectee(UNIT) })
+  return String(optional(accounts.subdivision) ?? accounts.compte)
 })()
-const badDebt = (currentYear: boolean) => badDebtAccount({ habitual: true, currentYear })
-const BAD_DEBT_CURRENT = badDebt(true).account?.number ?? ''
-const BAD_DEBT_EARLIER = badDebt(false).account?.number ?? ''
-const BAD_DEBT_ARTICLE = badDebt(true).sources[0]?.label ?? ''
-const BAD_DEBT_EXCEPTIONAL = badDebtAccount({ habitual: false, currentYear: true, exceptional: true }).account?.number ?? ''
+const badDebt = (currentYear: boolean) => optional(perteSurCreance({ caractereHabituelIn: true, creanceDeLExerciceIn: currentYear }).subdivision)?.toString() ?? ''
+const BAD_DEBT_CURRENT = badDebt(true)
+const BAD_DEBT_EARLIER = badDebt(false)
+const BAD_DEBT_ARTICLE = pcgCitation('1221-65', 177).label
+// LAW-IN-KLEDG: a loss that is not habitual goes to 678 when it is exceptional, PCG art. 1221-65 and 1221-67
+const BAD_DEBT_EXCEPTIONAL = (() => {
+  const loss = perteSurCreance({ caractereHabituelIn: false, creanceDeLExerciceIn: true })
+  return optional(loss.auCompte654 ? loss.subdivision : chargeExceptionnelle({ exceptionnelleIn: true, distingueeALEcritureIn: true }).compte)?.toString() ?? ''
+})()
 
 const input = {
   direction: z.enum(['SALE', 'PURCHASE']).describe('SALE: invoice issued to a customer (journal VE); PURCHASE: invoice received from a supplier (journal AC).'),
@@ -298,7 +307,7 @@ function writeOffInEuros(plan: WriteOffPreview) {
   }
 }
 
-// LAW-MISSING: sub-account 44574 of VAT collected waiting for the payment (services), a Kledg subdivision of 4457 (PCG art. 1131-1): vatAccountsFor names none
+// LAW-MISSING: sub-account 44574 of VAT collected waiting for the payment (services), a Kledg subdivision of 4457 (PCG art. 1131-1): Pcg_1214_44.compteDeTaxe names none
 /** A late payment alone: whether @kledg/law gives the VAT back, even with the invoice corrected (Cgi_272.recuperationTaxe, Cibs_l214_14.minorationIrrecouvrabilite from 2027). */
 const LATE_PAYMENT_TEXT = (() => {
   const dateAppreciationIn = date(lawToday())

@@ -19,7 +19,7 @@
  */
 
 import { z } from 'zod'
-import { currentAccountAccounts } from '@kledg/law'
+import { comptesCourants } from '@kledg/law/Pcg_1214_45'
 import * as Cgi219 from '@kledg/law/Cgi_219'
 import { percentOf, textInForce } from '@kledg/law/valeurs'
 import { managerStatus, type ManagerOffice } from '@/lib/payroll/officer'
@@ -276,7 +276,7 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     }),
     prisma.accountsApproval.findUnique({ where: { fiscalYearId_companyId: { fiscalYearId: fy.id, companyId } }, select: { details: true } }),
     prisma.entryLine.aggregate({
-      where: { account: { companyId, fiscalYearId: fy.id, code: { startsWith: currentAccountAccounts().partners.number } }, accountingEntry: { companyId, fiscalYearId: fy.id, status: 'validated' } },
+      where: { account: { companyId, fiscalYearId: fy.id, code: { startsWith: String(comptesCourants({}).compteDesAssocies) } }, accountingEntry: { companyId, fiscalYearId: fy.id, status: 'validated' } },
       _sum: { debit: true, credit: true },
     }),
     // The officers named on the approvals of the accounts: the gérants among them (CSS art. L311-3, 11°)

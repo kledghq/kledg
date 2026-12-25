@@ -48,9 +48,9 @@ import { PERIOD_KEY_PATTERN } from '@/lib/vat-returns/periods'
 import { CA12_LINES, CA3_LINES } from '@/lib/vat-returns/forms'
 import { VAT_RETURN_READ } from '@/lib/vat-returns/permissions'
 import { fromCents } from '@/lib/utils/money'
-import { vatSettlementAccounts } from '@kledg/law'
 import { lawToday } from '@/lib/utils/law-format'
 import * as Cgi298SexdeciesG from '@kledg/law/Cgi_298_sexdecies_g'
+import { liquidation } from '@kledg/law/Pcg_1214_44'
 import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
@@ -63,8 +63,8 @@ function ossCorrectionYears(asOf: string): number {
   return Number(isoDate(deadline.dateLimiteModification).slice(0, 4)) - Number(initialDueDate.slice(0, 4))
 }
 
-/** The account of the VAT to pay (PCG art. 1214-44, vatSettlementAccounts). */
-const VAT_TO_PAY = vatSettlementAccounts().toPay.number
+/** The account of the VAT to pay (PCG art. 1214-44, Pcg_1214_44.liquidation). */
+const VAT_TO_PAY = String(liquidation({}).compteDeLaTaxeAVerser)
 
 
 /** An event on stock or services as the tools return it (stockRegularisationOf of compute.ts, vatRegularisationNonFixedAssets of @kledg/law). */

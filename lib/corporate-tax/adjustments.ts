@@ -101,13 +101,14 @@
  *   2572-SD line V-A07.
  */
 
-import { corporateTaxAccounts, incomeTaxChargeAccounts, otherTaxAccounts } from '@kledg/law'
 import * as Cgi209 from '@kledg/law/Cgi_209'
 import * as Cgi219 from '@kledg/law/Cgi_219'
 import * as Cgi238bis from '@kledg/law/Cgi_238_bis'
 import * as Cgi244quaterb from '@kledg/law/Cgi_244_quater_b'
 import * as Cgi244quaterf from '@kledg/law/Cgi_244_quater_f'
 import * as Cgi39 from '@kledg/law/Cgi_39'
+import { AutreImpot, autresImpots, impotSurLesBenefices } from '@kledg/law/Pcg_1214_44'
+import { impotsSurLesBenefices } from '@kledg/law/Pcg_1221_69'
 import { cents, date, integer, isoDate, money, percentOf, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
 import type { ProvisionTaxYear } from '@/lib/provisions/tax'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
@@ -123,17 +124,18 @@ import { form2069RciLines } from './form-2069-rci'
 const debitBalance = (accounts: readonly AccountTotals[], test: (code: string) => boolean) =>
   accounts.filter((a) => test(a.code)).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
 
-// Charge of the IS and carry-back claim (PCG art. 1214-44, `corporateTaxAccounts`), charge of the taxe annuelle sur les véhicules (`otherTaxAccounts`)
-const IS_ACCOUNTS = corporateTaxAccounts()
-const VEHICLE_TAX_ACCOUNT = otherTaxAccounts('companyVehicleTax').charge.number
+// Charge of the IS and carry-back claim (PCG art. 1214-44, `Pcg_1214_44.impotSurLesBenefices`), charge of the taxe annuelle sur les véhicules (`Pcg_1214_44.autresImpots`)
+const IS_LAW = impotSurLesBenefices({})
+const IS_ACCOUNTS = { charge: { number: String(IS_LAW.compteDeCharge) }, carryBack: { number: String(IS_LAW.compteDuReportEnArriere) } }
+const VEHICLE_TAX_ACCOUNT = String(autresImpots({ impotIn: AutreImpot.TaxeSurLesVehiculesDesSocietes(UNIT) }).compteDeCharge)
 // Not in the texts: which of these accounts is not deductible. CGI art. 213 and 39, 2 name no account, the notice
 // 2032-NOT-SD maps none; the list of PCG art. 1121-1 (pcgAccount, through listedAccount) only gives their titles:
 // 696 « Suppléments d'impôt sur les sociétés liés aux distributions », 6954 « Impôts dus à l'étranger » (left out: a
 // foreign tax may give a credit), 6582 « Pénalités, amendes fiscales et pénales », 6581 the contractual ones, and 6712
 // of the list of art. 932-1 (fiscal years opened before 2025). Which one feeds which line is Kledg's reading.
 const LIST_DAY = '2025-01-01'
-// 696 « Suppléments d'impôt sur les sociétés liés aux distributions » (PCG art. 1221-69, `incomeTaxChargeAccounts`)
-const SUPPLEMENTARY_TAX = incomeTaxChargeAccounts().distributionSupplement.number
+// 696 « Suppléments d'impôt sur les sociétés liés aux distributions » (PCG art. 1221-69, `Pcg_1221_69.impotsSurLesBenefices`)
+const SUPPLEMENTARY_TAX = String(impotsSurLesBenefices({}).compteSupplementDistributions)
 /** 6954 « Impôts dus à l'étranger », a subdivision of 695 in the list of PCG art. 1121-1 (and of art. 932-1 before 2025): `listedAccount`. */
 export const FOREIGN_TAX_ACCOUNT = listedAccount('6954', LIST_DAY).code
 const PENALTIES = listedAccount('6582', LIST_DAY).code

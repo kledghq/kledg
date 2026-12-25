@@ -5,7 +5,7 @@
  * yet, for instance).
  */
 
-import { payAccount } from '@kledg/law'
+import { remuneration } from '@kledg/law/Pcg_1221_64'
 import * as Cgi_1679 from '@kledg/law/Cgi_1679'
 import * as Cgi_231 from '@kledg/law/Cgi_231'
 import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
@@ -32,11 +32,11 @@ export function payrollTaxRates(year: number) {
   }
 }
 
-/** The pay accounts whose totals the page compares with the bases (PCG art. 1221-64, `payAccount`): staff (641), exploitant of a sole trader (644). */
+/** The pay accounts whose totals the page compares with the bases (PCG art. 1221-64, `Pcg_1221_64.remuneration`): staff (641), exploitant of a sole trader (644). */
 export function payAccounts(): { staff: string; exploitant: string } {
   return {
-    staff: payAccount({ soleTrader: false, exploitantWork: false }).account.number,
-    exploitant: payAccount({ soleTrader: true, exploitantWork: true, useAccount644: true }).account.number,
+    staff: String(remuneration({ entrepriseIndividuelleIn: false, travailDeLExploitantIn: false, choixDuCompte644In: false }).compte),
+    exploitant: String(remuneration({ entrepriseIndividuelleIn: true, travailDeLExploitantIn: true, choixDuCompte644In: true }).compte),
   }
 }
 

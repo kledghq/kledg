@@ -46,13 +46,24 @@
  *   paragraph. The conditions are lostReceivableVat below.
  */
 
-import { allowanceCreditAccount, assetImpairment, depreciationAllowanceAccounts, fixedAssetCorrectionAccounts, impairmentMovement, listedAccountFor, provisionAccounts, reversalAccounts, type ProvisionItem } from '@kledg/law'
 import { subdivision } from '@kledg/law/Pcg_1131_1'
 import * as Cgi272 from '@kledg/law/Cgi_272'
 import * as CibsL21412 from '@kledg/law/Cibs_l214_12'
 import * as CibsL21414 from '@kledg/law/Cibs_l214_14'
 import { cents, date, money, UNIT } from '@kledg/law/valeurs'
-import { currentChartDay, listedAccount, listedSubdivision, subdivisionOfIn } from '@/lib/accounting/pcg-labels'
+import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1211_15 from '@kledg/law/Pcg_1211_15'
+import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
+import * as Pcg_1212_29 from '@kledg/law/Pcg_1212_29'
+import * as Pcg_1213_39 from '@kledg/law/Pcg_1213_39'
+import * as Pcg_1214_49 from '@kledg/law/Pcg_1214_49'
+import * as Pcg_1215_59 from '@kledg/law/Pcg_1215_59'
+import { compteCredite, dotation, Element, ObjetDeLaDotation } from '@kledg/law/Pcg_1221_68'
+import { reprise } from '@kledg/law/Pcg_1222_78'
+import { depreciation } from '@kledg/law/Pcg_214_17'
+import { mouvementDeDepreciation } from '@kledg/law/Pcg_214_19'
+import { comptesDeCorrection } from '@kledg/law/Pcg_821_1'
+import { currentChartDay, listed, listedAccount, listedSubdivision, subdivisionOfIn } from '@/lib/accounting/pcg-labels'
 
 export const PROVISION_CATEGORIES = ['RISK_CHARGE', 'FIXED_ASSET', 'INVENTORY', 'RECEIVABLE', 'SECURITY'] as const
 export type ProvisionCategory = (typeof PROVISION_CATEGORIES)[number]
@@ -92,25 +103,25 @@ export const ALLOWANCE_ACCOUNTS: Record<ProvisionCategory, AccountRef[]> = {
   SECURITY: ['5903', '5906', '5908'].map((code) => listedAccount(code)),
 }
 
-/** What each category covers, as PCG art. 1211-15, 1212-29, 1213-39, 1214-49 and 1215-59 name it (@kledg/law `provisionAccounts`). */
-const CATEGORY_ITEMS: Record<ProvisionCategory, ProvisionItem> = {
-  RISK_CHARGE: 'riskOrCharge',
-  FIXED_ASSET: 'fixedAssets',
-  INVENTORY: 'stocks',
-  RECEIVABLE: 'thirdParties',
-  SECURITY: 'securities',
+/** What each category covers, as PCG art. 1211-15, 1212-29, 1213-39, 1214-49 and 1215-59 name it (@kledg/law `Pcg_1211_15.compteDeProvision` and the `compteDeDepreciation` of each class), read at the operating level. */
+const CATEGORY_ACCOUNTS: Record<ProvisionCategory, () => string> = {
+  RISK_CHARGE: () => String(Pcg_1211_15.compteDeProvision({ rubriqueIn: Pcg_1211_15.Rubrique.Exploitation(UNIT) }).compte),
+  FIXED_ASSET: () => String(Pcg_1212_29.compteDeDepreciation({ rubriqueIn: Pcg_1212_29.Rubrique.Exploitation(UNIT) }).compte),
+  INVENTORY: () => String(Pcg_1213_39.compteDeDepreciation({}).compte),
+  RECEIVABLE: () => String(Pcg_1214_49.compteDeDepreciation({ exceptionnelleIn: false }).compte),
+  SECURITY: () => String(Pcg_1215_59.compteDeDepreciation({}).compte),
 }
 /**
  * The accounts an allowance account of the category is a subdivision of:
- * 29, 39, 49 and 590 (`provisionAccounts`); for the provisions of 15, its
+ * 29, 39, 49 and 590; for the provisions of 15, its
  * subdivisions 151 and 152 the allowance is credited to (PCG art. 1221-68,
- * `allowanceCreditAccount`), as the database checks.
+ * `Pcg_1221_68.compteCredite`), as the database checks.
  */
 const CATEGORY_PREFIXES = Object.fromEntries(
-  Object.entries(CATEGORY_ITEMS).map(([category, item]) => {
-    const account = provisionAccounts({ item }).account.number
-    if (item !== 'riskOrCharge') return [category, [account]]
-    const subdivisions = (['risks', 'charges'] as const).map((i) => allowanceCreditAccount(i).account.number)
+  Object.entries(CATEGORY_ACCOUNTS).map(([category, accountOf]) => {
+    const account = accountOf()
+    if (category !== 'RISK_CHARGE') return [category, [account]]
+    const subdivisions = [ObjetDeLaDotation.ProvisionPourRisques(UNIT), ObjetDeLaDotation.ProvisionPourCharges(UNIT)].map((objetIn) => String(compteCredite({ objetIn }).compte))
     return [category, subdivisions.filter((code) => subdivision(subdivisionOfIn(code, account)).subdivision)]
   }),
 ) as Record<ProvisionCategory, string[]>
@@ -133,21 +144,23 @@ export function defaultAllowanceAccount(category: ProvisionCategory): string {
 /** Kledg's default account of each category (a product choice), each checked to be one of the category's accounts of the PCG (provisionAccounts). */
 const DEFAULT_ALLOWANCE_ACCOUNTS: Record<ProvisionCategory, string> = { RISK_CHARGE: '1511', FIXED_ASSET: '2918', INVENTORY: '397', RECEIVABLE: '491', SECURITY: '5908' }
 for (const [category, code] of Object.entries(DEFAULT_ALLOWANCE_ACCOUNTS) as Array<[ProvisionCategory, string]>) {
-  if (!isAllowanceAccountOf(category, code)) throw new Error(`Default allowance account ${code} is not an account of ${category} (PCG, provisionAccounts)`)
+  if (!isAllowanceAccountOf(category, code)) throw new Error(`Default allowance account ${code} is not an account of ${category} (PCG, art. 1211-15 to 1215-59)`)
 }
 
 /**
  * Impairment account of a fixed asset account: the 29X account the IR4 table
  * of PCG art. 821-1 puts in the "Amortissements et dépréciations" column of
- * the asset's poste (`fixedAssetCorrectionAccounts`, @kledg/law: 2154 to
+ * the asset's poste (`Pcg_821_1.comptesDeCorrection`, @kledg/law: 2154 to
  * 2915, 207 to 2907, 2611 to 2961). Null for accounts without one (28, 25,
  * 22) and before the list of 2025. `asOf` is the first day of the fiscal
  * year (default `currentChartDay`).
  */
 export function impairmentAccountOfAsset(assetCode: string, asOf: string = currentChartDay()): string | null {
   if (!/^[1-9]\d*$/.test(assetCode)) return null
-  const accounts = fixedAssetCorrectionAccounts({ asOf, account: assetCode })
-  return accounts.applicable ? (accounts.impairment[0]?.number ?? null) : null
+  if (assetCode.length > 18) throw new RangeError(`account must be an account number (digits, not starting with 0), got ${assetCode}`)
+  const accounts = comptesDeCorrection({ dateAppreciationIn: date(asOf), debutsDuNumeroIn: Array.from({ length: assetCode.length }, (_, k) => BigInt(assetCode.slice(0, k + 1))) })
+  const first = accounts.depreciations[0]
+  return accounts.applicable && first !== undefined ? String(first) : null
 }
 
 /** Financial fixed assets (296 participations, 297 other financial assets): their impairments are financial. */
@@ -184,23 +197,23 @@ export function defaultNature(category: ProvisionCategory, accountCode: string):
 
 /**
  * An impairment of goodwill (fonds commercial): the account of the list that
- * records it (`listedAccountFor('goodwillImpairment')`, 2907, PCG art. 214-19
+ * records it (`Pcg_1121_1.compteDuRole`, DepreciationDuFondsCommercial, 2907, PCG art. 214-19
  * and 1121-1) or a subdivision, on the chart of `asOf` (today by default, as
  * the allowance accounts above).
  */
 export function isGoodwillImpairment(accountCode: string, asOf: string = currentChartDay()): boolean {
-  const rule = listedAccountFor('goodwillImpairment', asOf)
+  const rule = compteDuRole({ dateAppreciationIn: date(asOf), roleIn: Role.DepreciationDuFondsCommercial(UNIT) })
   if (!rule.applicable) throw new Error(`@kledg/law holds no list of the PCG on ${asOf} (goodwill impairment account)`)
-  return accountCode.startsWith(rule.account.number)
+  return accountCode.startsWith(listed(rule.numero).number)
 }
 
 /**
  * Whether an allowance may be reversed: the law refuses the reversal of a
- * goodwill impairment (impairmentMovement of @kledg/law, PCG art. 214-19).
+ * goodwill impairment (Pcg_214_19.mouvementDeDepreciation of @kledg/law, PCG art. 214-19).
  */
 export function isReversibleAllowance(category: ProvisionCategory, accountCode: string): boolean {
   const goodwill = category === 'FIXED_ASSET' && isGoodwillImpairment(accountCode)
-  return !impairmentMovement({ bookedCents: 1, requiredCents: 0, goodwill }).reversalRefused
+  return !mouvementDeDepreciation({ depreciationComptabiliseeIn: money(1), depreciationNecessaireIn: money(0), fondsCommercialIn: goodwill }).repriseRefusee
 }
 
 export interface MovementAccounts {
@@ -208,9 +221,11 @@ export interface MovementAccounts {
   reprise: AccountRef
 }
 
-/** Dotation and reprise accounts of an element and a level (PCG art. 1221-68 and 1222-78, `depreciationAllowanceAccounts` and `reversalAccounts` of @kledg/law). */
-const allowance = (element: 'provision' | 'impairment', level: 'operating' | 'financial' | 'exceptional') => depreciationAllowanceAccounts({ element, level }).debit
-const reversal = (element: 'provision' | 'impairment', level: 'operating' | 'financial' | 'exceptional') => reversalAccounts({ element, level }).credit
+/** Dotation and reprise accounts of an element and a level (PCG art. 1221-68 and 1222-78, `Pcg_1221_68.dotation` and `Pcg_1222_78.reprise` of @kledg/law). */
+const ELEMENTS = { provision: Element.Provision(UNIT), impairment: Element.Depreciation(UNIT) }
+const LEVELS = { operating: Pcg_1212_28.Rubrique.Exploitation(UNIT), financial: Pcg_1212_28.Rubrique.Financiere(UNIT), exceptional: Pcg_1212_28.Rubrique.Exceptionnelle(UNIT) }
+const allowance = (element: 'provision' | 'impairment', level: 'operating' | 'financial' | 'exceptional') => listed(dotation({ elementIn: ELEMENTS[element], rubriqueIn: LEVELS[level] }).compteDebite)
+const reversal = (element: 'provision' | 'impairment', level: 'operating' | 'financial' | 'exceptional') => listed(reprise({ elementIn: ELEMENTS[element], rubriqueIn: LEVELS[level] }).compteCredite)
 
 /** The subdivisions of the list (PCG art. 1121-1) Kledg books each movement to, under the account the law names. */
 const ACC = {
@@ -280,21 +295,21 @@ export interface Movement {
  * Movement bringing an allowance from `balanceCents` to `requiredCents`
  * (PCG art. 322-1 et seq., 214-15 et seq.): the difference, a dotation when
  * more is required, a reprise when less is. An allowance that is never
- * reversed keeps its balance (PCG art. 214-19, `impairmentMovement` of
+ * reversed keeps its balance (PCG art. 214-19, `Pcg_214_19.mouvementDeDepreciation` of
  * @kledg/law).
  */
 export function movementTo(requiredCents: number, balanceCents: number, reversible: boolean): Movement {
-  const m = impairmentMovement({ bookedCents: balanceCents, requiredCents, goodwill: !reversible })
-  return { cents: m.chargeCents - m.reversalCents, reversalRefused: m.reversalRefused }
+  const m = mouvementDeDepreciation({ depreciationComptabiliseeIn: money(balanceCents, 'balanceCents'), depreciationNecessaireIn: money(requiredCents, 'requiredCents'), fondsCommercialIn: !reversible })
+  return { cents: cents(m.dotation) - cents(m.reprise), reversalRefused: m.repriseRefusee }
 }
 
 /**
  * Impairment a fixed asset needs at a closing (PCG art. 214-15 et seq.):
  * the excess of its net book value over its current value, never negative
- * (PCG art. 214-17, `assetImpairment` of @kledg/law).
+ * (PCG art. 214-17, `Pcg_214_17.depreciation` of @kledg/law).
  */
 export function fixedAssetImpairmentCents(netBookValueCents: number, currentValueCents: number): number {
-  return assetImpairment({ netBookValueBeforeImpairmentCents: netBookValueCents, currentValueCents, depreciable: true }).impairmentCents
+  return cents(depreciation({ valeurNetteAvantDepreciationIn: money(netBookValueCents, 'netBookValueCents'), valeurActuelleIn: money(currentValueCents, 'currentValueCents'), amortissableIn: true }).depreciation)
 }
 
 /**

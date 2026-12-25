@@ -16,9 +16,10 @@
  *    clôture de l'exercice précédent").
  */
 
-import { accountNumber, resultAllocationAccounts } from '@kledg/law'
-import { resultat } from '@kledg/law/Pcg_1211_12'
-import { cents, money, optional } from '@kledg/law/valeurs'
+import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
+import { FormeDeLEntite, resultat, soldeDuResultat } from '@kledg/law/Pcg_1211_12'
+import { cents, money, optional, UNIT } from '@kledg/law/valeurs'
+import { accountClassIn, classAccounts, classDigit, listed } from '../pcg-labels'
 
 export interface ClosingAccountBalance {
   code: string
@@ -91,17 +92,17 @@ export function splitOpeningByTiers(opening: ClosingLine[], auxiliary: Auxiliary
   return out
 }
 
-/** Result accounts of a company, number and label of the list (resultAllocationAccounts of @kledg/law, PCG art. 1211-12 and 1121-1). */
+/** Result accounts of a company, number and label of the list (Pcg_1211_12.soldeDuResultat of @kledg/law, PCG art. 1211-12 and 1121-1). */
 const resultAccount = (profit: boolean) => {
-  const { number, label } = resultAllocationAccounts({ form: 'company', profit }).result
+  const { number, label } = listed(soldeDuResultat({ formeIn: FormeDeLEntite.Societe(UNIT), beneficeIn: profit, comptes120Et129In: true, comptes110Et119In: true }).compteDuResultat)
   return { code: number, label }
 }
 export const PROFIT_ACCOUNT = resultAccount(true)
 export const LOSS_ACCOUNT = resultAccount(false)
 
-// Income statement accounts (classes 6 and 7) and balance sheet accounts (classes 1 to 5): accountNumber of @kledg/law (PCG art. 1111-1)
-const isIncomeStatementAccount = (code: string) => code.length > 0 && accountNumber(code).kind === 'incomeStatement'
-const isBalanceSheetAccount = (code: string) => code.length > 0 && accountNumber(code).kind === 'balanceSheet'
+// Income statement accounts (classes 6 and 7) and balance sheet accounts (classes 1 to 5): Pcg_1111_1.classeDeCompte of @kledg/law (PCG art. 1111-1)
+const isIncomeStatementAccount = (code: string) => code.length > 0 && classAccounts(classeDeCompte(accountClassIn(code))) === 'Gestion'
+const isBalanceSheetAccount = (code: string) => code.length > 0 && classAccounts(classeDeCompte(accountClassIn(code))) === 'Bilan'
 
 /**
  * Lines of the closing entry: each class 6 and 7 balance reversed, and the
@@ -119,7 +120,7 @@ export function computeClosingEntry(balances: ClosingAccountBalance[]): {
     if (!isIncomeStatementAccount(b.code)) continue
     const balance = b.debitCents - b.creditCents
     if (balance === 0) continue
-    if (accountNumber(b.code).accountClass === 7) incomeCents -= balance
+    if (classDigit(b.code) === 7) incomeCents -= balance
     else expensesCents += balance
     lines.push(
       balance > 0

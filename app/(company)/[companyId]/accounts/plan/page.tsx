@@ -58,9 +58,9 @@ import { AccountCombobox } from '@/components/features/accounting/account-combob
 import { PageHeader, StatusBadge } from '@/components/shared'
 import { docsUrl } from '@/lib/docs-links'
 import { ACCOUNT_CODE_MESSAGE, isAccountCode } from '@/lib/accounting/account-code'
-import { accountNumber } from '@kledg/law'
+import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
 import { subdivision } from '@kledg/law/Pcg_1131_1'
-import { subdivisionOfIn } from '@/lib/accounting/pcg-labels'
+import { classAccounts, subdivisionOfIn } from '@/lib/accounting/pcg-labels'
 
 interface Account {
   id: string
@@ -85,7 +85,8 @@ type AccountFormData = z.infer<typeof accountSchema>
 
 /** Classes of a kind (PCG art. 1111-1, through @kledg/law): "1 à 5", "6 et 7". */
 function classesOf(kind: 'balanceSheet' | 'incomeStatement'): string {
-  const classes = [1, 2, 3, 4, 5, 6, 7, 8].filter((n) => accountNumber(String(n)).kind === kind)
+  const accounts = kind === 'balanceSheet' ? 'Bilan' : 'Gestion'
+  const classes = [1, 2, 3, 4, 5, 6, 7, 8].filter((n) => classAccounts(classeDeCompte({ classeIn: BigInt(n) })) === accounts)
   if (classes.length === 0) return ''
   if (classes.length === 1) return String(classes[0])
   if (classes.length === 2) return `${classes[0]} et ${classes[1]}`

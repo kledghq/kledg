@@ -18,15 +18,20 @@ import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER } from './descriptions'
 import { accountIdsByCode, euros, fiscalYearOfDay, isoDate, ownedFiscalYear } from './resolve'
 import { accountCode } from '@/lib/api/zod-fields'
-import { assetEntryValue, depreciationAllowanceAccounts, type AssetEntryValue } from '@kledg/law'
 import * as Cgian222 from '@kledg/law/Cgian2_22'
-import { date } from '@kledg/law/valeurs'
+import { Rubrique } from '@kledg/law/Pcg_1212_28'
+import { dotation, Element } from '@kledg/law/Pcg_1221_68'
+import { ModeEntree, valeurEntree, type Base as EntryBase } from '@kledg/law/Pcg_213_1'
+import { apportEnNature } from '@kledg/law/Pcg_213_2'
+import { actifEchange, type Base as ExchangeBase } from '@kledg/law/Pcg_213_3'
+import { date, money, optional, UNIT } from '@kledg/law/valeurs'
+import { pcgCitation } from '@/lib/accounting/pcg-labels'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** Depreciation accounts (PCG art. 1221-68, 1212-28) and the article on used assets (CGI ann. II art. 22), from @kledg/law. */
-const DEPRECIATION = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })
-const DEPRECIATION_CREDIT = DEPRECIATION.credit?.number ?? ''
-const DEPRECIATION_CHARGE = (DEPRECIATION.debitSubdivision ?? DEPRECIATION.debit).number
+const DEPRECIATION = dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn: Rubrique.Exploitation(UNIT) })
+const DEPRECIATION_CREDIT = optional(DEPRECIATION.compteCredite)?.toString() ?? ''
+const DEPRECIATION_CHARGE = String(optional(DEPRECIATION.subdivisionDebitee) ?? DEPRECIATION.compteDebite)
 const USED_ASSET_RULE = (() => {
   if (Cgian222.texteApplicable({ dateAppreciationIn: date(lawToday()) }).texte.tag === 'AucunTexte') throw new Error(`CGI ann. II art. 22: aucune règle de @kledg/law au ${lawToday()}`)
   return 'CGI, annexe II, art. 22'
@@ -96,22 +101,30 @@ const createJournalTool = fullControlTool({
   audit: (_args, journal) => ({ journalId: journal.id, code: journal.code }),
 })
 
-/** The entry value of each acquisitionType, from assetEntryValue of @kledg/law (PCG art. 213-1 to 213-3): its basis and the article. */
-const ENTRY_BASIS: Record<AssetEntryValue['basis'], string> = {
-  acquisitionCost: 'acquisition cost',
-  productionCost: 'production cost',
-  marketValue: 'market value',
-  contributionTreatyValues: 'values of the traité d’apport',
-  carryingAmountOfAssetGiven: 'carrying amount of the asset given',
+/**
+ * The entry value of each acquisitionType, from @kledg/law (PCG art. 213-1
+ * `Pcg_213_1.valeurEntree`, 213-2 `Pcg_213_2.apportEnNature`, 213-3
+ * `Pcg_213_3.actifEchange`): its basis and the article.
+ */
+const ENTRY_BASIS: Record<EntryBase['tag'] | ExchangeBase['tag'], string> = {
+  CoutAcquisition: 'acquisition cost',
+  CoutProduction: 'production cost',
+  ValeurVenale: 'market value',
+  ValeurComptableDeLActifCede: 'carrying amount of the asset given',
 }
-const entryValueOf = (rule: AssetEntryValue) => `${ENTRY_BASIS[rule.basis]}, ${rule.sources.map((s) => s.label).join(', ')}`
+const ENTRY_MODES = { purchase: 'AcquisTitreOnereux', production: 'ProduitParLEntite', gift: 'AcquisTitreGratuit' } as const satisfies Record<string, ModeEntree['tag']>
+const cited = (...articles: [string, number][]) => articles.map(([article, page]) => pcgCitation(article, page).label).join(', ')
 // An exchange: the basis with and without commercial substance (the facts only choose the basis here, no amount is read)
-const GENERAL_EXCHANGE = { commercialSubstance: true, marketValueReliable: true, marketValueCents: 0, carryingAmountGivenCents: 0 }
-const exchangeWith = (commercialSubstance: boolean) => assetEntryValue({ mode: 'exchange', exchange: { ...GENERAL_EXCHANGE, commercialSubstance } })
+const exchangeBasis = (commercialSubstance: boolean) =>
+  ENTRY_BASIS[actifEchange({ substanceCommercialeIn: commercialSubstance, valeurVenaleFiableIn: true, valeurVenaleIn: money(0), valeurComptableDeLActifCedeIn: money(0) }).base.tag]
+const contributionBasis = () =>
+  apportEnNature({ actifsIsolesIn: false }).evaluation.tag === 'ValeursDuTraiteDApport' ? `values of the traité d’apport, ${cited(['213-2', 16])}` : `${exchangeBasis(true)}, ${cited(['213-2', 16], ['213-3', 16])}`
 const ACQUISITION_TYPES_TEXT = ACQUISITION_TYPES.map((mode) =>
   mode === 'exchange'
-    ? `exchange (${entryValueOf(exchangeWith(true))}; without commercial substance or a reliable market value: ${entryValueOf(exchangeWith(false))})`
-    : `${mode} (${entryValueOf(assetEntryValue({ mode }))})`,
+    ? `exchange (${exchangeBasis(true)}, ${cited(['213-1', 16], ['213-3', 16])}; without commercial substance or a reliable market value: ${exchangeBasis(false)}, ${cited(['213-1', 16], ['213-3', 16])})`
+    : mode === 'contribution'
+      ? `contribution (${contributionBasis()})`
+      : `${mode} (${ENTRY_BASIS[valeurEntree({ modeIn: ModeEntree[ENTRY_MODES[mode]](UNIT), constammentRenouveleeIn: false }).base.tag]}, ${cited(['213-1', 16])})`,
 ).join(', ')
 
 const createFixedAssetTool = fullControlTool({
@@ -136,7 +149,7 @@ const createFixedAssetTool = fullControlTool({
     openingDepreciation: euros.optional().describe('Accumulated depreciation booked before openingDepreciationDate, outside Kledg, in euros (both or neither).'),
     openingDepreciationDate: isoDate.optional().describe('Day the opening depreciation is counted at, usually the first day of the first fiscal year in Kledg.'),
     acquisitionType: z.enum(ACQUISITION_TYPES).optional().describe(`How the asset entered the books (purchase by default), and the value it enters at: ${ACQUISITION_TYPES_TEXT}.`),
-    isolatedAssets: z.boolean().optional().describe(`contribution only: isolated assets of the contribution treaty, valued as an exchange (${assetEntryValue({ mode: 'contribution', isolatedAssets: true, exchange: GENERAL_EXCHANGE }).sources.map((s) => s.label).join(', ')}): give the four exchange facts.`),
+    isolatedAssets: z.boolean().optional().describe(`contribution only: isolated assets of the contribution treaty, valued as an exchange (${cited(['213-2', 16], ['213-3', 16])}): give the four exchange facts.`),
     exchangeCommercialSubstance: z.boolean().optional().describe('Exchange (or isolated assets contributed): the exchange changes the future cash flows, or its analysis confirms its commercial substance. With the three other exchange facts, Kledg checks acquisitionValue against the entry value they give.'),
     exchangeMarketValueReliable: z.boolean().optional().describe('Exchange: the market value of the asset received or given can be measured reliably.'),
     exchangeMarketValue: euros.optional().describe('Exchange: market value of the asset received, in euros.'),

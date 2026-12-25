@@ -21,6 +21,7 @@ import { PCG_2019_ACCOUNT_LIST, PCG_ACCOUNT_LIST } from '@kledg/law/comptabilite
 import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
 import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import type { ClasseDeCompte, ClasseDeCompteIn, Comptes } from '@kledg/law/Pcg_1111_1'
 import { date, optional, type Integer, type Option } from '@kledg/law/valeurs'
 
 const PARIS_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -74,6 +75,46 @@ export function listed(n: Integer | number | string): AccountRef {
 export function listedOrNull(o: Option<Integer>): AccountRef | null {
   const n = optional(o)
   return n === null ? null : listed(n)
+}
+
+/**
+ * The account of a role of the list (`Pcg_1121_1.compteDuRole`, `answer`),
+ * or, where @kledg/law says the list of art. 1121-1 does not hold yet, of
+ * the list of art. 932-1 (`Pcg2019_932_1.compteDuRole`, `before2025`), with
+ * its label; null when neither holds on that day.
+ */
+export function roleAccount(answer: { applicable: boolean; numero: Integer }, before2025: () => { applicable: boolean; numero: Integer }): AccountRef | null {
+  if (answer.applicable) return listed(answer.numero)
+  const before = before2025()
+  return before.applicable ? listedBefore2025(before.numero) : null
+}
+
+/** The class of an account code as `Pcg_1111_1.classeDeCompte` takes it: its first digit, -1 when it does not start with one (outside the framework). */
+export function accountClassIn(code: string): ClasseDeCompteIn {
+  const first = code.charCodeAt(0) - 48
+  return { classeIn: BigInt(first >= 0 && first <= 9 ? first : -1) }
+}
+
+/** The kind of accounts of a class (`Pcg_1111_1.classeDeCompte`): Bilan (1 to 5), Gestion (6, 7), Speciaux (8); null outside the framework. */
+export function classAccounts(r: ClasseDeCompte): Comptes['tag'] | null {
+  return optional(r.comptes)?.tag ?? null
+}
+
+/** The first digit of an account code, its class number; null when it does not start with a digit. */
+export function classDigit(code: string): number | null {
+  const first = code.charCodeAt(0) - 48
+  return first >= 0 && first <= 9 ? first : null
+}
+
+/** A side of a posting scheme of @kledg/law (its `Sens`): debit, credit, or null when the article gives none (NonPrecise). */
+export function sideOf(s: { tag: string }): 'debit' | 'credit' | null {
+  return s.tag === 'Debit' ? 'debit' : s.tag === 'Credit' ? 'credit' : null
+}
+
+/** An optional side of a posting scheme, as `sideOf`, or null. */
+export function optionalSideOf(o: Option<{ tag: string }>): 'debit' | 'credit' | null {
+  const s = optional(o)
+  return s === null ? null : sideOf(s)
 }
 
 /** An account number of the list of art. 932-1 (fiscal years opened from 2019 to 2024), with its label there. */

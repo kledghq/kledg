@@ -3,8 +3,8 @@
  * values (PCG art. 420-5 to 420-8, règlement ANC n° 2014-03, consolidation
  * of 1 January 2026, page 39). The service loads the lines
  * (load-foreign-currency.service.ts) and the closing rate the user recorded
- * for the fiscal year (set-closing-rate.service.ts); the conversion itself is `foreignCurrencyClosing` and
- * `foreignCashClosing` of @kledg/law, so this module must stay out of client
+ * for the fiscal year (set-closing-rate.service.ts); the conversion itself is `Pcg_420_5.conversionDeCloture` and
+ * `Pcg_420_7.liquiditesEnDevises` of @kledg/law, so this module must stay out of client
  * bundles (components import its types only).
  *
  * - Art. 420-5: a receivable or a debt is converted at the last rate. The
@@ -51,40 +51,47 @@
  *   which stay.
  */
 
-import { conversionDifferenceAccount, exchangeLossProvision, foreignCashClosing, foreignCurrencyClosing, listedAccountFor, type ListedAccountRole } from '@kledg/law'
-import { chartAccount, currentChartDay, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
+import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
+import { conversionDeCloture, Nature as CurrencyItemNature } from '@kledg/law/Pcg_420_5'
+import { provisionPourPerteDeChange } from '@kledg/law/Pcg_420_6'
+import { liquiditesEnDevises } from '@kledg/law/Pcg_420_7'
+import { ecartDeConversion, ElementEnDevises } from '@kledg/law/Pcg_420_8'
+import { cents, date, decimal, money, UNIT } from '@kledg/law/valeurs'
+import { chartAccount, currentChartDay, listed, listedOrNull, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
 import { held } from '@/lib/corporate-tax/rules'
 
-/** The subdivision of 476 or 477 of a conversion difference (conversionDifferenceAccount of @kledg/law, PCG art. 420-8). */
+/** The subdivision of 476 or 477 of a conversion difference (Pcg_420_8.ecartDeConversion of @kledg/law, PCG art. 420-8). */
 function conversionAccount(item: 'receivable' | 'debt', increase: boolean): ChartAccountRef {
-  const { subdivision, account } = conversionDifferenceAccount({ item, increase })
-  const ref = subdivision ?? account
+  const r = ecartDeConversion({ elementIn: item === 'receivable' ? ElementEnDevises.Creance(UNIT) : ElementEnDevises.Dette(UNIT), augmentationIn: increase })
+  const ref = listedOrNull(r.subdivision) ?? listedOrNull(r.compte)
   if (!ref) throw new Error(`@kledg/law gives no conversion account for a ${item}`)
   return chartAccount(ref)
 }
 
-/** The account of the list of the PCG that records `role` (`listedAccountFor`), with its label, on the chart of today. */
-function roleAccount(role: ListedAccountRole): ChartAccountRef {
+/** The account of the list of the PCG that records `role` (`Pcg_1121_1.compteDuRole`), with its label, on the chart of today. */
+function roleAccount(role: Role): ChartAccountRef {
   const asOf = currentChartDay()
-  return chartAccount(held(listedAccountFor(role, asOf), 'les comptes de la liste du PCG (art. 1121-1)', asOf).account)
+  const rule = compteDuRole({ dateAppreciationIn: date(asOf), roleIn: role })
+  held(rule, 'les comptes de la liste du PCG (art. 1121-1)', asOf)
+  return chartAccount(listed(rule.numero))
 }
 
 /**
  * Accounts of the closing in a foreign currency: the conversion differences
  * from @kledg/law; the provision (1515), its allowance and reversal (6865,
  * 7865) and the differences on cash (666, 766) are the accounts of the list
- * that record them (`listedAccountFor`, PCG art. 420-6, 420-7), with their labels.
+ * that record them (`Pcg_1121_1.compteDuRole`, PCG art. 420-6, 420-7), with their labels.
  */
 export const CONVERSION_ACCOUNTS = {
   receivableLoss: conversionAccount('receivable', false),
   debtLoss: conversionAccount('debt', true),
   receivableGain: conversionAccount('receivable', true),
   debtGain: conversionAccount('debt', false),
-  provision: roleAccount('exchangeLossProvision'),
-  dotation: roleAccount('financialProvisionAllowances'),
-  reprise: roleAccount('financialProvisionReversals'),
-  exchangeLoss: roleAccount('financialExchangeLosses'),
-  exchangeGain: roleAccount('financialExchangeGains'),
+  provision: roleAccount(Role.ProvisionsPourPertesDeChange(UNIT)),
+  dotation: roleAccount(Role.DotationsAuxProvisionsFinancieres(UNIT)),
+  reprise: roleAccount(Role.ReprisesSurProvisionsFinancieres(UNIT)),
+  exchangeLoss: roleAccount(Role.PertesDeChangeFinancieres(UNIT)),
+  exchangeGain: roleAccount(Role.GainsDeChangeFinanciers(UNIT)),
 } as const
 
 /** Reference of the entry of the conversion differences (476, 477) of a closing. */
@@ -321,11 +328,11 @@ export function convertCurrency(
   for (const p of positions) {
     if (p.currency !== currency) continue
     if (p.kind === 'cash') {
-      const r = foreignCashClosing({ foreignAmount: decimalOfCents(p.foreignCents), spotRate: rate, bookedCents: p.bookedCents })
+      const r = liquiditesEnDevises({ montantEnDevisesIn: decimal(decimalOfCents(p.foreignCents)), coursAuComptantIn: decimal(rate), montantComptabiliseIn: money(p.bookedCents, 'bookedCents'), couvertureIn: false })
       // Cash owed (an overdraft): a higher converted amount is a loss
-      const lossCents = p.owed ? r.exchangeGainCents : r.exchangeLossCents
-      const gainCents = p.owed ? r.exchangeLossCents : r.exchangeGainCents
-      converted.push({ ...p, convertedCents: r.convertedCents, lossCents, gainCents })
+      const lossCents = cents(p.owed ? r.gainDeChange : r.perteDeChange)
+      const gainCents = cents(p.owed ? r.perteDeChange : r.gainDeChange)
+      converted.push({ ...p, convertedCents: cents(r.montantConverti), lossCents, gainCents })
       exchangeLossCents += lossCents
       exchangeGainCents += gainCents
       // A loss lowers cash held and raises cash owed: both credit the account
@@ -333,11 +340,12 @@ export function convertCurrency(
       if (gainCents > 0) cashLines.push(accountLine({ code: p.accountCode, label: p.accountLabel }, gainCents, 0), accountLine(A.exchangeGain, 0, gainCents))
       continue
     }
-    const r = foreignCurrencyClosing({ kind: p.kind, foreignAmount: decimalOfCents(p.foreignCents), closingRate: rate, bookedCents: p.bookedCents })
-    converted.push({ ...p, convertedCents: r.convertedCents, lossCents: r.assetDifferenceCents, gainCents: r.liabilityDifferenceCents })
+    const law = conversionDeCloture({ natureIn: p.kind === 'receivable' ? CurrencyItemNature.Creance(UNIT) : CurrencyItemNature.Dette(UNIT), montantEnMonnaieEtrangereIn: decimal(decimalOfCents(p.foreignCents)), coursDeClotureIn: decimal(rate), montantComptabiliseIn: money(p.bookedCents, 'bookedCents') })
+    const r = { assetDifferenceCents: cents(law.ecartActif), liabilityDifferenceCents: cents(law.ecartPassif) }
+    converted.push({ ...p, convertedCents: cents(law.montantConverti), lossCents: r.assetDifferenceCents, gainCents: r.liabilityDifferenceCents })
     unrealisedLossCents += r.assetDifferenceCents
     unrealisedGainCents += r.liabilityDifferenceCents
-    requiredProvisionCents += r.provisionCents
+    requiredProvisionCents += cents(law.provisionPourRisques)
     if (r.assetDifferenceCents > 0) {
       // Unrealised loss: the receivable goes down or the debt goes up, both credits of the account
       conversionLines.push(accountLine(p.kind === 'receivable' ? A.receivableLoss : A.debtLoss, r.assetDifferenceCents, 0), tiersLine(p, 0, r.assetDifferenceCents))
@@ -348,10 +356,10 @@ export function convertCurrency(
   }
   // Art. 420-6, 3°: the position serves the provision alone, the differences above stay in full
   if (globalPosition) {
-    requiredProvisionCents = exchangeLossProvision({
-      items: [{ currency, unrealisedLossCents, unrealisedGainCents, inOverallPosition: true }],
-      overallPosition: true,
-    }).provisionCents
+    requiredProvisionCents = cents(provisionPourPerteDeChange({
+      devisesIn: [{ elements: [{ perteLatente: money(unrealisedLossCents), gainLatent: money(unrealisedGainCents), risqueCouvert: money(0), instrumentDeCouverture: false, dansLaPosition: true }] }],
+      positionGlobaleRetenueIn: true,
+    }).provision)
   }
   const provisionMovementCents = requiredProvisionCents - bookedProvisionCents
   return {

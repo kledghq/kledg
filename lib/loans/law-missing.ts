@@ -7,7 +7,9 @@
  * client-safe.
  */
 
-import { pcgAccount, type LawSource } from '@kledg/law'
+import type { LawSource } from '@kledg/law'
+import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import { listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const BOFIP_LOANS = 'https://bofip.impots.gouv.fr/bofip/8665-PGP.html/identifiant=BOI-RPPM-PVBMI-40-30-65-20130715'
@@ -106,8 +108,8 @@ export const LOAN_RETURN_FILING = { withResultsReturn: true, onlineExtension: fa
 // LAW-MISSING: the accounts of the loans received and the kind each suggests (PCG art. 932-1; no posting scheme in @kledg/law): provisional 164 bank, 168 other lender, 455 current account of an associé
 export function loanAccounts(asOf: string): Array<{ number: string; label: string; kind: LoanKind }> {
   const label = (number: string) => {
-    const account = pcgAccount(number, asOf)
-    return account.applicable && account.label ? account.label : number
+    const account = compteDivisionnaire(subdivisionIn(number, asOf))
+    return (account.applicable && account.dansLaListe && listLabel(number)) || number
   }
   return [
     { number: '164', label: label('164'), kind: 'bank' },

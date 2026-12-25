@@ -26,9 +26,9 @@ import { SavePayrollTaxBodySchema, savePayrollTax } from '@/lib/payroll-tax/save
 import { PayrollTaxEntryBodySchema, preparePayrollTaxEntry } from '@/lib/payroll-tax/prepare-payroll-tax-entry.service'
 import { PAYROLL_TAX_WRITE } from '@/lib/payroll-tax/permissions'
 import { draftTool, type RegisterDraftTool } from './define'
-import { otherTaxAccounts, vatAccountsFor } from '@kledg/law'
+import { AutreImpot, autresImpots, compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
 import * as Securite_sociale_l136_2 from '@kledg/law/Securite_sociale_l136_2'
-import { date } from '@kledg/law/valeurs'
+import { date, optional, UNIT } from '@kledg/law/valeurs'
 import { heldScope } from '@/lib/law/held'
 import { bpOf } from '@/lib/law/numbers'
 import { regularisationLine } from '@/lib/vat-deduction/rules'
@@ -36,19 +36,19 @@ import { formatBp, lawToday } from '@/lib/utils/law-format'
 import { listedAccountNumber } from '@/lib/mcp/law-copy'
 
 /** Accounts and figures of the descriptions, from @kledg/law (PCG art. 1214-44; CSS L136-2) on the day the server starts. */
-const subdivision = (kind: Parameters<typeof vatAccountsFor>[0]) => {
-  const accounts = vatAccountsFor(kind)
-  return (accounts.subdivision ?? accounts.account).number
+const subdivision = (kind: Taxe['tag']) => {
+  const accounts = compteDeTaxe({ taxeIn: Taxe[kind](UNIT) })
+  return String(optional(accounts.subdivision) ?? accounts.compte)
 }
-const VAT_GOODS = subdivision('deductibleGoodsAndServices')
-const VAT_FIXED_ASSETS = subdivision('deductibleFixedAssets')
+const VAT_GOODS = subdivision('DeductibleSurAutresBiensEtServices')
+const VAT_FIXED_ASSETS = subdivision('DeductibleSurImmobilisations')
 const CA3_COMPLEMENT = regularisationLine('CA3', 1).code
 const CA3_REPAY = regularisationLine('CA3', -1).code
-const PAYROLL_TAX_ACCOUNTS = otherTaxAccounts('payrollTax')
+const PAYROLL_TAX_ACCOUNTS = autresImpots({ impotIn: AutreImpot.TaxeSurLesSalaires(UNIT) })
 // The counterparts of a VAT regularisation are Kledg's choice (no text fixes them); their numbers are those of the list of the PCG
-const OTHER_INCOME = listedAccountNumber('otherOperatingIncome')
-const OTHER_CHARGES = listedAccountNumber('otherOperatingCharges')
-const NON_RECOVERABLE_TAX = listedAccountNumber('nonRecoverableTurnoverTax')
+const OTHER_INCOME = listedAccountNumber('AutresProduitsDeGestion')
+const OTHER_CHARGES = listedAccountNumber('AutresChargesDeGestion')
+const NON_RECOVERABLE_TAX = listedAccountNumber('TaxeSurLeChiffreDAffairesNonRecuperable')
 // The rate of the reduction of the CSG base for professional expenses (CSS L136-2, I), from its parameters
 const CSG_REDUCTION = formatBp(bpOf(heldScope(Securite_sociale_l136_2, 'CSS art. L136-2', lawToday(), () => Securite_sociale_l136_2.parametresReduction({ dateAppreciationIn: date(lawToday()) })).taux))
 
@@ -157,7 +157,7 @@ const preparePayrollTaxTool = draftTool({
   name: 'prepare_payroll_tax_entry',
   title: 'Préparer l’écriture de taxe sur les salaires',
   summary:
-    `Prepares the taxe sur les salaires of a year as a DRAFT entry in the OD journal dated 31 December: debit ${PAYROLL_TAX_ACCOUNTS.charge.number}, credit ${PAYROLL_TAX_ACCOUNTS.credit.number}. Reference TS-<year>. Idempotent: unchanged, replaced, validated (nothing changed) or nothing when no tax is due.`,
+    `Prepares the taxe sur les salaires of a year as a DRAFT entry in the OD journal dated 31 December: debit ${PAYROLL_TAX_ACCOUNTS.compteDeCharge}, credit ${PAYROLL_TAX_ACCOUNTS.compteCredite}. Reference TS-<year>. Idempotent: unchanged, replaced, validated (nothing changed) or nothing when no tax is due.`,
   never: 'validates the entry, files or pays anything.',
   amounts: 'euros',
   input: PayrollTaxEntryBodySchema.shape,

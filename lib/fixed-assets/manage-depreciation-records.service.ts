@@ -14,7 +14,9 @@
  * or company is a 404.
  */
 
-import { depreciationAllowanceAccounts, type AllowanceLevel } from '@kledg/law'
+import { Rubrique } from '@kledg/law/Pcg_1212_28'
+import { dotation, Element } from '@kledg/law/Pcg_1221_68'
+import { optional, UNIT } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { ClosedFiscalYearError, ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { createValidatedEntry, ensureAccounts, ensureJournal } from '@/lib/accounting/fiscal-year-closure/ledger'
@@ -181,18 +183,18 @@ export async function deleteDepreciationRecord(companyId: string, fixedAssetId: 
 
 /**
  * The accounts of a depreciation allowance (PCG art. 1221-68, with art.
- * 1212-28; @kledg/law `depreciationAllowanceAccounts`): debited 681, 686 or
+ * 1212-28; @kledg/law `Pcg_1221_68.dotation`): debited 681, 686 or
  * 687 by level, credited 28.
  */
-const ALLOWANCE_LEVELS: readonly AllowanceLevel[] = ['operating', 'financial', 'exceptional']
-const ALLOWANCE_DEBITS = ALLOWANCE_LEVELS.map((level) => depreciationAllowanceAccounts({ element: 'depreciation', level }).debit.number)
+const ALLOWANCE_LEVELS: readonly Rubrique[] = [Rubrique.Exploitation(UNIT), Rubrique.Financiere(UNIT), Rubrique.Exceptionnelle(UNIT)]
+const ALLOWANCE_DEBITS = ALLOWANCE_LEVELS.map((rubriqueIn) => String(dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn }).compteDebite))
 const ALLOWANCE_CREDIT = allowanceCredit()
 
 /** Account credited by a depreciation allowance (28, PCG art. 1221-68): the law always names it for depreciation. */
 function allowanceCredit(): string {
-  const credit = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' }).credit
-  if (!credit) throw new Error('@kledg/law names no account credited by a depreciation allowance (PCG art. 1221-68)')
-  return credit.number
+  const credit = optional(dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn: Rubrique.Exploitation(UNIT) }).compteCredite)
+  if (credit === null) throw new Error('@kledg/law names no account credited by a depreciation allowance (PCG art. 1221-68)')
+  return String(credit)
 }
 const ALLOWANCE_DEBITS_FR = `${ALLOWANCE_DEBITS.slice(0, -1).join(', ')} ou ${ALLOWANCE_DEBITS[ALLOWANCE_DEBITS.length - 1]}`
 const isAllowanceDebit = (code: string) => ALLOWANCE_DEBITS.some((root) => code.startsWith(root))

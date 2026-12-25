@@ -29,15 +29,18 @@ import { docsUrl } from '@/lib/docs-links'
 import { logger } from '@/lib/logger'
 import { plural, pluralWord } from '@/lib/utils/plural'
 import { useCompactLayout } from '@/hooks/ui/use-media-query'
-import { pcgAccount } from '@kledg/law'
+import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import { optional } from '@kledg/law/valeurs'
 import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 import { lawToday } from '@/lib/utils/law-format'
+import { subdivisionIn } from '@/lib/accounting/pcg-labels'
 
 /** The class of bank accounts: the parent of 512 in the list of the PCG (art. 1121-1, 1215-51), through @kledg/law. */
 function bankAccountsClass(): string {
   const bank = String(soldesBancaires({ soldesIn: [] }).compte)
-  const account = pcgAccount(bank, lawToday())
-  return account.applicable && account.parent ? account.parent.number : bank
+  const account = compteDivisionnaire(subdivisionIn(bank, lawToday()))
+  const parent = account.applicable ? optional(account.compteSubdivise) : null
+  return parent === null ? bank : String(parent)
 }
 const BANK_ACCOUNTS = bankAccountsClass()
 

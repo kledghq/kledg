@@ -50,21 +50,25 @@ import { fullControlTool, type RegisterTool } from './define'
 import { companyLock, expenseReportTarget, invoiceTarget, rowTargets } from './fingerprint'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { accountIdsByCode, ownedFiscalYear } from './resolve'
-import { depreciationAllowanceAccounts, disposalEntryAccounts, vatAccountsFor } from '@kledg/law'
+import { Rubrique } from '@kledg/law/Pcg_1212_28'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import { ActifCede, cession } from '@kledg/law/Pcg_1214_46'
+import { dotation, Element } from '@kledg/law/Pcg_1221_68'
+import { optional, UNIT } from '@kledg/law/valeurs'
 import { listedAccountNumber } from '@/lib/mcp/law-copy'
 
 /** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-44, 1214-46, 1212-28). */
 const VAT_FIXED_ASSETS = (() => {
-  const accounts = vatAccountsFor('deductibleFixedAssets')
-  return (accounts.subdivision ?? accounts.account).number
+  const accounts = compteDeTaxe({ taxeIn: Taxe.DeductibleSurImmobilisations(UNIT) })
+  return String(optional(accounts.subdivision) ?? accounts.compte)
 })()
-const DISPOSAL = disposalEntryAccounts({ asset: 'intangibleOrTangible' })
+const DISPOSAL = cession({ actifIn: ActifCede.ImmobilisationIncorporelleOuCorporelle(UNIT), profitIn: false })
 // The counterparts of a VAT regularisation are Kledg's choice (no text fixes them); their numbers are those of the list of the PCG
-const OTHER_INCOME = listedAccountNumber('otherOperatingIncome')
-const NON_RECOVERABLE_TAX = listedAccountNumber('nonRecoverableTurnoverTax')
-/** 261 Titres de participation, from the list of PCG art. 1121-1 (listedAccountFor). */
-const PARTICIPATING_INTERESTS = listedAccountNumber('participatingInterests')
-const DEPRECIATION_ACCOUNT = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' }).credit?.number ?? ''
+const OTHER_INCOME = listedAccountNumber('AutresProduitsDeGestion')
+const NON_RECOVERABLE_TAX = listedAccountNumber('TaxeSurLeChiffreDAffairesNonRecuperable')
+/** 261 Titres de participation, from the list of PCG art. 1121-1 (Pcg_1121_1.compteDuRole, through listedAccountNumber). */
+const PARTICIPATING_INTERESTS = listedAccountNumber('TitresDeParticipation')
+const DEPRECIATION_ACCOUNT = optional(dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn: Rubrique.Exploitation(UNIT) }).compteCredite)?.toString() ?? ''
 
 const need = (value: string | undefined | null, field: string): string => {
   if (!value) throw new ValidationError(`${field} est requis pour cette action.`)
@@ -598,11 +602,11 @@ const manageDepreciationRecordTool = fullControlTool({
   audit: ({ action, fixedAssetId, recordId }) => ({ action, fixedAssetId, recordId }),
 })
 
-// LAW-MISSING: the asset accounts that may leave (classes 20 to 23 and 266 Autres formes de participation), PCG art. 1121-1 list of accounts; 261 comes from listedAccountFor
+// LAW-MISSING: the asset accounts that may leave (classes 20 to 23 and 266 Autres formes de participation), PCG art. 1121-1 list of accounts; 261 comes from Pcg_1121_1.compteDuRole (lib/mcp/law-copy.ts)
 const recordDisposalTool = fullControlTool({
   name: 'record_fixed_asset_disposal',
   title: "Enregistrer la sortie d'une immobilisation",
-  description: `Action record records the exit of an intangible or tangible fixed asset (accounts 20 to 23) or of titres de participation (${PARTICIPATING_INTERESTS}, 266): day, kind (sale, scrap, destruction, theft), sale price or compensation excluding VAT in euros, whether a sale invoice already books the price (priceRecorded), for a sale whether it bears VAT (saleSubjectToVat), and under the CIBS whether it is exempt with a right to deduct (saleExemptWithDeduction), whether the buyer holds the asset as an investment good (buyerHoldsAsInvestmentGood), and for a scrap, destruction or theft whether the link with the taxed operations is broken (vatLinkBroken). It computes the net book value (depreciation runs to the day of exit), the gain or loss and its tax character (the short and long term split of disposalGainRegime, with its explanation), and prepares the exit entry as a DRAFT in the OD journal (${DEPRECIATION_ACCOUNT} and ${DISPOSAL.exit.number} debit, 2x credit; ${DISPOSAL.receivable.number} debit and ${DISPOSAL.price.number} credit for a price not booked yet), replacing an earlier draft. When the VAT borne is recorded on the asset and the exit falls inside its regularisation period, it also computes the global VAT regularisation (CGI ann. II art. 207, III; under the CIBS the residual tax of CIBS art. L223-29 and L223-35 to L223-42, with what becomes of it: vatRegularisation.treatment) and prepares it as a second DRAFT on the day of exit, reference COEF-TVA-SORTIE-<asset> (${VAT_FIXED_ASSETS} / ${OTHER_INCOME} for a complement, ${NON_RECOVERABLE_TAX} / ${VAT_FIXED_ASSETS} for VAT paid back): vatRegularisation, vatLines, vatEntry. The preview shows all of it with the warnings (allowance of the year not booked, VAT, impairment, grant). Action cancel deletes the drafts and puts the asset back. Both are refused (409) once the exit entry is validated: reverse it first. ${ACTS_AS_USER} ${TWO_STEP}`,
+  description: `Action record records the exit of an intangible or tangible fixed asset (accounts 20 to 23) or of titres de participation (${PARTICIPATING_INTERESTS}, 266): day, kind (sale, scrap, destruction, theft), sale price or compensation excluding VAT in euros, whether a sale invoice already books the price (priceRecorded), for a sale whether it bears VAT (saleSubjectToVat), and under the CIBS whether it is exempt with a right to deduct (saleExemptWithDeduction), whether the buyer holds the asset as an investment good (buyerHoldsAsInvestmentGood), and for a scrap, destruction or theft whether the link with the taxed operations is broken (vatLinkBroken). It computes the net book value (depreciation runs to the day of exit), the gain or loss and its tax character (the short and long term split of disposalGainRegime, with its explanation), and prepares the exit entry as a DRAFT in the OD journal (${DEPRECIATION_ACCOUNT} and ${DISPOSAL.compteDeLaSortie} debit, 2x credit; ${DISPOSAL.compteDeCreance} debit and ${DISPOSAL.compteDuPrix} credit for a price not booked yet), replacing an earlier draft. When the VAT borne is recorded on the asset and the exit falls inside its regularisation period, it also computes the global VAT regularisation (CGI ann. II art. 207, III; under the CIBS the residual tax of CIBS art. L223-29 and L223-35 to L223-42, with what becomes of it: vatRegularisation.treatment) and prepares it as a second DRAFT on the day of exit, reference COEF-TVA-SORTIE-<asset> (${VAT_FIXED_ASSETS} / ${OTHER_INCOME} for a complement, ${NON_RECOVERABLE_TAX} / ${VAT_FIXED_ASSETS} for VAT paid back): vatRegularisation, vatLines, vatEntry. The preview shows all of it with the warnings (allowance of the year not booked, VAT, impairment, grant). Action cancel deletes the drafts and puts the asset back. Both are refused (409) once the exit entry is validated: reverse it first. ${ACTS_AS_USER} ${TWO_STEP}`,
   input: {
     action: z.enum(['record', 'cancel']),
     fixedAssetId: z.string().min(1).max(64).describe('From list_fixed_assets.'),

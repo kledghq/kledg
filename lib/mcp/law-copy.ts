@@ -6,8 +6,7 @@
  */
 
 import { frenchVatRatesOn, vatRatesOfTerritory } from '@/lib/invoices/vat-rates'
-import { inForce, lawToday } from '@/lib/utils/law-format'
-import { listedAccountFor, type ListedAccountRole } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
 import * as Cgi269 from '@kledg/law/Cgi_269'
 import * as Cgi272 from '@kledg/law/Cgi_272'
 import * as CibsL2142 from '@kledg/law/Cibs_l214_2'
@@ -16,17 +15,23 @@ import * as CibsL2146 from '@kledg/law/Cibs_l214_6'
 import * as CibsL2147 from '@kledg/law/Cibs_l214_7'
 import * as CibsL21414 from '@kledg/law/Cibs_l214_14'
 import { date, money, UNIT } from '@kledg/law/valeurs'
+import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
+import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
+import { roleAccount } from '@/lib/accounting/pcg-labels'
 
 /** A rate in basis points as the number an assistant sends in percent: 550 gives "5.5". */
 const percentInput = (bp: number) => String(bp / 100)
 
 /**
  * The number of the account of the list of the PCG that records `role`
- * (`listedAccountFor`, PCG art. 1121-1) on `day`; throws when @kledg/law
- * holds no list that day.
+ * (`Pcg_1121_1.compteDuRole`, PCG art. 1121-1; `Pcg2019_932_1.compteDuRole`
+ * where @kledg/law says that list does not hold yet) on `day`; throws when
+ * @kledg/law holds no list that day.
  */
-export function listedAccountNumber(role: ListedAccountRole, day: string = lawToday()): string {
-  return inForce(listedAccountFor(role, day), 'PCG art. 1121-1').account.number
+export function listedAccountNumber(role: Role['tag'], day: string = lawToday()): string {
+  const account = roleAccount(compteDuRole({ dateAppreciationIn: date(day), roleIn: Role[role](UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: date(day), roleIn: Pcg2019_932_1.Role[role](UNIT) }))
+  if (!account) throw new Error(`PCG art. 1121-1: aucune règle de @kledg/law au ${day}`)
+  return account.number
 }
 
 /** "a, b, c or d". */

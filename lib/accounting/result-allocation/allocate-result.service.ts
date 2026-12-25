@@ -8,7 +8,9 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { resultAllocationAccounts } from '@kledg/law'
+import { NatureDeReserve, reserve } from '@kledg/law/Pcg_1211_10'
+import { FormeDeLEntite, soldeDuResultat } from '@kledg/law/Pcg_1211_12'
+import { UNIT } from '@kledg/law/valeurs'
 import { equityOfBalances } from '@/lib/accounting/equity-accounts'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
@@ -31,13 +33,15 @@ type Db = Prisma.TransactionClient | typeof prisma
 /** Labels of the accounts of the allocation entry (PCG list, @kledg/law). */
 const ACCOUNT_LABELS = allocationAccountLabels()
 
-/** The accounts of the allocation of a company (resultAllocationAccounts of @kledg/law, PCG art. 1211-10 to 1211-12, 1214-45). */
-const PROFIT = resultAllocationAccounts({ form: 'company', profit: true })
-const LOSS = resultAllocationAccounts({ form: 'company', profit: false })
+/** The accounts of the allocation of a company (Pcg_1211_12.soldeDuResultat and Pcg_1211_10.reserve of @kledg/law, PCG art. 1211-10 to 1211-12), as numbers. */
+const PROFIT = soldeDuResultat({ formeIn: FormeDeLEntite.Societe(UNIT), beneficeIn: true, comptes120Et129In: true, comptes110Et119In: true })
+const LOSS = soldeDuResultat({ formeIn: FormeDeLEntite.Societe(UNIT), beneficeIn: false, comptes120Et129In: true, comptes110Et119In: true })
+const reserveNumber = (nature: NatureDeReserve) => String(reserve({ reserveIn: nature }).subdivision)
+const LEGAL_RESERVE = reserveNumber(NatureDeReserve.ReserveLegale(UNIT))
 /**
  * Balances of the accounts the allocation uses, in the fiscal year
  * (validated entries). The allocation accounts come from
- * resultAllocationAccounts; the capital, the écart de réévaluation and the
+ * Pcg_1211_12.soldeDuResultat and Pcg_1211_10.reserve; the capital, the écart de réévaluation and the
  * capitaux propres (L. 232-11 al. 3) from the balance sheet the accounts go
  * to on the closing day (equityOfBalances, PCG art. 821-1).
  */
@@ -59,24 +63,24 @@ export async function allocationBalances(db: Db, companyId: string, fiscalYearId
       .filter((r) => r.code.startsWith(prefix))
       .reduce((s, r) => s + r.creditCents - r.debitCents, 0)
   // 120 and its subaccounts, but never 1209 (acomptes sur dividendes): an interim dividend is not a loss of result
-  const interimBalance = credit(PROFIT.interimDividends.number)
-  const result = credit(PROFIT.result.number) - interimBalance + credit(LOSS.result.number)
+  const interimBalance = credit(String(PROFIT.compteDesAcomptesSurDividendes))
+  const result = credit(String(PROFIT.compteDuResultat)) - interimBalance + credit(String(LOSS.compteDuResultat))
   const interimDividends = -interimBalance
   return {
     ...(interimDividends > 0 ? { interimCertifiedBalanceSheet: await auditedAllocatedYear(db, companyId, year.startDate) } : {}),
     resultCents: result,
-    legalReserveCents: Math.max(0, credit(PROFIT.reserves.legal.number)),
+    legalReserveCents: Math.max(0, credit(LEGAL_RESERVE)),
     capitalCents: equity.capitalCents,
-    retainedEarningsCents: Math.max(0, credit(PROFIT.unallocated.number)),
-    priorLossesCents: Math.max(0, -credit(LOSS.unallocated.number)),
+    retainedEarningsCents: Math.max(0, credit(String(PROFIT.compteDuSoldeNonAffecte))),
+    priorLossesCents: Math.max(0, -credit(String(LOSS.compteDuSoldeNonAffecte))),
     interimDividendsCents: Math.max(0, interimDividends),
     // Capitaux propres before the distribution, the result carried in 120 / 129 included: L. 232-11 al. 3
     equityCents: equity.equityCents,
     // Legal reserve, réserves indisponibles, réserves statutaires and écart de réévaluation are not distributable
     nonDistributableReservesCents:
-      [PROFIT.reserves.legal.number, PROFIT.reserves.unavailable.number, PROFIT.reserves.statutory.number].reduce((s, prefix) => s + Math.max(0, credit(prefix)), 0) +
+      [LEGAL_RESERVE, reserveNumber(NatureDeReserve.ReservesIndisponibles(UNIT)), reserveNumber(NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT))].reduce((s, prefix) => s + Math.max(0, credit(prefix)), 0) +
       Math.max(0, equity.revaluationCents),
-    freeReservesCents: Math.max(0, credit(PROFIT.reserves.other.number)),
+    freeReservesCents: Math.max(0, credit(reserveNumber(NatureDeReserve.AutresReserves(UNIT)))),
   }
 }
 

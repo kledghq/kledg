@@ -17,7 +17,8 @@
  */
 
 import { NextResponse } from 'next/server'
-import { periodClosingDeadline } from '@kledg/law'
+import { delaiDeCloture } from '@kledg/law/Pcg_1031_4'
+import { date, isoDate } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { isCronRequest } from '@/lib/banking/sync-banks.service'
 import { handleError } from '@/lib/accounting/errors'
@@ -41,12 +42,12 @@ export interface AutoLockResult {
 /**
  * The day a month ending `monthEnd` is closed: `delayDays` after its end,
  * and never after the last day the text allows, the end of the next month
- * (periodClosingDeadline of @kledg/law, PCG art. 1031-4).
+ * (Pcg_1031_4.delaiDeCloture of @kledg/law, PCG art. 1031-4).
  */
 export function monthlyLockDay(monthEnd: string, delayDays: number): string {
   const closedOn = addIsoDays(monthEnd, delayDays)
-  const deadline = periodClosingDeadline({ nextPeriodEnd: endOfNextMonth(monthEnd), closedOn })
-  return deadline.inTime ? closedOn : deadline.lastDay
+  const deadline = delaiDeCloture({ finDeLaPeriodeSuivanteIn: date(endOfNextMonth(monthEnd)), dateDeClotureEffectiveIn: date(closedOn) })
+  return deadline.dansLeDelai ? closedOn : isoDate(deadline.dernierJourPourCloturer)
 }
 
 /** Last day of the month after the one of `day`. */

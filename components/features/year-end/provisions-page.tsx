@@ -22,11 +22,15 @@ import type { YearRef } from '@/lib/year-end/inventory'
 import type { DoubtfulReceivable } from '@/lib/provisions/doubtful-receivables.service'
 import { AssessmentDialog, ProvisionDialog, type ProvisionDraft } from './provision-dialogs'
 import { AdjustmentBadge, euros, sendJson, useJson } from './shared'
-import { provisionAccounts, salesInvoiceAccounts } from '@kledg/law'
 import * as Cgi278 from '@kledg/law/Cgi_278'
 import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
+import { factureDeVente } from '@kledg/law/Pcg_1214_41'
+import { compteDeDepreciation } from '@kledg/law/Pcg_1214_49'
 import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 import { formatBp } from '@/lib/utils/law-format'
+
+/** Doubtful customers (PCG art. 1214-41), through @kledg/law. */
+const DOUBTFUL_CUSTOMERS = String(factureDeVente({}).compteDesClientsDouteux)
 
 /** The normal VAT rate of mainland France on `day`, basis points; null on a day no rule is held for. */
 function normalRateBp(day: string): number | null {
@@ -312,7 +316,7 @@ function DoubtfulReceivablesCard({
   const reclassify = async (item: DoubtfulReceivable) => {
     const ok = await confirm({
       title: `Reclasser ${item.label} en clients douteux ?`,
-      description: `Une écriture en brouillon au ${formatDisplayDate(fiscalYear.endDate, 'short')} passe ${formatAmount(item.openInclTaxCents / 100)} du compte ${item.accountCodes.join(', ')} au compte ${salesInvoiceAccounts().doubtfulCustomers.number}. Vous la validerez depuis les écritures.`,
+      description: `Une écriture en brouillon au ${formatDisplayDate(fiscalYear.endDate, 'short')} passe ${formatAmount(item.openInclTaxCents / 100)} du compte ${item.accountCodes.join(', ')} au compte ${DOUBTFUL_CUSTOMERS}. Vous la validerez depuis les écritures.`,
       confirmLabel: 'Préparer le reclassement',
     })
     if (!ok) return
@@ -329,7 +333,7 @@ function DoubtfulReceivablesCard({
   }
 
   // The impairment account of third-party accounts and its allowance account (PCG art. 1214-49), through @kledg/law
-  const impairment = provisionAccounts({ item: 'thirdParties' })
+  const impairment = compteDeDepreciation({ exceptionnelleIn: false })
   // The base excluding the VAT at the normal rate of the closing day (CGI art. 278; CIBS L213-151 from 2027), through @kledg/law
   const normalBp = normalRateBp(fiscalYear.endDate)
   const baseNote = (openInclTaxCents: number) =>
@@ -350,7 +354,7 @@ function DoubtfulReceivablesCard({
         <CardTitle>Créances en retard à la clôture</CardTitle>
         <CardDescription>
           Les clients dont des factures restent impayées au {formatDisplayDate(fiscalYear.endDate, 'short')}, d&apos;après la balance âgée. Jugez le risque de chacun&nbsp;:
-          la dépréciation (compte {impairment.account.number}, dotation au {impairment.allowance.number}) porte sur le montant hors taxe (la TVA d&apos;une créance perdue se récupère) et sur la perte probable, pas sur toute la créance.
+          la dépréciation (compte {String(impairment.compte)}, dotation au {String(impairment.compteDeDotation)}) porte sur le montant hors taxe (la TVA d&apos;une créance perdue se récupère) et sur la perte probable, pas sur toute la créance.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -400,7 +404,7 @@ function DoubtfulReceivablesCard({
                     ) : null}
                     {item.accountCodes.length === 1 ? (
                       <Button size="xs" variant="outline" loading={busy === item.tiersCode} onClick={() => reclassify(item)}>
-                        Reclasser en {salesInvoiceAccounts().doubtfulCustomers.number}
+                        Reclasser en {DOUBTFUL_CUSTOMERS}
                       </Button>
                     ) : null}
                   </div>

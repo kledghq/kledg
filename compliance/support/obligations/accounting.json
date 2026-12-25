@@ -56,10 +56,10 @@
           "lib/deadlines/settings.ts",
           "components/features/accounting/period-lock-card.tsx"
         ],
-        "note": "Simple case: periods are locked by hand or automatically and sealed; each open month gets a dated deadline from periodClosingDeadline (PCG art. 1031-4) shown in the deadlines, MCP and dashboard; the procedures document states the rule and the setting (lib/deadlines engine tests)."
+        "note": "Simple case: periods are locked by hand or automatically and sealed; each open month gets a dated deadline from Pcg_1031_4.delaiDeCloture (PCG art. 1031-4) shown in the deadlines, MCP and dashboard; the procedures document states the rule and the setting (lib/deadlines engine tests)."
       },
       "law": [
-        "periodClosingDeadline",
+        "Pcg_1031_4.delaiDeCloture",
         "Pcg_1031_4.dateDEnregistrement"
       ]
     },
@@ -95,14 +95,20 @@
         "note": "Simple case (micro or small company, abridged accounts): balance sheet and income statement; annexe notes computed from the books and records (maturities from the loan register and 455, tax credits from the IS return, average headcount from the contracts, valuation methods R123-178/179); micro companies get the statement of the annexe dispensation (L123-16-1, D123-200); confidentiality declaration (lib/annexe, 33 tests). Also required: the notes state the guarantees (cautionnements, avals, garanties) given and the security interests granted by the company (C. com. art. L232-1, I); Kledg's annexe has that line (lib/annexe/schemas.ts, guarantee_given)."
       },
       "law": [
-        "balanceSheetPlacement",
-        "incomeStatementPlacement",
-        "abridgedBalanceSheetPlacement",
-        "abridgedIncomeStatementPlacement",
-        "annexRequirements",
-        "companySize",
-        "accountsPresentation",
-        "resultOfTheYear"
+        "Pcg_821_1.posteDuCompte",
+        "Pcg_821_2.posteDuCompte",
+        "Pcg_822_1.posteDuCompte",
+        "Pcg_822_2.posteDuCompte",
+        "Pcg_811_7.annexeMicroEntreprise",
+        "Pcg_811_8.annexeRegimeSimplifie",
+        "Pcg_811_9.annexePetiteEntreprise",
+        "Ccom_d123_200.texteApplicable",
+        "Ccom_l123_16.texteApplicable",
+        "Ccom_l123_16.categorieEntreprise",
+        "Ccom_d123_200.seuils",
+        "Ccom_l123_16_1.dansLesSeuils",
+        "Pcg_811_5.presentationDesComptes",
+        "Pcg_1211_12.resultat"
       ]
     },
     {
@@ -139,8 +145,8 @@
         "Ccom_r123_179.provision",
         "Ccom_l123_20.passifARetenir",
         "Ccom_l123_20.texteApplicable",
-        "closingLiability",
-        "foreignCurrencyClosing"
+        "Pcg_322_2.passifDeCloture",
+        "Pcg_420_5.conversionDeCloture"
       ]
     },
     {

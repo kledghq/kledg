@@ -16,10 +16,11 @@ import { todayParis } from '@/lib/accounting/entry-date'
 import { saveLiasseAnswers } from '@/lib/liasse/liasse-answers.service'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { fromCents } from '@/lib/utils/money'
-import { depreciationAllowanceAccounts } from '@kledg/law'
 import * as F2055_2025 from '@kledg/law/F2050_2025_2055'
 import * as F2055_2026 from '@kledg/law/F2050_2026_2055'
-import { integer } from '@kledg/law/valeurs'
+import { integer, optional, UNIT } from '@kledg/law/valeurs'
+import { Rubrique } from '@kledg/law/Pcg_1212_28'
+import { dotation, Element } from '@kledg/law/Pcg_1221_68'
 import { draftTool, type RegisterDraftTool } from './define'
 
 const grid = z.record(z.string().min(1).max(64), z.record(z.string().min(1).max(32), z.union([eurosInput, z.string().max(200)])))
@@ -56,7 +57,7 @@ const GRID_HELP = LIASSE_GRID_IDS.map((id) => {
 }).join('; ')
 
 /** Account of the derogatory depreciation (PCG art. 1221-68, 1212-28): 145. */
-const DEROGATORY_ACCOUNT = depreciationAllowanceAccounts({ element: 'derogatoryDepreciation', level: 'exceptional' }).credit?.number ?? ''
+const DEROGATORY_ACCOUNT = optional(dotation({ elementIn: Element.AmortissementDerogatoire(UNIT), rubriqueIn: Rubrique.Exceptionnelle(UNIT) }).compteCredite)?.toString() ?? ''
 
 // LAW-IN-KLEDG: the millésimes of the 2055-SD held (2025 and 2026), each to its module
 const F2055: Record<number, { colonnesDuCadreB: typeof F2055_2026.colonnesDuCadreB }> = { 2025: { colonnesDuCadreB: F2055_2025.colonnesDuCadreB }, 2026: { colonnesDuCadreB: F2055_2026.colonnesDuCadreB } }
