@@ -12,7 +12,7 @@
  * - from 2027-01-01, the right to deduct is due once the tax is due AND the
  *   buyer holds the invoice (CIBS art. L224-2,
  *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525059;
- *   vatDeductionDue of @kledg/law): a purchase paid before the date of its
+ *   Cibs_l224_2 of @kledg/law): a purchase paid before the date of its
  *   invoice (an advance payment) moves its VAT on the day of the invoice,
  *   not of the payment. Before 2027 the invoice is a condition of the
  *   deduction, not of its date (CGI art. 271, II): the payment day stays.
@@ -38,7 +38,8 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { vatDeductionDue } from '@kledg/law'
+import * as CibsL2242 from '@kledg/law/Cibs_l224_2'
+import { date } from '@kledg/law/valeurs'
 import { ensureJournal } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { assertEntryWritableInFiscalYear, GUARDED_FISCAL_YEAR_SELECT } from '@/lib/accounting/entry-guards'
 import { createEntryInTx } from '@/lib/accounting/services/entry-lifecycle.service'
@@ -93,8 +94,7 @@ export function transferDayOf(
   const invoiceDay = calendarDayOf(invoiceEntry.date)!
   if (invoiceDay <= paymentDay) return payment
   // Read on the day of the invoice: the first day the two conditions can both hold
-  const rule = vatDeductionDue({ asOf: invoiceDay, vatDue: true, documentHeld: false })
-  return rule.applicable ? invoiceEntry : payment
+  return CibsL2242.texteApplicable({ dateAppreciationIn: date(invoiceDay) }).texte.tag !== 'AucunTexte' ? invoiceEntry : payment
 }
 
 /**

@@ -30,8 +30,11 @@ import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { companyLock, invoiceTarget } from './fingerprint'
 import { cancelInvoiceWriteOff, previewInvoiceWriteOff, writeOffInvoice, type WriteOffPreview } from '@/lib/invoices/write-off-invoice.service'
 import { WRITE_OFF_EVENTS } from '@/lib/invoices/write-off'
-import { badDebtAccount, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor, vatRecoveryOnUnpaidSale } from '@kledg/law'
-import { inForce, lawToday } from '@/lib/utils/law-format'
+import { badDebtAccount, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor } from '@kledg/law'
+import * as Cgi272 from '@kledg/law/Cgi_272'
+import * as CibsL21414 from '@kledg/law/Cibs_l214_14'
+import { date, money, UNIT } from '@kledg/law/valeurs'
+import { lawToday } from '@/lib/utils/law-format'
 
 /** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-40, 1214-41, 1214-44, 1221-65). */
 const DEPOSIT_SALE = salesInvoiceAccounts().advancesReceived.number
@@ -296,8 +299,14 @@ function writeOffInEuros(plan: WriteOffPreview) {
 }
 
 // LAW-MISSING: sub-account 44574 of VAT collected waiting for the payment (services), a Kledg subdivision of 4457 (PCG art. 1131-1): vatAccountsFor names none
-/** A late payment alone: whether vatRecoveryOnUnpaidSale of @kledg/law gives the VAT back, even with the invoice corrected. */
-const LATE_PAYMENT_TEXT = inForce(vatRecoveryOnUnpaidSale({ asOf: lawToday(), event: 'unpaid', invoiceCorrected: true, vatCents: 0 }), 'régularisation de la TVA des créances impayées').recoverable
+/** A late payment alone: whether @kledg/law gives the VAT back, even with the invoice corrected (Cgi_272.recuperationTaxe, Cibs_l214_14.minorationIrrecouvrabilite from 2027). */
+const LATE_PAYMENT_TEXT = (() => {
+  const dateAppreciationIn = date(lawToday())
+  // LAW-IN-KLEDG: VAT taken back on an unpaid sale, CIBS art. L214-14 from 2027, CGI art. 272, 1 until 2026
+  if (CibsL21414.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte') return CibsL21414.minorationIrrecouvrabilite({ dateAppreciationIn, irrecouvrabiliteConstateeIn: false, taxeIn: money(0) }).exigible
+  if (Cgi272.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') throw new Error(`régularisation de la TVA des créances impayées: aucune règle de @kledg/law au ${lawToday()}`)
+  return Cgi272.recuperationTaxe({ dateAppreciationIn, evenementIn: Cgi272.Evenement.SimpleImpaye(UNIT), factureRectifieeIn: true, taxeIn: money(0) }).recuperable
+})()
   ? ''
   : 'A late payment alone gives no VAT back.'
 

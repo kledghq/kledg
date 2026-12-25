@@ -15,7 +15,9 @@ import { answersFor, categoriesForSide, CATEGORY_GROUPS, findCategory, searchTex
 import { buildPostingLines, defaultAnswerOf, isExploitantMeal, resolvePosting, type Answers } from '@/lib/simple/posting'
 import { MealSplitNote } from '@/components/features/expense-reports/meal-split-note'
 import type { ExpenseToReview } from '@/lib/simple/expenses-to-review.service'
-import { vatDueRule } from '@kledg/law'
+import * as Cgi269 from '@kledg/law/Cgi_269'
+import * as CibsL2147 from '@kledg/law/Cibs_l214_7'
+import { date, UNIT } from '@kledg/law/valeurs'
 
 export interface CategoryChoice {
   categoryId: string
@@ -75,10 +77,16 @@ function CategoryDialogBody({ expense, onOpenChange, onConfirm, onReceipt, initi
         }).mealSplit ?? null)
       : null
   // A service of a supplier established outside France: its self-assessed VAT is due when the service is performed
-  // (vatDueRule of @kledg/law: CGI art. 269, 2, b bis; CIBS art. L214-7 from 2027), so the day of the service is asked.
+  // (@kledg/law Cgi_269.exigibilite: CGI art. 269, 2, b bis; CIBS art. L214-7 from 2027, due on the fait générateur), so the day of the service is asked.
   // Without a rule held for the day of the payment, the day is still asked.
-  const selfAssessedRule = vatDueRule({ asOf: expense.date.slice(0, 10), operation: 'reverse_charged_services' })
-  const selfAssessed = resolution?.status === 'ready' && resolution.posting.vatRule === 'self-assessed' && resolution.kind !== 'other' && (!selfAssessedRule.applicable || selfAssessedRule.dueOn === 'supply')
+  // LAW-IN-KLEDG: when self-assessed VAT on a service is due, CGI art. 269, 2, b bis until 2026, CIBS art. L214-7 from 2027
+  const serviceDay = date(expense.date.slice(0, 10))
+  const dueOnSupply =
+    CibsL2147.texteApplicable({ dateAppreciationIn: serviceDay }).texte.tag !== 'AucunTexte'
+      ? CibsL2147.exigibiliteServiceEtranger({ dateAppreciationIn: serviceDay }).exigibleAuFaitGenerateur
+      : Cgi269.texteApplicable({ dateAppreciationIn: serviceDay }).texte.tag === 'AucunTexte' ||
+        Cgi269.exigibilite({ dateAppreciationIn: serviceDay, operationIn: Cgi269.Operation.PrestationDueParLePreneur(UNIT), optionDebitsIn: false }).moment.tag === 'FaitGenerateur'
+  const selfAssessed = resolution?.status === 'ready' && resolution.posting.vatRule === 'self-assessed' && resolution.kind !== 'other' && dueOnSupply
   const mealUnknown = expense.mealRule === 'unknown' && resolution?.status === 'ready' && isExploitantMeal(resolution.answers)
 
   return (
