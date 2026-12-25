@@ -5,9 +5,8 @@
  * according to PCG (Plan Comptable Général) standards.
  */
 
-import { classeDeCompte } from '@kledg/law/Pcg_1111_1';
 import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1';
-import { zeroTerminal } from '@kledg/law/Pcg_1131_2';
+import { zeroDuCadreComptable } from '@kledg/law/Pcg_1131_2';
 import { optional } from '@kledg/law/valeurs';
 import { getAccountByCode } from '@/lib/accounting/pcg-utils';
 import { accountClassIn, currentChartDay, subdivisionIn } from '@/lib/accounting/pcg-labels';
@@ -15,7 +14,7 @@ import { accountClassIn, currentChartDay, subdivisionIn } from '@/lib/accounting
 /**
  * Simplifies an account code by removing its global trailing zeros: a
  * number of three digits and more ending 0 with no analysis below is the
- * upper account itself (Pcg_1131_2.zeroTerminal of @kledg/law, PCG art. 1131-2). An
+ * upper account itself (Pcg_1131_2.zeroDuCadreComptable of @kledg/law, PCG art. 1111-1, 1131-2). An
  * imported chart says nothing of the siblings, so every such zero is read
  * as global; a two-digit account is never shortened (art. 1111-1).
  *
@@ -28,11 +27,10 @@ import { accountClassIn, currentChartDay, subdivisionIn } from '@/lib/accounting
  */
 export function simplifyAccountCode(code: string): string {
   if (!code) return code;
-  // LAW-IN-KLEDG: a zero of a number of the cadre comptable read by art. 1131-2 only (no sibling known), PCG art. 1111-1, 1131-2
+  // No sibling known: comptesDeMemeNiveauIn false
   const globalZero = (number: string) =>
-    classeDeCompte(accountClassIn(number)).dansLeCadreComptable &&
     number.endsWith('0') &&
-    zeroTerminal({ nombreDeChiffresIn: BigInt(number.length), terminaisonIn: BigInt(0), comptesDeMemeNiveauIn: false }).signification.tag === 'Global';
+    zeroDuCadreComptable({ ...accountClassIn(number), nombreDeChiffresIn: BigInt(number.length), terminaisonIn: BigInt(0), comptesDeMemeNiveauIn: false }).zeroGlobal;
   let simplified = code;
   while (simplified.length > 2 && globalZero(simplified)) simplified = simplified.slice(0, -1);
   return simplified;

@@ -11,7 +11,7 @@
  * - 2033-C-SD (régime simplifié, CGI art. 302 septies A bis), cadres I and II.
  *
  * The box of each line and column comes from @kledg/law
- * (`fixedAssetFormBoxes`, by the line ids below, for the millésime of the
+ * (`F2050_<millésime>_2054`, `F2050_<millésime>_2055` and `F2033_<millésime>_2033_c`, by the line ids below, for the millésime of the
  * closing: lib/annexe/movements.ts); the lines, their order and totals are
  * those of the forms.
  *

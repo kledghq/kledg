@@ -40,9 +40,8 @@
  * those columns stay at zero.
  */
 
-import type { LawSource } from '@kledg/law'
 import * as Cgian44J from '@kledg/law/Cgian4_4_j'
-import { textSources } from '@/lib/law/text-source'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import * as Releve2067_2026 from '@kledg/law/Releve2067_2026_releve'
 import { cents, date, int, integer, money, textInForce } from '@kledg/law/valeurs'
 import * as Cgi54quater from '@kledg/law/Cgi_54_quater'
@@ -50,13 +49,13 @@ import { depenseOf, type ForeignExpense } from '@/lib/corporate-tax/facts'
 import { formatEuros } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 
-// LAW-IN-KLEDG: the millésimes of the 2067-SD held (2026), each to its module, with the form and its notice
-const RELEVE_2067: Record<number, { releveDeFraisGeneraux: typeof Releve2067_2026.releveDeFraisGeneraux; sources: LawSource[] }> = {
+// LAW-IN-KLEDG: the millésimes of the 2067-SD held (2026), each to its module, with the form and its notice (from its `formulaire`)
+const RELEVE_2067: Record<number, { releveDeFraisGeneraux: typeof Releve2067_2026.releveDeFraisGeneraux; sources: TextSource[] }> = {
   2026: {
     releveDeFraisGeneraux: Releve2067_2026.releveDeFraisGeneraux,
     sources: [
-      { label: 'Formulaire 2067-SD (cerfa n° 11093*27)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2067-sd/2026/2067-sd_5360.pdf' },
-      { label: 'Notice 2067-SD (n° 50497#10), page 2 du formulaire', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2067-sd/2026/2067-sd_5360.pdf' },
+      { label: `Formulaire ${Releve2067_2026.formulaire.form} (cerfa n° ${Releve2067_2026.formulaire.cerfa})`, url: Releve2067_2026.formulaire.url },
+      { label: `Notice ${Releve2067_2026.formulaire.form} (n° ${Releve2067_2026.formulaire.notice}), page 2 du formulaire`, url: Releve2067_2026.formulaire.noticeUrl },
     ],
   },
 }
@@ -80,7 +79,7 @@ export interface GeneralExpensesThresholds {
   advertisingObjectUnitCents: number
   /** 5°: reception costs, restaurants and shows included. */
   receptionCents: number
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** A person paid in the exercice, from the payslips. */
@@ -175,7 +174,7 @@ export interface Form2067View {
   previousExpenses: number | null
   taxableProfit: number | null
   previousTaxableProfit: number | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export interface GeneralExpensesStatement {
@@ -190,7 +189,7 @@ export interface GeneralExpensesStatement {
   /** Why the relevé is due or to check, in French. */
   reasons: string[]
   /** The relevés filed with the return of results (Cgi_54_quater.relevesAFournir); null when @kledg/law holds no rule. */
-  returnStatements: { generalExpenses: boolean; nonCooperativeState: boolean; sources: LawSource[] } | null
+  returnStatements: { generalExpenses: boolean; nonCooperativeState: boolean; sources: TextSource[] } | null
 }
 
 const euros = (amountCents: number) => formatEuros(Math.round(amountCents / 100) * 100)

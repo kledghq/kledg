@@ -55,20 +55,19 @@
         "Unedic_2024_reglement_50_1.tauxContribution",
         "Unedic_2024_reglement_49.assiette",
         "Ags_taux.tauxCotisation",
-        "Agirc_arrco_32.tranches",
-        "Agirc_arrco_37.contributionTechniqueDue",
+        "Agirc_arrco_circulaire_fiche_4.cotisations",
         "Agirc_arrco_apec.cotisation",
         "Agirc_arrco_circulaire_fiche_4.tauxRepartis",
         "Securite_sociale_d241_7.coefficient",
         "Securite_sociale_l241_13.reduction",
-        "socialSecurityCeiling",
+        "Securite_sociale_d242_19.valeursPlafond",
         "Securite_sociale_l311_3.dirigeantAssimileSalarie",
         "General_des_collectivites_territoriales_l2333_67.versementMobilite",
         "General_des_collectivites_territoriales_l2333_64.assujettissementVersementMobilite",
         "Travail_l6241_1_1.taxe",
         "Travail_l6241_2.parts",
         "Prevoyance_cadres_1er.cotisation",
-        "dsnDeadline",
+        "Securite_sociale_r133_14.echeanceDsn",
         "Securite_sociale_l136_1_1.indemnitesRupture"
       ]
     },
@@ -103,8 +102,7 @@
         "note": "lib/late-obligations/assess.ts: socialLateSurcharge in riskLinesAt, socialSurchargeRemission in remissionOf; the contributions come from the tracker or the URSSAF lines of the payslips (socialFactsOf in load-late-obligations.service.ts), the payment day is the DSN filing unless recorded, and the page says so."
       },
       "law": [
-        "Securite_sociale_r243_16.majorationDeRetard",
-        "Securite_sociale_r243_18.majorationDeRetard",
+        "Securite_sociale_r243_16.majorationDuJour",
         "Securite_sociale_r243_20.remise"
       ]
     },
@@ -184,8 +182,8 @@
       },
       "law": [
         "Securite_sociale_r133_14.signalementArret",
-        "earlyReturnReportDeadline",
-        "endOfContractReportDeadline"
+        "Arrete_2013_07_02_683422_1.delaiEvenements",
+        "Securite_sociale_r133_14.signalementFinContrat"
       ]
     },
     {
@@ -259,17 +257,16 @@
         "note": "computePayslip computes the gross pay and the contributions with the law package (minimumWage, overtimePremium, generalReduction, the contributions of each risk, defaultWithholding) and exportPayslip renders the PDF for employees and the président. The PDF carries the mentions of C. trav. R3243-1: employer, SIRET, APE code, collective agreement (IDCC or none), URSSAF, employee and job (cadre or not), contract and start date, period and hours, gross items, contributions laid out as the simplified model of R3243-2 (arrêté du 25 février 2016, art. 1, payslipLayout: Santé, AT/MP, Retraite, Famille, Assurance chômage, Apec, Autres charges dues par l'employeur, statutory contributions, CSG and CRDS, reductions), the reduction of contributions, net before tax, the PAS with its base, rate and amount, net paid, montant net social, total paid by the employer, the payment date, the year to date and the retention mention of R3243-5. Each payslip has its own page with its computed lines and sources (tests compute-payslip.test.ts, payslip-layout.test.ts, payroll.db.test.ts, payroll-page.test.tsx). Simple case: the président of a SASU and employees in CDI or CDD; outside it (docs/paie.md): sick leave, paid leave accrual (paidLeaveAccrual not called), mutuelle, expense allowances and meal vouchers, benefits in kind other than meals, housing, vehicle and NTIC tools (typed at their value), apprentices, the minimum-wage top-up (minimumWageTopUp not called), the position in the conventional classification. Beta lifted and status reviewed against the code on 2026-12-14 (user decision: supported once the payroll UX is done, with evidence). Benefits in kind are valued under the arrêté du 25 février 2025 with mealBenefit (meals entered with the elements of the month), housingBenefit (rooms, on the scale of the gross before benefits), vehicleBenefit (flat or actual, bought or leased, fuel, electric reduction) and nticBenefit (flat or actual), entered on the contract, each one an item of the gross; the revaluation rate of each year from 2026 (art. 8) is a payroll setting, and a payslip that needs a missing one is refused (tests compute-payslip.test.ts, payroll.db.test.ts). Reviewed against the code on 2026-12-15 (Kledg branch claude/payroll-sasu-duties)."
       },
       "law": [
-        "monthlyPay",
-        "minimumWage",
+        "Travail_l3242_1.mensualisation",
         "Travail_d3231_5.complementSmic",
         "Travail_l3141_3.congeAcquis",
         "Travail_l3141_5_1.congeMaladieNonProfessionnelle",
         "Travail_l3121_36.majorationLegale",
-        "generalReductionMonthly",
-        "mealBenefit",
-        "housingBenefit",
-        "vehicleBenefit",
-        "nticBenefit"
+        "Securite_sociale_d241_8.reductionMensuelle",
+        "Arrete_2025_02_25_254024_1.forfaitNourriture",
+        "Arrete_2025_02_25_254024_2.forfaitLogement",
+        "Arrete_2025_02_25_254024_3.avantageVehicule",
+        "Arrete_2025_02_25_254024_5.avantageOutilsNtic"
       ]
     },
     {
@@ -367,8 +364,8 @@
         "Travail_l1234_9.droitIndemnite",
         "Travail_l1243_8.indemniteFinDeContrat",
         "Travail_l3141_24.indemniteConge",
-        "conventionalTerminationFloor",
-        "conventionalTerminationDates",
+        "Travail_l1237_13.plancherIndemnite",
+        "Travail_l1237_13.datesRupture",
         "Travail_l1237_13.plancherSelonAnciennete",
         "Travail_l1226_14.indemnites",
         "Travail_l1226_16.salaireDeReference",
@@ -415,12 +412,7 @@
         "Cgi_231_a.exonerationMembre",
         "Cgi_231_a.texteApplicable",
         "Cgian2_143.regularisation",
-        "Cgi_231_bis_d.exoneration",
-        "Cgi_231_bis_n.exoneration",
-        "Cgi_231_bis_r.exoneration",
-        "Cgi_231_bis_s.exoneration",
-        "Cgi_231_bis_u.exoneration",
-        "Cgi_231_bis_v.exoneration",
+        "Cgi_231.exonerationsParNature",
         "Cgi_231.assietteParSecteurs",
         "Cgian3_369.declarationAnnuelle",
         "Cgian3_369.parametresDeclarationAnnuelle",
@@ -463,12 +455,7 @@
       },
       "law": [
         "Cgian2_142.taxeDuMois",
-        "Cgi_231_bis_d.exoneration",
-        "Cgi_231_bis_n.exoneration",
-        "Cgi_231_bis_r.exoneration",
-        "Cgi_231_bis_s.exoneration",
-        "Cgi_231_bis_u.exoneration",
-        "Cgi_231_bis_v.exoneration",
+        "Cgi_231.exonerationsParNature",
         "Cgi_231.assietteParSecteurs",
         "Cgian3_369.periodiciteVersements",
         "Cgian3_369.dateLimiteVersement"
@@ -507,10 +494,9 @@
       "law": [
         "Travail_l6241_1_1.taxe",
         "Travail_l6241_2.parts",
-        "apprenticeshipTaxMonthlyExemption",
+        "Travail_l6241_1.exonerationMensuelle",
         "Travail_l6242_1.contribution",
-        "Travail_l6331_1.contribution",
-        "Travail_l6331_3.contribution",
+        "Travail_l6331_3.contributionSelonEffectif",
         "Travail_l6331_6.contribution"
       ]
     },
@@ -543,7 +529,7 @@
       "law": [
         "Securite_sociale_r130_1.effectifAnnuel",
         "Securite_sociale_r130_1.partDuSalarie",
-        "headcountThreshold",
+        "Securite_sociale_l130_1.franchissementSeuil",
         "Travail_l6331_3.seuilEffectif",
         "Travail_l6241_1_1.seuilEffectif",
         "Travail_l6242_1.seuilEffectif",
@@ -553,7 +539,6 @@
         "Travail_l5212_1.seuilEffectif",
         "Travail_l3322_2.seuilEffectif",
         "Construction_et_de_l_habitation_l313_1.seuilEffectif",
-        "employerThresholds",
         "Securite_sociale_l130_1.effectifDeLAnnee"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
@@ -588,11 +573,7 @@
         "Travail_l5212_1.assujettissement",
         "Travail_l5212_2.taux",
         "Travail_d5212_2.nombreObligatoire",
-        "Travail_d5212_3.effectifBeneficiaires",
-        "Travail_d5212_20.contribution",
-        "Travail_d5212_22.deductionContrats",
-        "Travail_d5212_23.deductionDepenses",
-        "Travail_d5212_24.deductionEmplois",
+        "Travail_d5212_20.contributionDue",
         "Travail_l5212_1.seuilEffectif",
         "Travail_d5212_8.periodeDeDeclaration"
       ],
@@ -928,19 +909,16 @@
       },
       "law": [
         "Securite_sociale_l131_6.assietteCotisations",
-        "Securite_sociale_l136_3.assietteContribution",
-        "Securite_sociale_d136_5.bornesAbattement",
+        "Securite_sociale_l136_3.assietteDuNonSalarie",
         "Securite_sociale_d633_2.assietteRetraiteBase",
-        "Securite_sociale_d633_3.cotisationRetraiteBase",
+        "Securite_sociale_d633_3.cotisationRetraiteDeBase",
         "Securite_sociale_d635_7.cotisationRetraiteComplementaire",
-        "Securite_sociale_d621_1.cotisationMaladie",
-        "Securite_sociale_d621_2.tauxReduitMaladie",
+        "Securite_sociale_d621_2.cotisationMaladieDuNonSalarie",
         "Securite_sociale_d613_1.tauxAllocationsFamiliales",
         "Securite_sociale_d621_3.cotisationIndemnitesJournalieres",
-        "Securite_sociale_d632_1.assietteInvaliditeDeces",
-        "Securite_sociale_d632_2.cotisationInvaliditeDeces",
+        "Securite_sociale_d632_2.cotisationInvaliditeDecesDuRevenu",
         "Travail_l6331_48.contributionFormation",
-        "optionalContributionCaps"
+        "Cgi_154_bis.plafondsCotisations"
       ]
     },
     {
@@ -972,8 +950,7 @@
         "note": "The remuneration simulator splits the dividends above the 10 % threshold and charges them to contributions; the actual distribution voted is not followed to the declaration. Supporting it would take the dividends paid per beneficiary (see OTH-2777)."
       },
       "law": [
-        "Securite_sociale_l136_3.partDividendesAssujettie",
-        "Securite_sociale_l131_6.partDividendesAssujettie"
+        "Securite_sociale_l136_3.partDividendesDuJour"
       ]
     },
     {
@@ -1130,7 +1107,7 @@
       },
       "law": [
         "Travail_l6242_1.contribution",
-        "Travail_l6242_1.seuilTauxMajore"
+        "Travail_l6242_1.tauxMajorePrisEnCompte"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/259"
     },
@@ -1675,18 +1652,15 @@
         "Idcc1486_ccn_4_5.versions",
         "Idcc1486_duree_travail_3_1.versions",
         "Idcc1486_duree_travail_4_4.versions",
-        "Idcc1486_salaires_etam.salaireMinimal",
-        "Idcc1486_salaires_ingenieurs_et_cadres.salaireMinimal",
+        "Idcc1486_salaires_ingenieurs_et_cadres.salaireMinimalDeLaCategorie",
         "Idcc1979_salaires_grille.salaireMinimal",
         "Idcc2216_salaires_grille.salaireMinimal",
-        "Idcc1486_ccn_4_2.dureeDuPreavis",
-        "Idcc1486_ccn_1987_15.dureeDuPreavis",
-        "Idcc1486_ccn_4_5.indemniteDeLicenciement",
-        "Idcc1486_ccn_1987_19.indemniteDeLicenciement",
+        "Idcc1486_ccn_4_2.dureeDuPreavisDuJour",
+        "Idcc1486_ccn_4_5.indemniteDuJour",
         "Travail_l1234_9.droitIndemnite",
         "Travail_r1234_2.indemniteMinimale",
         "Travail_r1234_4.salaireDeReference",
-        "Idcc1486_duree_travail_3_1.plancherRealisationDeMissions",
+        "Idcc1486_duree_travail_3_1.plancherDuJour",
         "Idcc1486_duree_travail_4_4.plancherForfaitJours"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
@@ -1934,8 +1908,7 @@
       },
       "law": [
         "Travail_l1226_1.droit",
-        "Travail_d1226_1.indemnite",
-        "Travail_d1226_5.complement"
+        "Travail_d1226_5.maintienDeSalaire"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
     },

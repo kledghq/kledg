@@ -96,7 +96,7 @@ export function transferOrder(view: RegistersView, movementId: string): Generate
   if (m.amountCents !== null) blocks.push({ kind: 'paragraph', text: `${m.kind === 'transfer' ? 'Prix de cession' : 'Valeur déclarée'} : ${eur(m.amountCents)}.` })
   blocks.push({ kind: 'paragraph', text: `Ordre inscrit au registre des mouvements de titres sous le n° ${m.number}, le ${formatIsoDateFr(m.date)}.` })
   if (m.kind === 'transfer') {
-    // The duty, its bearer, the 2759 and its deadline (shareTransferDuty and registrationDutyPayer of @kledg/law, CGI art. 726, 639, 1705, 1712)
+    // The duty, its bearer, the 2759 and its deadline (Cgi_726.droitDeCession, Cgi_635.enregistrement, Cgi_639.declarationDeCession and Cgi_1705.paiement of @kledg/law, CGI art. 726, 639, 1705, 1712)
     const registration = shareTransferRegistration({ date: m.orderDate ?? m.date, priceCents: m.amountCents, legalType: view.company.legalType, shares: m.shares, totalShares: view.accounts.reduce((s, a) => s + a.shares, 0), registration: m.registration })
     blocks.push({ kind: 'note', text: registration.message })
   }
@@ -135,7 +135,7 @@ function modalitiesOf(owner: OwnerPeriodView['owners'][number]): string[][] {
  * owner its identity (2°, a), the modalities of its control (2°, b) and the
  * day it became a beneficial owner (2°, c), then the signature of the legal
  * representative. The fields and their order are those of the version in
- * force (beneficialOwnerDeclarationContents of @kledg/law: the pseudonym
+ * force (Monetaire_et_financier_r561_56.declaration of @kledg/law: the pseudonym
  * since 2026-04-26). Kledg prepares it; the company files it.
  */
 export function beneficialOwnersDocument(view: RegistersView): GeneratedDocument {

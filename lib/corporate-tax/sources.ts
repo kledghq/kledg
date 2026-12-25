@@ -5,6 +5,11 @@
  * Pure data, usable on both sides.
  */
 
+import { formulaire as form2033B } from '@kledg/law/F2033_2026_2033_b'
+import { formulaire as form2058A } from '@kledg/law/F2050_2026_2058_a'
+import { formulaire as form2571 } from '@kledg/law/Acompte2571_2026_releve'
+import { formulaire as form2572 } from '@kledg/law/Solde2572_2026_releve'
+
 export interface CorporateTaxSource {
   label: string
   url: string
@@ -37,15 +42,15 @@ export const CORPORATE_TAX_SOURCES = {
   bofipAcomptes: { label: 'BOI-IS-DECLA-20-10 (acomptes et solde, § 60 à 130 et 360 à 370)', url: 'https://bofip.impots.gouv.fr/bofip/3558-PGP.html' },
   bofipNewCompanies: { label: 'BOI-IS-DECLA-20-30 (cas particuliers de paiement : sociétés nouvelles)', url: 'https://bofip.impots.gouv.fr/bofip/3564-PGP.html/identifiant=BOI-IS-DECLA-20-30-20200610' },
   bofipSocial: { label: 'BOI-IS-AUT-10-30 (contribution sociale, paiement)', url: 'https://bofip.impots.gouv.fr/bofip/3493-PGP.html/identifiant=BOI-IS-AUT-10-30-20130318' },
-  form2033: { label: 'Liasse 2033-SD 2026, tableau 2033-B-SD (résultat fiscal)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2033-sd/2026/2033-sd_5394.pdf' },
-  notice2033: { label: 'Notice n° 2033-NOT-SD 2026 (arrondis : chaque ligne à l’euro le plus proche)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2033-sd/2026/2033-sd_5395.pdf' },
-  notice2032: { label: 'Notice n° 2032-NOT-SD 2026 (tableau 2058-A-SD : sous-totaux XE, XW et K7, ligne XA nette de la quote-part 2A, arrondis)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2032-not-sd/2026/2032-not-sd_5323.pdf' },
-  form2050: { label: 'Liasse 2050 2026, tableau 2058-A-SD (détermination du résultat fiscal)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2050-liasse/2026/2050-liasse_5320.pdf' },
+  form2033: { label: 'Liasse 2033-SD 2026, tableau 2033-B-SD (résultat fiscal)', url: form2033B.url },
+  notice2033: { label: 'Notice n° 2033-NOT-SD 2026 (arrondis : chaque ligne à l’euro le plus proche)', url: form2033B.noticeUrl },
+  notice2032: { label: 'Notice n° 2032-NOT-SD 2026 (tableau 2058-A-SD : sous-totaux XE, XW et K7, ligne XA nette de la quote-part 2A, arrondis)', url: form2058A.noticeUrl },
+  form2050: { label: 'Liasse 2050 2026, tableau 2058-A-SD (détermination du résultat fiscal)', url: form2058A.url },
   form2065: { label: 'Formulaire 2065-SD (déclaration de résultat)', url: 'https://www.impots.gouv.fr/formulaire/2065-sd/impot-sur-les-societes' },
-  form2571: { label: 'Formulaire 2571-SD 2026 (relevé d’acompte, cerfa n° 12403*24)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2571-sd/2026/2571-sd_5288.pdf' },
-  notice2571: { label: 'Notice 2571-NOT-SD 2026 (n° 51016#24)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2571-sd/2026/2571-sd_5289.pdf' },
-  form2572: { label: 'Formulaire 2572-SD 2026 (relevé de solde, cerfa n° 12404*23)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2572-sd/2026/2572-sd_5285.pdf' },
-  notice2572: { label: 'Notice 2572-NOT-SD 2026 (n° 51017#23)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2572-sd/2026/2572-sd_5286.pdf' },
+  form2571: { label: `Formulaire ${form2571.form} ${form2571.millesime} (relevé d’acompte, cerfa n° ${form2571.cerfa})`, url: form2571.url },
+  notice2571: { label: `Notice 2571-NOT-SD ${form2571.millesime} (n° ${form2571.notice})`, url: form2571.noticeUrl },
+  form2572: { label: `Formulaire ${form2572.form} ${form2572.millesime} (relevé de solde, cerfa n° ${form2572.cerfa})`, url: form2572.url },
+  notice2572: { label: `Notice 2572-NOT-SD ${form2572.millesime} (n° ${form2572.notice})`, url: form2572.noticeUrl },
 } as const satisfies Record<string, CorporateTaxSource>
 
 export type CorporateTaxSourceKey = keyof typeof CORPORATE_TAX_SOURCES

@@ -27,7 +27,7 @@ import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 
-/** The normal rate of today (vatRates of @kledg/law, read when the catalogue loads), for the copy. */
+/** The normal rate of today (Cibs_l213_151.niveauxTaux, Cibs_l213_167.tauxParticuliers, Cibs_l213_190.tauxParticuliers of @kledg/law, read when the catalogue loads), for the copy. */
 const NORMAL = frenchPercent(templateVatRates().normal)
 /** 58 Virements internes, from the list of PCG art. 1121-1 (pcgListAccount). */
 const INTERNAL_TRANSFERS = pcgListAccount('58')

@@ -7,10 +7,9 @@
  *
  * The criterion (the employees at the closing, those of the companies more
  * than half owned included, or the net turnover) and every day are the
- * Catala of @kledg/law (`Ccom_r232_2.assujettissement`, `Ccom_l232_2.documents`,
- * `Ccom_r232_3.delais`, `Ccom_r232_6.communication`,
- * `Ccom_r232_7.rapportDuCommissaire`), composed in `provisionalDocumentsLaw`;
- * the day to send a document drawn up earlier than its last day is
+ * Catala of @kledg/law (`Ccom_r232_7.documentsDeGestionPrevisionnelle`, which
+ * composes R232-2, L232-2, R232-3, R232-6 and R232-7); the day to send a
+ * document drawn up earlier than its last day is
  * `Ccom_r232_6.communication`. Kledg
  * reads the turnover from the books and the employees at the closing from
  * the payroll; a fact it does not know is read with its lowest and highest
@@ -23,12 +22,10 @@ import * as Ccom_r232_2 from '@kledg/law/Ccom_r232_2'
 import * as Ccom_r232_3 from '@kledg/law/Ccom_r232_3'
 import * as Ccom_r232_6 from '@kledg/law/Ccom_r232_6'
 import * as Ccom_r232_7 from '@kledg/law/Ccom_r232_7'
-import { date, isoDate, money, textInForce, type CDate } from '@kledg/law/valeurs'
+import { date, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { quantity } from '@/lib/law/numbers'
 import { textSource, type TextSource } from '@/lib/law/text-source'
 import { addIsoDays } from '@/lib/utils/date'
-
-type LawSource = TextSource
 
 /** The documents of L232-2 and R232-3. */
 export type ProvisionalDocumentKind =
@@ -53,53 +50,55 @@ function nextYearEnd(closing: string): string {
   return `${y + 1}-${String(m).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`
 }
 
+/** The kind of each document of `Ccom_r232_7.documentsDeGestionPrevisionnelle`. */
+const KIND_OF: Record<Ccom_r232_7.DocumentPrevisionnel['tag'], ProvisionalDocumentKind> = {
+  SituationDuPremierSemestre: 'liquidity-statement-first-half',
+  SituationDuSecondSemestre: 'liquidity-statement-second-half',
+  TableauDeFinancement: 'financing-table',
+  PlanDeFinancementPrevisionnel: 'forecast-financing-plan',
+  CompteDeResultatPrevisionnel: 'forecast-income-statement',
+  RevisionDuCompteDeResultatPrevisionnel: 'forecast-income-statement-revision',
+}
+
 /**
  * Whether a commercial company draws up the documents de gestion
  * prévisionnelle for the exercice after `asOf`, and their last days (C. com.
  * L232-2, R232-2, R232-3), the last days to send them (R232-6) and for the
- * auditor's observations (R232-7); null when L232-2 or R232-2 has no version
- * on `asOf`.
+ * auditor's observations (R232-7), from `Ccom_r232_7.documentsDeGestionPrevisionnelle`;
+ * null when L232-2 or R232-2 has no version on `asOf`. Kledg sorts the
+ * documents by their last day.
  */
-// LAW-IN-KLEDG: the documents de gestion prévisionnelle, C. com. L232-2 with R232-2 (criterion), R232-3 (days, read on the
-// opening of the next exercice), R232-6 (communication) and R232-7 (auditor's observations), read together
 function provisionalDocumentsLaw(input: { asOf: string; nextFiscalYearEnd?: string; employees: number; turnoverCents: number; previousExercice?: { employees: number; turnoverCents: number }; previouslySubject: boolean }) {
-  if (!textInForce(Ccom_r232_2, input.asOf) || !textInForce(Ccom_l232_2, input.asOf)) return null
-  const asOf = date(input.asOf)
   const prev = input.previousExercice ?? { employees: 0, turnoverCents: 0 }
-  const a = Ccom_r232_2.assujettissement({
-    dateAppreciationIn: asOf,
+  const r = Ccom_r232_7.documentsDeGestionPrevisionnelle({
+    dateAppreciationIn: date(input.asOf),
+    clotureDeLExerciceSuivantIn: date(input.nextFiscalYearEnd ?? nextYearEnd(input.asOf)),
     dernierExerciceIn: { salaries: quantity(input.employees, 'employees'), chiffreAffaires: money(input.turnoverCents, 'turnoverCents') },
     exercicePrecedentIn: { salaries: quantity(prev.employees, 'previousExercice.employees'), chiffreAffaires: money(prev.turnoverCents, 'previousExercice.turnoverCents') },
     dejaAssujettieIn: input.previouslySubject,
   })
-  const docs = Ccom_l232_2.documents({ dateAppreciationIn: asOf, critereRempliIn: a.assujettie })
-  const sources: LawSource[] = []
+  if (!r.applicable) return null
+  const sources: TextSource[] = []
   const cite = (label: string, module: Parameters<typeof textSource>[1], day: string) => {
     const s = textSource(label, module, day)
     if (s) sources.push(s)
   }
   cite('C. com., art. L232-2', Ccom_l232_2, input.asOf)
   cite('C. com., art. R232-2', Ccom_r232_2, input.asOf)
-  const documents: ProvisionalDocumentLaw[] = []
+  const documents: ProvisionalDocumentLaw[] = r.documents.map((d) => ({
+    kind: KIND_OF[d.document.tag],
+    dueBy: isoDate(d.etabliAuPlusTard),
+    communicateBy: isoDate(d.communiqueAuPlusTard),
+    auditorObservationsBy: isoDate(d.observationsAuPlusTard),
+  }))
+  documents.sort((x, y) => (x.dueBy < y.dueBy ? -1 : x.dueBy > y.dueBy ? 1 : 0))
   const openingIso = addIsoDays(input.asOf, 1)
-  if (a.assujettie && textInForce(Ccom_r232_3, openingIso)) {
-    const r = Ccom_r232_3.delais({ dateAppreciationIn: date(openingIso), clotureDeLExerciceIn: date(input.nextFiscalYearEnd ?? nextYearEnd(input.asOf)) })
-    const entry = (kind: ProvisionalDocumentKind, due: CDate): ProvisionalDocumentLaw => ({
-      kind,
-      dueBy: isoDate(due),
-      communicateBy: isoDate(Ccom_r232_6.communication({ dateAppreciationIn: due }).dernierJour),
-      auditorObservationsBy: isoDate(Ccom_r232_7.rapportDuCommissaire({ dateAppreciationIn: due }).dernierJour),
-    })
-    if (docs.situationActifRealisablePassifExigible) documents.push(entry('liquidity-statement-first-half', r.situationPremierSemestre), entry('liquidity-statement-second-half', r.situationSecondSemestre))
-    if (docs.tableauDeFinancement) documents.push(entry('financing-table', r.tableauDeFinancement))
-    if (docs.planDeFinancementPrevisionnel) documents.push(entry('forecast-financing-plan', r.planDeFinancementPrevisionnel))
-    if (docs.compteDeResultatPrevisionnel) documents.push(entry('forecast-income-statement', r.compteDeResultatPrevisionnel), entry('forecast-income-statement-revision', r.revisionDuCompteDeResultatPrevisionnel))
-    documents.sort((x, y) => (x.dueBy < y.dueBy ? -1 : x.dueBy > y.dueBy ? 1 : 0))
+  if (r.assujettie && textInForce(Ccom_r232_3, openingIso)) {
     cite('C. com., art. R232-3', Ccom_r232_3, openingIso)
     cite('C. com., art. R232-6', Ccom_r232_6, openingIso)
     cite('C. com., art. R232-7', Ccom_r232_7, openingIso)
   }
-  return { sources, criterionMet: a.critereRempli, required: a.assujettie, documents }
+  return { sources, criterionMet: r.critereRempli, required: r.assujettie, documents }
 }
 
 export const PROVISIONAL_DOCUMENT_LABELS: Record<ProvisionalDocumentKind, string> = {
@@ -156,7 +155,7 @@ export interface ProvisionalDocumentsView {
   /** Last day to send a document drawn up today (R232-6), null when the library holds no rule for today. */
   communicateIfDrawnUpToday: string | null
   summary: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const HIGH_EMPLOYEES = 1e6

@@ -77,24 +77,9 @@ import * as CibsL421111 from '@kledg/law/Cibs_l421_111'
 import * as CibsL421120 from '@kledg/law/Cibs_l421_120'
 import * as CibsL421121 from '@kledg/law/Cibs_l421_121'
 import * as CibsL421122 from '@kledg/law/Cibs_l421_122'
-import * as CibsL421123 from '@kledg/law/Cibs_l421_123'
-import * as CibsL421124 from '@kledg/law/Cibs_l421_124'
 import * as CibsL421125 from '@kledg/law/Cibs_l421_125'
-import * as CibsL421126 from '@kledg/law/Cibs_l421_126'
-import * as CibsL421127 from '@kledg/law/Cibs_l421_127'
-import * as CibsL421128 from '@kledg/law/Cibs_l421_128'
-import * as CibsL421129 from '@kledg/law/Cibs_l421_129'
-import * as CibsL421130 from '@kledg/law/Cibs_l421_130'
-import * as CibsL421131 from '@kledg/law/Cibs_l421_131'
 import * as CibsL421132 from '@kledg/law/Cibs_l421_132'
 import * as CibsL421135 from '@kledg/law/Cibs_l421_135'
-import * as CibsL421136 from '@kledg/law/Cibs_l421_136'
-import * as CibsL421138 from '@kledg/law/Cibs_l421_138'
-import * as CibsL421139 from '@kledg/law/Cibs_l421_139'
-import * as CibsL421140 from '@kledg/law/Cibs_l421_140'
-import * as CibsL421141 from '@kledg/law/Cibs_l421_141'
-import * as CibsL421142 from '@kledg/law/Cibs_l421_142'
-import * as CibsL421143 from '@kledg/law/Cibs_l421_143'
 import * as CibsL421144 from '@kledg/law/Cibs_l421_144'
 import { LawNotHeldError } from './rules'
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
@@ -104,7 +89,7 @@ import * as A3310_2025 from '@kledg/law/A3310_2025_taxes'
 import * as A3310_2026 from '@kledg/law/A3310_2026_taxes'
 import * as Ca12IV_2025 from '@kledg/law/Ca12_2025_cadre_iv'
 import * as Ca12IV_2026 from '@kledg/law/Ca12_2026_cadre_iv'
-import { UNIT, cents, date, decimal, decimalOf, int, integer, money, textInForce, type CDate } from '@kledg/law/valeurs'
+import { UNIT, cents, date, decimal, decimalOf, int, integer, money, textInForce } from '@kledg/law/valeurs'
 
 /** The line a tax on tourist vehicles goes on (`ligneDeTaxeSurLesVehicules`), without its "Ligne" prefix. */
 type VehicleTaxLineOf = (tax: 'co2' | 'pollutants') => string
@@ -132,29 +117,17 @@ const POLLUTANT_CASES = { E: CibsL421135.CategoriePolluants.CategorieE, '1': Cib
 /** Ground of exemption of a tax, as the articles name it. */
 type VehicleExemptionGround = VehicleExemption | 'electric-hydrogen'
 
-// LAW-IN-KLEDG: the article that exempts each ground from each tax (CIBS L421-123 to L421-132 for the CO2 tax, L421-136 to L421-144 for the pollutant tax; no ground 'electric-hydrogen' for the pollutant tax since 2024, category E being taxed at 0 €)
-const EXEMPTIONS: Record<'co2' | 'pollutants', Partial<Record<VehicleExemptionGround, (d: CDate) => { held: boolean; exempt: () => boolean }>>> = {
-  co2: {
-    wheelchair: (d) => ({ held: !!textInForce(CibsL421123, d), exempt: () => CibsL421123.exoneration({ dateAppreciationIn: d, accessibleEnFauteuilRoulantIn: true }).exonere }),
-    'electric-hydrogen': (d) => ({ held: !!textInForce(CibsL421124, d), exempt: () => CibsL421124.exoneration({ dateAppreciationIn: d, electriciteHydrogeneExclusivementIn: true }).exonere }),
-    'vat-exempt-activity': (d) => ({ held: !!textInForce(CibsL421126, d), exempt: () => CibsL421126.exoneration({ dateAppreciationIn: d, operationsExonereesDeTvaIn: true }).exonere }),
-    'sole-proprietor': (d) => ({ held: !!textInForce(CibsL421127, d), exempt: () => CibsL421127.exoneration({ dateAppreciationIn: d, personnePhysiqueEnNomPropreIn: true }).exonere }),
-    rental: (d) => ({ held: !!textInForce(CibsL421128, d), exempt: () => CibsL421128.exoneration({ dateAppreciationIn: d, locationOuRemplacementIn: true }).exonere }),
-    'short-rental': (d) => ({ held: !!textInForce(CibsL421129, d), exempt: () => CibsL421129.exoneration({ dateAppreciationIn: d, locationCourteIn: true }).exonere }),
-    'public-transport': (d) => ({ held: !!textInForce(CibsL421130, d), exempt: () => CibsL421130.exoneration({ dateAppreciationIn: d, transportPublicIn: true }).exonere }),
-    agricultural: (d) => ({ held: !!textInForce(CibsL421131, d), exempt: () => CibsL421131.exoneration({ dateAppreciationIn: d, agricoleOuForestierIn: true }).exonere }),
-    'driving-school-or-competition': (d) => ({ held: !!textInForce(CibsL421132, d), exempt: () => CibsL421132.exoneration({ dateAppreciationIn: d, conduiteOuCompetitionIn: true }).exonere }),
-  },
-  pollutants: {
-    wheelchair: (d) => ({ held: !!textInForce(CibsL421136, d), exempt: () => CibsL421136.exoneration({ dateAppreciationIn: d, accessibleEnFauteuilRoulantIn: true }).exonere }),
-    'vat-exempt-activity': (d) => ({ held: !!textInForce(CibsL421138, d), exempt: () => CibsL421138.exoneration({ dateAppreciationIn: d, operationsExonereesDeTvaIn: true }).exonere }),
-    'sole-proprietor': (d) => ({ held: !!textInForce(CibsL421139, d), exempt: () => CibsL421139.exoneration({ dateAppreciationIn: d, personnePhysiqueEnNomPropreIn: true }).exonere }),
-    rental: (d) => ({ held: !!textInForce(CibsL421140, d), exempt: () => CibsL421140.exoneration({ dateAppreciationIn: d, locationOuRemplacementIn: true }).exonere }),
-    'short-rental': (d) => ({ held: !!textInForce(CibsL421141, d), exempt: () => CibsL421141.exoneration({ dateAppreciationIn: d, locationCourteIn: true }).exonere }),
-    'public-transport': (d) => ({ held: !!textInForce(CibsL421142, d), exempt: () => CibsL421142.exoneration({ dateAppreciationIn: d, transportPublicIn: true }).exonere }),
-    agricultural: (d) => ({ held: !!textInForce(CibsL421143, d), exempt: () => CibsL421143.exoneration({ dateAppreciationIn: d, agricoleOuForestierIn: true }).exonere }),
-    'driving-school-or-competition': (d) => ({ held: !!textInForce(CibsL421144, d), exempt: () => CibsL421144.exoneration({ dateAppreciationIn: d, conduiteOuCompetitionIn: true }).exonere }),
-  },
+/** The ground of exemption as `Cibs_l421_132.MotifDExoneration` names it. */
+const MOTIF: Record<VehicleExemptionGround, () => CibsL421132.MotifDExoneration> = {
+  wheelchair: () => CibsL421132.MotifDExoneration.AccessibleEnFauteuilRoulant(UNIT),
+  'electric-hydrogen': () => CibsL421132.MotifDExoneration.ElectriciteHydrogene(UNIT),
+  'vat-exempt-activity': () => CibsL421132.MotifDExoneration.OperationsExonereesDeTVA(UNIT),
+  'sole-proprietor': () => CibsL421132.MotifDExoneration.PersonnePhysiqueEnNomPropre(UNIT),
+  rental: () => CibsL421132.MotifDExoneration.LocationOuRemplacement(UNIT),
+  'short-rental': () => CibsL421132.MotifDExoneration.LocationCourte(UNIT),
+  'public-transport': () => CibsL421132.MotifDExoneration.TransportPublic(UNIT),
+  agricultural: () => CibsL421132.MotifDExoneration.AgricoleOuForestier(UNIT),
+  'driving-school-or-competition': () => CibsL421132.MotifDExoneration.ConduiteOuCompetition(UNIT),
 }
 
 /** Exemptions of both taxes a vehicle may hold for its whole period of use. */
@@ -233,10 +206,11 @@ function amountOf(periods: VehicleTaxPeriod[], asOf: string): { amountCents: num
   return { amountCents: cents(amount.montant), daysUsed: int(weighted.joursAffectation), daysInYear: int(amount.joursAnnee) }
 }
 
-/** Whether a ground exempts the vehicle from a tax on `asOf` (CIBS art. L. 421-123 to L. 421-132, L. 421-136 to L. 421-144, the `exoneration` of each article); null when @kledg/law holds no text for it. */
+/** Whether a ground exempts the vehicle from a tax on `asOf` (CIBS art. L. 421-123 to L. 421-132, L. 421-136 to L. 421-144, `Cibs_l421_132.exonerationSelonLeMotif` and `Cibs_l421_144.exonerationSelonLeMotif`); null when @kledg/law holds no text for it. */
 function exempts(asOf: string, tax: 'co2' | 'pollutants', ground: VehicleExemptionGround): boolean | null {
-  const rule = EXEMPTIONS[tax][ground]?.(date(asOf))
-  return rule?.held ? rule.exempt() : null
+  const input = { dateAppreciationIn: date(asOf), motifIn: MOTIF[ground]() }
+  const r = tax === 'co2' ? CibsL421132.exonerationSelonLeMotif(input) : CibsL421144.exonerationSelonLeMotif(input)
+  return r.applicable ? r.exonere : null
 }
 
 /** Yearly CO2 tariff of the vehicle on a day; null when no text is held or the figure of its scale is missing. */

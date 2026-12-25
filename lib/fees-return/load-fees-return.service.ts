@@ -10,13 +10,12 @@
  * query is scoped by the company the route resolved, and bounded.
  */
 
-import type { LawSource } from '@kledg/law'
 import * as Cgi240 from '@kledg/law/Cgi_240'
 import * as Cgi1736 from '@kledg/law/Cgi_1736'
 import * as Cgi1738 from '@kledg/law/Cgi_1738'
 import { cents as centsOf, date, integer, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { bpOf } from '@/lib/law/numbers'
-import { textSources } from '@/lib/law/text-source'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -25,6 +24,7 @@ import { profitTaxationOf } from '@/lib/companies/profit-taxation'
 import { liasseLegalDate, secondBusinessDayAfterMayFirst } from '@/lib/deadlines/engine'
 import { addIsoDays, calendarDayOf, isoDateToUtc, endOfDay } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
+import * as Das2 from '@kledg/law/Das2_etat'
 import { CGI_240, CGI_241, CGI_ANN3_47, BOI_DAS2, FEE_NATURES, das2Form, feeColumns, feesAccounts, feesAllowanceAccounts, onlineFormLimit, type FeeColumn, type FeesAccount } from './law-missing'
 import { feesPaid, type BeneficiaryAmounts, type FeesEntry, type NatureAmounts, type UnidentifiedFee } from './rules'
 
@@ -63,9 +63,9 @@ export interface FeesReturnView {
   /** Calendar years the page offers, most recent first. */
   years: number[]
   corporateTax: boolean
-  threshold: { amountCents: number; sources: LawSource[] } | null
+  threshold: { amountCents: number; sources: TextSource[] } | null
   /** Due day: with the return of results for a company at IS, else the second working day after 1 May; 15 more days online. */
-  due: { date: string; extendedDate: string; withResultsReturn: boolean; sources: LawSource[] } | null
+  due: { date: string; extendedDate: string; withResultsReturn: boolean; sources: TextSource[] } | null
   beneficiaries: FeesReturnBeneficiary[]
   /** Totals of the beneficiaries declared, by category. */
   totals: NatureAmounts & { all: number }
@@ -77,10 +77,10 @@ export interface FeesReturnView {
   accounts: FeesAccount[]
   allowanceAccounts: Array<{ number: string; label: string }>
   onlineFormLimit: number
-  fines: { paperPerBeneficiaryCents: number | null; undeclaredRateBp: number | null; sources: LawSource[] }
+  fines: { paperPerBeneficiaryCents: number | null; undeclaredRateBp: number | null; sources: TextSource[] }
   truncated: boolean
   warnings: string[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 type AddressRow = { street: string; street2: string | null; postalCode: string; city: string; country: string } | null
@@ -228,16 +228,16 @@ export async function loadFeesReturn(companyId: string, options: { year?: number
 
   // Listed on the form of the year (sommesAIndiquer); for a year whose form @kledg/law does not hold, the doctrine by year of payment (Cgi_240.seuilDoctrinal, BOI-BIC-DECLA-30-70-20, § 140)
   const das2 = das2Form(year)
-  const listedOn = (cents: number): { applicable: boolean; listed: boolean; thresholdCents: number; sources: LawSource[] } => {
+  const listedOn = (cents: number): { applicable: boolean; listed: boolean; thresholdCents: number; sources: TextSource[] } => {
     if (das2) {
-      const r = das2.sommesAIndiquer({ sommesDeLAnneeIn: money(cents, 'yearCents') })
+      const r = Das2.sommesAIndiquer({ millesimeIn: integer(year), sommesDeLAnneeIn: money(cents, 'yearCents') })
       return { applicable: true, listed: r.aIndiquer, thresholdCents: centsOf(r.seuil), sources: [das2.source] }
     }
     const doctrine = Cgi240.seuilDoctrinal({ anneeDeVersementIn: integer(year, 'year'), sommesVerseesIn: money(cents, 'paidCents') })
     return { applicable: true, listed: doctrine.aDeclarer, thresholdCents: centsOf(doctrine.seuil), sources: [BOI_DAS2('§ 140 (doctrine)')] }
   }
   // The amount of each zone: paid in the year, VAT included, less a withholding Kledg does not read (montantADeclarer)
-  const zoneOf = (cents: number) => (das2 ? centsOf(das2.montantADeclarer({ sommesToutesTaxesComprisesIn: money(cents, 'taxIncludedCents'), retenueALaSourceIn: money(0) }).montant) : cents)
+  const zoneOf = (cents: number) => (das2 ? centsOf(Das2.montantADeclarer({ millesimeIn: integer(year), sommesToutesTaxesComprisesIn: money(cents, 'taxIncludedCents'), retenueALaSourceIn: money(0) }).montant) : cents)
   const thresholdLaw = listedOn(0)
   const beneficiaries: FeesReturnBeneficiary[] = paid.beneficiaries.map((b) => {
     const tiers = tiersByAux.get(b.auxiliary) ?? null

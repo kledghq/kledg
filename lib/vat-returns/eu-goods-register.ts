@@ -20,12 +20,7 @@ import * as CibsL21642 from '@kledg/law/Cibs_l216_42'
 import * as CibsL21643 from '@kledg/law/Cibs_l216_43'
 import * as Cgi1788A from '@kledg/law/Cgi_1788_a'
 import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
-
-/** An article and its page on Légifrance. */
-export interface LawSource {
-  label: string
-  url: string
-}
+import type { TextSource } from '@/lib/law/text-source'
 
 /** A movement of goods that may call for a register (CGI art. 286 quater; CIBS art. L216-42 and L216-43). */
 export type EuRegisterSituation = 'sentForTemporaryUseOrWorks' | 'callOffStockSent' | 'callOffStockReceived' | 'processing' | 'worksOnGoodsReceived'
@@ -55,13 +50,13 @@ export interface EuGoodsMovementRow {
 export interface EuGoodsRegisterEntry extends EuGoodsMovementRow {
   /** The register is due for this movement on its day (euGoodsRegisterOn); null on a day the law holds no rule for. */
   required: boolean | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export interface EuGoodsRegisterFines {
   notKeptCents: number
   perOmissionCents: number
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** Each movement with what the law says of its register on its day. */
@@ -78,15 +73,15 @@ const RECEIVED_L216_43 = { callOffStockReceived: CibsL21643.BiensRecus.StocksSou
  * Whether the register is due on `day`, and the articles: those that ask for
  * it, or every one in force when none does; null before the first of them.
  */
-export function euGoodsRegisterOn(day: string, situation: EuRegisterSituation): { required: boolean | null; sources: LawSource[] } {
+export function euGoodsRegisterOn(day: string, situation: EuRegisterSituation): { required: boolean | null; sources: TextSource[] } {
   // LAW-IN-KLEDG: the register of a movement of goods, CGI art. 286 quater (its II maintained after 2027 by ordonnance 2025-1247, art. 15) with CIBS art. L216-42 (goods sent) and L216-43 (goods received) from 2027.
   const d = date(day)
   const t286 = textInForce(Cgi286Quater, d)
   const t42 = textInForce(CibsL21642, d)
   const t43 = textInForce(CibsL21643, d)
   if (!t286 && !t42 && !t43) return { required: null, sources: [] }
-  const inForce: LawSource[] = []
-  const asking: LawSource[] = []
+  const inForce: TextSource[] = []
+  const asking: TextSource[] = []
   if (t286) {
     const source = { label: 'CGI, art. 286 quater', url: t286.text?.url ?? '' }
     inForce.push(source)

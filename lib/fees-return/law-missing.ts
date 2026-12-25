@@ -16,7 +16,7 @@
  */
 
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
 import { listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 import * as Das2_2025 from '@kledg/law/Das2_2025_etat'
@@ -24,40 +24,39 @@ import * as Das2_2026 from '@kledg/law/Das2_2026_etat'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const BOFIP = 'https://bofip.impots.gouv.fr/bofip/8661-PGP.html/identifiant=BOI-BIC-DECLA-30-70-20-20250212'
-const source = (label: string, id: string): LawSource => ({ label, url: `${LEGIFRANCE}${id}` })
+const source = (label: string, id: string): TextSource => ({ label, url: `${LEGIFRANCE}${id}` })
 
 export const CGI_240 = source('CGI, art. 240', 'LEGIARTI000030751913')
 export const CGI_241 = source('CGI, art. 241', 'LEGIARTI000030751910')
 export const CGI_ANN3_47 = source('CGI, annexe III, art. 47', 'LEGIARTI000021659461')
-export const BOI_DAS2 = (paragraphs: string): LawSource => ({ label: `BOI-BIC-DECLA-30-70-20, ${paragraphs}`, url: BOFIP })
+export const BOI_DAS2 = (paragraphs: string): TextSource => ({ label: `BOI-BIC-DECLA-30-70-20, ${paragraphs}`, url: BOFIP })
 
 /**
  * The état DAS2-T-SD of the sums paid in a year (the millésime is the year
- * of payment), as the Das2 modules hold it, with the form it fills.
- * LAW-IN-KLEDG: the millésimes held and their forms, DAS2-T-SD 2025 (cerfa n° 10144*30) and 2026 (cerfa n° 10144*31)
+ * of payment), as the Das2 modules hold it, with the form it fills (the
+ * `formulaire` of its module). The amounts and the beneficiaries listed come
+ * from the dispatch module Das2_etat (`montantADeclarer`, `sommesAIndiquer`).
+ * LAW-IN-KLEDG: the millésimes held (2025 and 2026), each to its module, for the columns of the état (colonnesDeLEtat, caseNat), whose natures and zones differ by millésime
  */
 export interface Das2Form {
   colonnesDeLEtat: typeof Das2_2026.colonnesDeLEtat
   caseNat: typeof Das2_2026.caseNat
-  montantADeclarer: typeof Das2_2026.montantADeclarer
-  sommesAIndiquer: typeof Das2_2026.sommesAIndiquer
-  source: LawSource
+  source: TextSource
 }
+
+/** The form of a Das2 module, as a source: « Formulaire DAS2-T-SD (cerfa n° 10144*31), état et remarques ». */
+const formSource = (f: { form: string; cerfa: string; url: string }): TextSource => ({ label: `Formulaire ${f.form} (cerfa n° ${f.cerfa}), état et remarques`, url: f.url })
 
 const DAS2_FORMS: Record<number, Das2Form> = {
   2025: {
     colonnesDeLEtat: Das2_2025.colonnesDeLEtat,
     caseNat: Das2_2025.caseNat,
-    montantADeclarer: Das2_2025.montantADeclarer,
-    sommesAIndiquer: Das2_2025.sommesAIndiquer,
-    source: { label: 'Formulaire DAS2-T-SD (cerfa n° 10144*30), état et remarques', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/das2/2025/das2_5236.pdf' },
+    source: formSource(Das2_2025.formulaire),
   },
   2026: {
     colonnesDeLEtat: Das2_2026.colonnesDeLEtat,
     caseNat: Das2_2026.caseNat,
-    montantADeclarer: Das2_2026.montantADeclarer,
-    sommesAIndiquer: Das2_2026.sommesAIndiquer,
-    source: { label: 'Formulaire DAS2-T-SD (cerfa n° 10144*31), état et remarques', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/das2/2026/das2_5607.pdf' },
+    source: formSource(Das2_2026.formulaire),
   },
 }
 
@@ -118,7 +117,7 @@ export interface FeeColumn {
  * the closest millésime it holds, and `heldMillesime` says which: the
  * caller shows it. Throws when it holds none.
  */
-export function feeColumns(year: number): { millesime: number; heldMillesime: number; columns: FeeColumn[]; sources: LawSource[] } {
+export function feeColumns(year: number): { millesime: number; heldMillesime: number; columns: FeeColumn[]; sources: TextSource[] } {
   const held = nearestHeldMillesime(year, (millesime) => das2Form(millesime) !== null)
   if (!held) throw new RangeError(`No DAS2 form held near ${year}`)
   const form = das2Form(held.millesime)!
@@ -187,6 +186,6 @@ export function feesAllowanceAccounts(asOf: string): Array<{ number: string; lab
  * declaration is a file (TD/bilatéral) or the DSN (BOI § 365).
  */
 // LAW-MISSING: the 50 beneficiaries of the online DAS2 (BOI-BIC-DECLA-30-70-20 § 365; no function in @kledg/law): provisional 50
-export function onlineFormLimit(): { beneficiaries: number; sources: LawSource[] } {
+export function onlineFormLimit(): { beneficiaries: number; sources: TextSource[] } {
   return { beneficiaries: 50, sources: [BOI_DAS2('§ 365')] }
 }

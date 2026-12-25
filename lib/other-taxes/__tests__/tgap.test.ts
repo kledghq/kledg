@@ -1,6 +1,6 @@
 /**
  * The TGAP and the taxes on waste of a year (lib/other-taxes/tgap.ts) on the
- * results of @kledg/law tgapLiability, tgap, wasteTax and tgapCalendar:
+ * results of @kledg/law Cgi_299.redevable, Douanes_266_sexies.redevable, Cgi_299_quater.tarifTgap, Douanes_266_nonies.tarifTgap, Cibs_l433_45.operationTaxee, Cibs_l433_74.operationTaxee, Cibs_l433_57.tarifStockage and Cgi_299_septies.declaration, Douanes_266_undecies.declaration:
  * storage of waste in 2025 at a rate the text gives, emissions and
  * extraction materials at indexed rates the text does not give (amount
  * missing until the user types the indexed rate, then quantity × rate,

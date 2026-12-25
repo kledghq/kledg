@@ -23,7 +23,7 @@ describe('documentStatus', () => {
   })
 })
 
-describe('the law of @kledg/law (vigilanceThreshold, vigilanceDocuments, vigilanceNextHandover, vigilanceCertificateCurrent)', () => {
+describe('the law of @kledg/law (Travail_l8222_1.verifications, Travail_r8222_1.seuilVerifications, Travail_d8222_5.documentsARemettre, Travail_d8222_5.prochaineRemise, Travail_d8222_5.attestationAJour)', () => {
   it('reads the threshold "au moins égal" of R8222-1 and the six months of D8222-5', () => {
     expect(reachesVigilanceThreshold('2026-12-14', 500_000)).toBe(true)
     expect(reachesVigilanceThreshold('2026-12-14', 499_999)).toBe(false)

@@ -22,14 +22,12 @@
  */
 
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
-import * as F2059F2025 from '@kledg/law/F2050_2025_2059_f'
-import * as F2059F2026 from '@kledg/law/F2050_2026_2059_f'
+import * as F2059F from '@kledg/law/F2050_2059_f'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { decimal, integer, date, textInForce } from '@kledg/law/valeurs'
 import * as Ccom_l233_1 from '@kledg/law/Ccom_l233_1'
 import { bpRate } from '@/lib/law/numbers'
 
-// LAW-IN-KLEDG: the millésimes of the 2059-F-SD held (2025 and 2026), each to its module
-const F2059F = { 2025: { compositionDuCapital: F2059F2025.compositionDuCapital }, 2026: { compositionDuCapital: F2059F2026.compositionDuCapital } }
 import { centsToDecimal, formatCentsFr } from '@/lib/utils/money'
 
 /**
@@ -40,11 +38,12 @@ import { centsToDecimal, formatCentsFr } from '@/lib/utils/money'
  * returned, so the page can say so; null when none is.
  */
 function capitalForm(millesime: number, holdings: { kind: 'PHYSICAL' | 'LEGAL'; shares: number; hundredths: number }[]) {
-  const held = nearestHeldMillesime(millesime, (m) => m in F2059F)
+  const held = nearestHeldMillesime(millesime, (m) => holdsMillesime(F2059F, m))
   if (!held) return null
   const legal = holdings.filter((h) => h.kind === 'LEGAL')
   const natural = holdings.filter((h) => h.kind === 'PHYSICAL')
-  const r = F2059F[held.millesime as keyof typeof F2059F].compositionDuCapital({
+  const r = F2059F.compositionDuCapital({
+    millesimeIn: millesimeIn(F2059F, held.millesime, '2059-F-SD'),
     ligneP1In: integer(legal.length),
     ligneP3In: integer(legal.reduce((t, h) => t + h.shares, 0)),
     ligneP2In: integer(natural.length),

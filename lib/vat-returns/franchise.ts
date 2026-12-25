@@ -223,8 +223,8 @@ export interface RevenueTreatment {
 }
 
 // Not in the texts: which class 70 accounts are services for the services ceiling. CGI art. 293 B, I, 2° (CIBS L233-9
-// from 2027) names "prestations de services" and no account; PCG art. 821-2 (incomeStatementPlacement) puts 701 to 706 on
-// one poste "Production vendue"; franchiseTurnover293D and franchiseReferenceAmounts (CIBS L233-14) compose the turnover
+// from 2027) names "prestations de services" and no account; PCG art. 821-2 (Pcg_821_2.posteDuCompte) puts 701 to 706 on
+// one poste "Production vendue"; Cgi_293_d.chiffreAffairesDeReference and Cibs_l233_14.montantsDeReference (CIBS L233-14) compose the turnover
 // without a services amount. 704 to 706 by their titles in the list of PCG art. 1121-1 (travaux, études, prestations de
 // services) is Kledg's reading
 /** Services in the sense of the services ceiling: 704, 705 and 706. */

@@ -1,7 +1,7 @@
 /**
  * VAT taken back on a cancelled or irrecoverable sale
  * (lib/provisions/rules.ts lostReceivableVat, GAPS 37, which calls
- * vatRecoveryOnUnpaidSale of @kledg/law): CGI art. 272, 1 until 2026-12-31
+ * Cibs_l214_12.minorationAbsenceRealisation, Cibs_l214_14.minorationIrrecouvrabilite, Cgi_272.recuperationTaxe of @kledg/law): CGI art. 272, 1 until 2026-12-31
  * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031817248),
  * CIBS art. L214-12 and L214-14 from 2027-01-01
  * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525629,

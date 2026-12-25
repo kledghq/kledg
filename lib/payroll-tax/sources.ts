@@ -13,6 +13,7 @@
 import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
 import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
 import { textInForce, UNIT } from '@kledg/law/valeurs'
+import { formulaire as form2502of2025 } from '@kledg/law/Ts2502_2025_declaration'
 import { chartLabel, listed, pcgCitation } from '@/lib/accounting/pcg-labels'
 import { firstDayInForce, formatLawDay } from '@/lib/utils/law-format'
 import { payrollTaxRates, payrollTaxYearRules, reliefAmounts } from './rules'
@@ -40,13 +41,13 @@ export const PAYROLL_TAX_SOURCES = {
   /** Version in force from 1 July 2026 (abattement of 2026: 24 256 €). */
   cgi1679A: { label: 'CGI, art. 1679 A (abattement des associations)', url: `${LEGIFRANCE}LEGIARTI000054373070` },
   cgiAnn3_369: { label: 'CGI, annexe III, art. 369 (relevés, déclaration annuelle, délais après une cession, une cessation ou un décès)', url: `${LEGIFRANCE}LEGIARTI000026848794` },
-  // LAW-MISSING (doctrine): the rapport rounded down to the unit and the table of 10 to 20 %, BOI-TPS-TS-20-30; @kledg/law payrollTaxAdmittedRatio holds it, to be called by appliedRatio of rules.ts (another agent's file)
+  // LAW-MISSING (doctrine): the rapport rounded down to the unit and the table of 10 to 20 %, BOI-TPS-TS-20-30; @kledg/law Cgi_231.assujettissement, Cgi_231.rapportAdmis holds it, to be called by appliedRatio of rules.ts (another agent's file)
   bofipRatio: { label: 'BOI-TPS-TS-20-30 (rapport d’assujettissement, arrondi à l’unité inférieure, tableau de 10 à 20 %)', url: `${BOFIP}6693-PGP.html/identifiant=BOI-TPS-TS-20-30-20220330` },
   bofipLiquidation: { label: 'BOI-TPS-TS-30 (liquidation, abattement après franchise et décote)', url: `${BOFIP}6686-PGP.html/identifiant=BOI-TPS-TS-30-20200624` },
   bofipFiling: { label: 'BOI-TPS-TS-40 (déclaration et paiement)', url: `${BOFIP}6683-PGP.html/identifiant=BOI-TPS-TS-40-20200624` },
   notice2501: { label: 'Notice 2501-SD 2026 (relevé de versement provisionnel, seuils mensuels et trimestriels)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2501-sd/2026/2501-sd_5272.pdf' },
   notice2501of2025: { label: 'Notice 2501-SD 2025', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2501-sd/2025/2501-sd_4914.pdf' },
-  notice2502: { label: 'Notice 2502-SD (déclaration annuelle des salaires 2025, calcul par tranches puis rapport)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2502-sd/2025/2502-sd_5241.pdf' },
+  notice2502: { label: 'Notice 2502-SD (déclaration annuelle des salaires 2025, calcul par tranches puis rapport)', url: form2502of2025.noticeUrl },
   faq: { label: 'impots.gouv.fr : comment déclarer et payer ma taxe sur les salaires', url: 'https://www.impots.gouv.fr/professionnel/questions/comment-declarer-et-payer-ma-taxe-sur-les-salaires-ts' },
   pcg: { label: `PCG, liste des comptes (${accountText(PAYROLL_TAX_ACCOUNTS.charge)}, ${accountText(PAYROLL_TAX_ACCOUNTS.credit)})`, url: pcgCitation('1121-1', 133).url },
 } as const satisfies Record<string, PayrollTaxSource>

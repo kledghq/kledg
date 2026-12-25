@@ -59,10 +59,10 @@ describe('payload of a Qonto client invoice (GAPS 148)', () => {
 
   it('carries the franchise mention, and the recovery indemnity for a professional customer (GAPS 166, CO-073)', () => {
     const franchise = payloadOf(invoice({ lines: [line(1, 0, null)] }), 'c', 'FR76', { franchise: true, professionalCustomer: false })
-    // CGI art. 293 E, II word for word (franchiseConsequences of @kledg/law)
+    // CGI art. 293 E, II word for word (Cgi_293_e.consequencesFranchise of @kledg/law)
     expect(franchise.terms_and_conditions).toBe('TVA non applicable, article 293 B du CGI')
     const in2027 = payloadOf(invoice({ issueDate: new Date('2027-02-01T00:00:00Z'), lines: [line(1, 0, null)] }), 'c', 'FR76', { franchise: true, professionalCustomer: false })
-    // From 2027 too: ordonnance n° 2025-1247, art. 15 defers the repeal of CGI art. 293 E, II and CIBS art. L233-21 prescribes no mention (GAPS 273)
+    // From 2027 too: ordonnance n° 2025-1247, art. 15 defers the repeal of CGI art. 293 E, II and CIBS art. L233-21 prescribes no mention (GAPS 276)
     expect(in2027.terms_and_conditions).toBe('TVA non applicable, article 293 B du CGI')
     const professional = payloadOf(invoice({ lines: [line(1, 2000, null)] }), 'c', 'FR76', { franchise: false, professionalCustomer: true })
     expect(professional.terms_and_conditions).toBe('Indemnité forfaitaire pour frais de recouvrement en cas de retard de paiement\u00a0: 40\u00a0€ (C. com. art. L. 441-10 et D. 441-5).')

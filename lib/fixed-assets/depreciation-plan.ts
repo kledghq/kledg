@@ -8,7 +8,7 @@
  *   starts being used (start of consumption of its economic benefits), so the
  *   first year carries a prorata of the annual allowance (the linear
  *   allowance of each exercice is Pcg_214_12.dotationDeLExercice's, @kledg/law; Kledg
- *   holds one start date, the user's, so depreciationStart would return it
+ *   holds one start date, the user's, so Pcg_214_12.debutDeLAmortissement would return it
  *   unchanged). Art. 214-13: the
  *   plan spreads the depreciable amount over the useful life.
  * - CGI art. 39, 1-2° and BOFiP BOI-BIC-AMT-20-20-20-10: linear depreciation

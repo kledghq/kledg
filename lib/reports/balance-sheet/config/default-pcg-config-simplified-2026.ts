@@ -14,7 +14,7 @@
  * Form codes from official Bilan Simplifié (e.g. 010, 014, 028, 044/048, 050, 060, etc.)
  *
  * Account mapping: the accounts of each line come from @kledg/law
- * (abridgedBalanceSheetPlacement: PCG art. 822-1, the système abrégé, with
+ * (Pcg_822_1.posteDuCompte: PCG art. 822-1, the système abrégé, with
  * the table of the ANC commentary IR4, "à titre indicatif"), through
  * `law: { postes }`. The lines follow form 2033-A, not the abridged model:
  * where the form splits a poste (fonds commercial / autres incorporelles,

@@ -5,6 +5,9 @@
  * the 2026 VAT return notices. Pure data, usable on both sides.
  */
 
+import { formulaire as ca3Formulaire } from '@kledg/law/Ca3_2026_cadre_a'
+import { formulaire as ca12Formulaire } from '@kledg/law/Ca12_2026_cadre_i'
+
 export interface VatDeductionSource {
   label: string
   url: string
@@ -28,6 +31,6 @@ export const VAT_DEDUCTION_SOURCES = {
   bofipRounding: { label: 'BOI-TVA-DED-20-10-40 (arrondi par excès, coefficient provisoire de l’année précédente, régularisation avant le 25 avril)', url: `${BOFIP}1674-PGP.html` },
   bofipRegularisation: { label: 'BOI-TVA-DED-60-10 (régularisation sur la déclaration déposée au plus tard le 25 avril)', url: `${BOFIP}1678-PGP.html` },
   bofipTraining: { label: 'BOI-TVA-CHAMP-30-10-20-50 (formation professionnelle continue : exonération sans option)', url: `${BOFIP}943-PGP.html` },
-  ca3Notice: { label: 'Notice 3310-NOT-CA3-SD 2026 (lignes 15, 21 et 22A)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/3310-ca3-sd/2026/3310-ca3-sd_5426.pdf' },
-  ca12Notice: { label: 'Notice 3517-S-NOT-SD 2026 (lignes 18, 25 et 25A)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/3517-s-sd/2026/3517-s-sd_5424.pdf' },
+  ca3Notice: { label: 'Notice 3310-NOT-CA3-SD 2026 (lignes 15, 21 et 22A)', url: ca3Formulaire.noticeUrl },
+  ca12Notice: { label: 'Notice 3517-S-NOT-SD 2026 (lignes 18, 25 et 25A)', url: ca12Formulaire.noticeUrl },
 } as const satisfies Record<string, VatDeductionSource>

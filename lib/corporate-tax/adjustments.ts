@@ -157,7 +157,7 @@ function signed(base: Omit<Adjustment, 'kind' | 'amountCents'>, debitCents: numb
 /**
  * The adjustments read from the books for an exercice closed on
  * `closingDate`, on the lines of 2033-B-SD and 2058-A-SD that
- * `liasseAdjustmentLine` of @kledg/law names for them.
+ * the F2033_<millésime>_2033_b and F2050_<millésime>_2058_a modules of @kledg/law name for them (liasse-lines.ts).
  */
 export function bookAdjustments(accounts: readonly AccountTotals[], closingDate: string): Adjustment[] {
   const incomeTax = liasseLinesOf(closingDate, 'corporateTax')

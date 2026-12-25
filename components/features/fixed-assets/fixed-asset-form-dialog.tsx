@@ -46,9 +46,7 @@ import {
 import { AccountCombobox } from '@/components/features/accounting/account-combobox'
 import { formatAmount, formatPercent } from '@/components/shared'
 import { buildDepreciationPlan, legalDecliningCoefficient } from '@/lib/fixed-assets/depreciation-plan'
-import { ModeEntree, valeurEntree } from '@kledg/law/Pcg_213_1'
-import { apportEnNature } from '@kledg/law/Pcg_213_2'
-import { actifEchange } from '@kledg/law/Pcg_213_3'
+import { Mode, valeurDEntreeSelonLeMode, type BaseDEntree } from '@kledg/law/Pcg_213_3'
 import * as Cgi39a from '@kledg/law/Cgi_39_a'
 import * as Cgian222 from '@kledg/law/Cgian2_22'
 import { biensConcernes } from '@kledg/law/Loi_2008_1443_29'
@@ -59,42 +57,35 @@ import { isIsoDate, todayUtc, toIsoDateUtc } from '@/lib/utils/date'
 /** A coefficient of the declining method in French (1,25), or a dash when the text gives none. */
 const fr = (coefficient: number | null) => (coefficient === null ? '-' : coefficient.toLocaleString('fr-FR', { minimumFractionDigits: 2 }))
 
-const ENTRY_BASIS_LABELS: Record<string, string> = {
-  CoutAcquisition: 'au coût d’acquisition',
-  CoutProduction: 'au coût de production',
-  ValeurVenale: 'à la valeur vénale',
-  ValeursDuTraiteDApport: 'aux valeurs du traité d’apport',
-  ValeurComptableDeLActifCede: 'à la valeur comptable du bien remis',
+const ENTRY_BASIS_LABELS: Record<BaseDEntree['tag'], string> = {
+  CoutDAcquisition: 'au coût d’acquisition',
+  CoutDeProduction: 'au coût de production',
+  ValeurVenaleDeLActif: 'à la valeur vénale',
+  ValeursDuTraite: 'aux valeurs du traité d’apport',
+  ValeurComptableDeLActifDonne: 'à la valeur comptable du bien remis',
 }
 
 type AcquisitionMode = 'purchase' | 'production' | 'gift' | 'exchange' | 'contribution'
 const ENTRY_MODES = {
-  purchase: ModeEntree.AcquisTitreOnereux,
-  production: ModeEntree.ProduitParLEntite,
-  gift: ModeEntree.AcquisTitreGratuit,
-  exchange: ModeEntree.AcquisParVoieDEchange,
+  purchase: Mode.AcquisATitreOnereux,
+  production: Mode.ProduitParLEntite,
+  gift: Mode.AcquisATitreGratuit,
+  exchange: Mode.AcquisParEchange,
+  contribution: Mode.ApportEnNatureALaSociete,
 } as const
 
-/** The basis of an exchange in its general case (art. 213-3): commercial substance and a market value measured reliably. */
-const exchangeBasis = () => actifEchange({ substanceCommercialeIn: true, valeurVenaleFiableIn: true, valeurVenaleIn: money(0), valeurComptableDeLActifCedeIn: money(0) }).base.tag
+/** The entry value of a mode (`Pcg_213_3.valeurDEntreeSelonLeMode`), an exchange in its general case: commercial substance and a market value measured reliably. */
+const entryValueOf = (mode: AcquisitionMode, isolatedAssets: boolean) =>
+  valeurDEntreeSelonLeMode({ modeIn: ENTRY_MODES[mode](UNIT), actifsIsolesIn: isolatedAssets, constammentRenouveleeIn: false, substanceCommercialeIn: true, valeurVenaleFiableIn: true, valeurVenaleIn: money(0), valeurComptableDeLActifCedeIn: money(0) })
 
-/**
- * "Évaluée au coût d'acquisition (PCG, art. 213-1)." from Pcg_213_1.valeurEntree, Pcg_213_2.apportEnNature and Pcg_213_3.actifEchange of @kledg/law.
- * LAW-IN-KLEDG: which article values the mode of entry (PCG art. 213-1 for a purchase, a production, a gift; art. 213-2 for a contribution, art. 213-3 for an exchange or isolated assets contributed).
- */
+/** "Évaluée au coût d'acquisition (PCG, art. 213-1)." from Pcg_213_3.valeurDEntreeSelonLeMode of @kledg/law; an exchange also cites the article of its mode (213-1 or 213-2). */
 function entryValueHint(mode: AcquisitionMode, feminine: boolean): string {
-  const valued = (): { basis: string; articles: string[] } => {
-    if (mode === 'contribution') {
-      const r = apportEnNature({ actifsIsolesIn: false })
-      return r.evaluation.tag === 'ValeursDuTraiteDApport' ? { basis: r.evaluation.tag, articles: ['213-2'] } : { basis: exchangeBasis(), articles: ['213-2', '213-3'] }
-    }
-    const base = valeurEntree({ modeIn: ENTRY_MODES[mode](UNIT), constammentRenouveleeIn: false })
-    return mode === 'exchange' && base.applicable ? { basis: exchangeBasis(), articles: ['213-1', '213-3'] } : { basis: base.base.tag, articles: ['213-1'] }
-  }
-  const rule = valued()
-  const articles = rule.articles.map((article) => pcgCitation(article, 16).label).join(', ')
-  let hint = `${feminine ? 'Évaluée' : 'Évalué'} ${ENTRY_BASIS_LABELS[rule.basis] ?? rule.basis}`
-  if (mode === 'contribution' && apportEnNature({ actifsIsolesIn: true }).evaluation.tag !== apportEnNature({ actifsIsolesIn: false }).evaluation.tag) {
+  const r = entryValueOf(mode, false)
+  const articles = (r.article.tag === 'Article213_1' ? ['213-1'] : r.article.tag === 'Article213_2' ? ['213-2'] : [mode === 'contribution' ? '213-2' : '213-1', '213-3'])
+    .map((article) => pcgCitation(article, 16).label)
+    .join(', ')
+  let hint = `${feminine ? 'Évaluée' : 'Évalué'} ${ENTRY_BASIS_LABELS[r.base.tag]}`
+  if (mode === 'contribution' && entryValueOf('contribution', true).article.tag !== r.article.tag) {
     hint += '\u00a0; un actif isolé apporté est évalué comme un échange'
   }
   return `${hint} (${articles}).`
@@ -1454,7 +1445,7 @@ const DEFAULT_BUSINESS_FACTS: BusinessRegistrationFacts = { communeOver5000: tru
 
 /**
  * The facts of the registration duties of a fonds commercial or a droit au
- * bail bought (businessPurchaseDuty of @kledg/law): the commune (CGI art.
+ * bail bought (Cgi_722_bis.tauxReduit, Cgi_719.droitDeMutation, Cgi_1595.taxeAdditionnelle of @kledg/law): the commune (CGI art.
  * 1584, else 1595 bis) and the zone of art. 722 bis with its conditions.
  */
 function BusinessRegistrationFields({ value, onChange }: { value: BusinessRegistrationFacts | null; onChange: (v: BusinessRegistrationFacts) => void }) {

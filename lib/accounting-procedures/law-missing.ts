@@ -13,13 +13,13 @@
  * 2027-01-01 is here (taxRetentionWithTransition).
  */
 
-import { type LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import * as Lpf_l102_b from '@kledg/law/Lpf_l102_b'
 import { date, int, isoDate, textInForce } from '@kledg/law/valeurs'
 import { addIsoMonths } from '@/lib/utils/date'
 
-export const R123_172: LawSource = { label: 'C. com., art. R123-172', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006257926' }
-export const BOI_COMPUTERISED: LawSource = {
+export const R123_172: TextSource = { label: 'C. com., art. R123-172', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006257926' }
+export const BOI_COMPUTERISED: TextSource = {
   label: 'BOI-BIC-DECLA-30-10-20-40, § 270 à 350',
   url: 'https://bofip.impots.gouv.fr/bofip/2899-PGP.html/identifiant=BOI-BIC-DECLA-30-10-20-40-20180720',
 }
@@ -34,7 +34,7 @@ export const BOI_COMPUTERISED: LawSource = {
  * it: Kledg treats it as due for every company whose books it keeps.
  */
 // LAW-MISSING: the description of the accounting procedures, due when needed to understand and audit the processing system, kept as long as the accounting documents it relates to (C. com. art. R123-172, LEGIARTI000006257926): provisional, due for every computerised accounting
-export function proceduresDocument(input: { computerised: boolean }): { required: boolean; keptWithBooks: true; sources: LawSource[] } {
+export function proceduresDocument(input: { computerised: boolean }): { required: boolean; keptWithBooks: true; sources: TextSource[] } {
   return { required: input.computerised, keptWithBooks: true, sources: [R123_172] }
 }
 
@@ -63,7 +63,7 @@ export function proceduresTopics(): Array<{ id: string; title: string }> {
 /** Retention of a document dated `asOf` under LPF art. L102 B, I (Lpf_l102_b.conservation), with the version read that day. */
 export interface TaxRetention {
   version: string
-  sources: LawSource[]
+  sources: TextSource[]
   years: number
   keepUntil: string
   electronicFormUntil: string
@@ -88,7 +88,7 @@ export function taxRetentionOn(asOf: string): TaxRetention | null {
   }
 }
 
-export const LAW_2026_534_ART_36: LawSource = { label: 'Loi n° 2026-534 du 25 juin 2026, art. 36, II', url: 'https://www.legifrance.gouv.fr/jorf/article_jo/LEGIARTI000054312311' }
+export const LAW_2026_534_ART_36: TextSource = { label: 'Loi n° 2026-534 du 25 juin 2026, art. 36, II', url: 'https://www.legifrance.gouv.fr/jorf/article_jo/LEGIARTI000054312311' }
 const TEN_YEARS_FROM = '2027-01-01'
 
 /**

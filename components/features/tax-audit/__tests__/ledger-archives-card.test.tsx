@@ -96,7 +96,7 @@ describe('LedgerArchivesCard', () => {
     expect(screen.queryByRole('link', { name: /^Télécharger$/ })).not.toBeInTheDocument()
   })
 
-  it('says a franchise company is exempt, before and after 2027 (CGI art. 286, I, 3° bis kept next to CIBS art. L216-40, GAPS 275)', async () => {
+  it('says a franchise company is exempt, before and after 2027 (CGI art. 286, I, 3° bis kept next to CIBS art. L216-40, GAPS 278)', async () => {
     fetchMock.mockImplementation(async () => Response.json({ ...VIEW, cashRegister: cashRegisterStatus({ asOf: '2026-12-19', franchise: true }) }))
     renderAs('viewer')
     expect(await screen.findByTestId('cash-register-obligation')).toHaveTextContent(/franchise en base\s: elle est dispensée/)

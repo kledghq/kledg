@@ -67,7 +67,7 @@ function ossCorrectionYears(asOf: string): number {
 const VAT_TO_PAY = String(liquidation({}).compteDeLaTaxeAVerser)
 
 
-/** An event on stock or services as the tools return it (stockRegularisationOf of compute.ts, vatRegularisationNonFixedAssets of @kledg/law). */
+/** An event on stock or services as the tools return it (stockRegularisationOf of compute.ts, Cibs_l211_45.consommationFinale, Cibs_l221_17.disparition, Cibs_l224_8.complementOuMinoration of @kledg/law). */
 export const stockRegularisationOut = (e: StockRegularisationResult) => ({
   id: e.id,
   eventOn: e.eventOn,

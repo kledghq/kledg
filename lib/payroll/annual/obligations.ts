@@ -14,7 +14,7 @@
  * - construction effort (PEEC): Construction_et_de_l_habitation_l313_1.obligation,
  *   Construction_et_de_l_habitation_l313_4.cotisation (investment and 2485-SD);
  * - contribution supplémentaire à l'apprentissage (CSA): employerThresholds and
- *   thresholdCrossing (lib/payroll/headcount.ts), Travail_l6242_1.seuilTauxMajore
+ *   thresholdCrossing (lib/payroll/headcount.ts), Travail_l6242_1.tauxMajorePrisEnCompte
  *   (the higher rates above 2 000) and Travail_l6242_1.contribution;
  * - tax on foreign workers: Entree_..._l436_10.taxe, Entree_..._d436_2.declaration,
  *   the SMIC of lib/payroll/minimum-wage.ts;
@@ -63,7 +63,6 @@ import * as Travail_l5212_2 from '@kledg/law/Travail_l5212_2'
 import * as Travail_l6242_1 from '@kledg/law/Travail_l6242_1'
 import * as Travail_r4163_8 from '@kledg/law/Travail_r4163_8'
 import { UNIT, cents, date, int, integer, isoDate, money, optional, textInForce, type CDate, type Versioned } from '@kledg/law/valeurs'
-import type { VatRegime } from '@kledg/law'
 import { textSources, versionSource, type TextSource } from '@/lib/law/text-source'
 import { bpOf, percentOf4, quantity, quantityOf } from '@/lib/law/numbers'
 import { minimumWage } from '../minimum-wage'
@@ -287,44 +286,29 @@ function oeth(input: AnnualPayrollInput, deadlines: AnnualPayrollDeadline[]): An
   return { ...base, applies: true, reason: c.why, lines, amountCents, deadlines: dated, sources: sourcesOf(threshold.sources, sources, contribution ? contribution.sources : [], wage.sources, period ? period.sources : []) }
 }
 
-// LAW-IN-KLEDG: the OETH contribution due is that of D5212-20 less the deductions of D5212-22 (whose rate depends on
-// beneficiaries reaching half the rate of L5212-2), D5212-23 and D5212-24 (from 2021), never below zero; C. trav. art.
-// D5212-3, D5212-20 to D5212-24, L5212-2.
-/** The OETH contribution of the year (`asOf` its last day), null before D5212-20 holds. */
+/** The OETH contribution of the year (`asOf` its last day), null before D5212-20 holds: Travail_d5212_20.ContributionDue. */
 function oethContribution(asOf: string, headcount: number, f: PayrollAnnualFacts, hourlyMinimumWageCents: number) {
   if (!textInForce(Travail_d5212_20, asOf)) return null
-  const day = date(asOf)
-  const effectif = quantity(headcount, 'headcount')
-  const beneficiaries = Travail_d5212_3.effectifBeneficiaires({
-    dateAppreciationIn: day,
+  const c = Travail_d5212_20.contributionDue({
+    dateAppreciationIn: date(asOf),
+    effectifAssujettissementIn: quantity(headcount, 'headcount'),
     beneficiairesMoinsDe50AnsIn: quantity(f.disabledBeneficiaries, 'disabledBeneficiaries'),
     beneficiaires50AnsEtPlusIn: quantity(f.disabledBeneficiaries50AndOver, 'disabledBeneficiaries50AndOver'),
-  }).effectif
-  const smic = money(hourlyMinimumWageCents, 'hourlyMinimumWageCents')
-  const c = Travail_d5212_20.contribution({
-    dateAppreciationIn: day,
-    effectifAssujettissementIn: effectif,
-    beneficiairesEmployesIn: beneficiaries,
-    smicHoraireIn: smic,
+    smicHoraireIn: money(hourlyMinimumWageCents, 'hourlyMinimumWageCents'),
     aucunBeneficiaireEmployeTroisAnsIn: f.noDisabledActionThreeYears,
     aucunAccordL5212_8TroisAnsIn: f.noDisabledActionThreeYears,
     contratsQuatreAnsIn: money(0),
+    prixNetDesCoutsIn: money(f.shelteredContractsNetCents, 'shelteredContractsNetCents'),
+    depensesIn: money(f.disabledExpensesCents, 'disabledExpensesCents'),
+    effectifEmploisAptitudeIn: quantity(f.aptitudeJobsHeadcount, 'aptitudeJobsHeadcount'),
   })
-  const rate = Travail_l5212_2.taux({ dateAppreciationIn: day }).taux
-  const two = BigInt(2)
-  const halfRate = beneficiaries.num * two * rate.den * effectif.den >= rate.num * effectif.num * beneficiaries.den
-  const contracts = Travail_d5212_22.deductionContrats({ dateAppreciationIn: day, prixNetDesCoutsIn: money(f.shelteredContractsNetCents, 'shelteredContractsNetCents'), contributionAvantDeductionsIn: c.contribution, auMoinsMoitieDuTauxIn: halfRate }).deduction
-  const expenses = Travail_d5212_23.deductionDepenses({ dateAppreciationIn: day, depensesIn: money(f.disabledExpensesCents, 'disabledExpensesCents'), contributionAvantDeductionsIn: c.contribution }).deduction
-  const jobs = textInForce(Travail_d5212_24, asOf)
-    ? Travail_d5212_24.deductionEmplois({ dateAppreciationIn: day, effectifEmploisAptitudeIn: quantity(f.aptitudeJobsHeadcount, 'aptitudeJobsHeadcount'), smicHoraireIn: smic }).deduction
-    : BigInt(0)
-  const due = c.contribution - contracts - expenses - jobs
+  if (!c.applicable) return null
   return {
-    beneficiaries: quantityOf(beneficiaries),
+    beneficiaries: quantityOf(c.beneficiairesEmployes),
     missing: quantityOf(c.manquants),
     wageMultiple: quantityOf(c.multipleSmic),
-    grossCents: cents(c.contribution),
-    dueCents: cents(due > BigInt(0) ? due : BigInt(0)),
+    grossCents: cents(c.contributionAvantDeductions),
+    dueCents: cents(c.contributionDue),
     sources: textSources(asOf, [
       ['Code du travail, art. D5212-20', Travail_d5212_20],
       ['Code du travail, art. D5212-3', Travail_d5212_3],
@@ -514,17 +498,16 @@ function csa(input: AnnualPayrollInput, deadlines: AnnualPayrollDeadline[]): Ann
   if (previous === null) return { ...base, applies: null, reason: `${reached}, au moins ${measure.threshold}\u00a0salariés\u00a0; les effectifs des cinq années précédentes sont inconnus (CSS, art. L130-1, II).`, sources: thresholds.sources }
   if (!measure.applies) return { ...base, applies: false, reason: `${reached}, au moins ${measure.threshold}\u00a0salariés, mais pas depuis cinq années civiles consécutives (CSS, art. L130-1, II).`, sources: thresholds.sources }
   if (input.payCents === null) return { ...base, applies: null, reason: `${reached}\u00a0: Kledg ne connaît pas les rémunérations de ${y}.`, sources: thresholds.sources }
-  // LAW-IN-KLEDG: the higher rates apply strictly above the threshold of seuilTauxMajore (C. trav. art. L6242-1,
-  // « excède »), the headcount of the year and of each of the five years before above it (CSS art. L130-1, II).
-  const higherRule = textInForce(Travail_l6242_1, asOf) ? Travail_l6242_1.seuilTauxMajore({ dateAppreciationIn: date(asOf) }) : null
-  const higher = higherRule?.applicable ? { threshold: int(higherRule.seuil), sources: textSources(asOf, [['Code du travail, art. L6242-1', Travail_l6242_1]]) } : null
-  if (!higher) return { ...base, applies: null, reason: noRule('du seuil des taux majorés de la contribution supplémentaire à l’apprentissage', asOf), sources: thresholds.sources }
-  const large = thresholdCrossing(asOf, higher.threshold, headcount, previous)
-  const above = (h: number) => h > higher.threshold
+  const higher = Travail_l6242_1.tauxMajorePrisEnCompte({
+    dateAppreciationIn: date(asOf),
+    effectifAnneeIn: quantity(headcount, 'headcount'),
+    effectifsCinqAnneesPrecedentesIn: previous.map((h, i) => quantity(h, `previous[${i}]`)),
+  })
+  if (!higher.applicable) return { ...base, applies: null, reason: noRule('du seuil des taux majorés de la contribution supplémentaire à l’apprentissage', asOf), sources: thresholds.sources }
   const r = Travail_l6242_1.contribution({
     dateAppreciationIn: date(asOf),
     auMoins250SalariesIn: true,
-    plusDe2000SalariesIn: large !== null && large.applies && above(headcount) && previous.every(above),
+    plusDe2000SalariesIn: higher.plusDe2000Salaries,
     effectifIn: quantity(headcount, 'headcount'),
     effectifAlternantsIn: quantity(input.facts.workStudyHeadcount, 'workStudyHeadcount'),
     effectifAlternantsAnneePrecedenteIn: quantity(input.facts.previousWorkStudyHeadcount, 'previousWorkStudyHeadcount'),
@@ -541,7 +524,7 @@ function csa(input: AnnualPayrollInput, deadlines: AnnualPayrollDeadline[]): Ann
     declaredContributionCents: cents(r.montantDeclare),
     sources: [versionSource('Code du travail, art. L6242-1', Travail_l6242_1.versions, r.texte.tag), ...textSources(asOf, [['Code de la sécurité sociale, art. L133-10', Securite_sociale_l133_10]])].filter((x) => x !== null),
   }
-  const sources = sourcesOf(thresholds.sources, higher.sources, law.sources)
+  const sources = sourcesOf(thresholds.sources, textSources(asOf, [['Code du travail, art. L6242-1', Travail_l6242_1]]), law.sources)
   const quota = `${reached}, au moins ${measure.threshold}\u00a0salariés depuis cinq ans, avec ${formatPercent(law.quotaPercent)} d’alternants`
   if (!law.liable) return { ...base, applies: false, reason: `${quota}${law.progressExemption ? ', en progression d’au moins 10\u00a0%' : ''}\u00a0: pas de contribution.`, sources }
   const csaPeriod = `${y + 1}-${CSA_DSN_MONTH}`
@@ -626,6 +609,9 @@ function foreignWorkers(input: AnnualPayrollInput, deadlines: AnnualPayrollDeadl
   return { ...base, applies: unknown && total === 0 ? null : true, reason: `${workers.length} travailleur${workers.length >= 2 ? 's' : ''} étranger${workers.length >= 2 ? 's' : ''} saisi${workers.length >= 2 ? 's' : ''} pour ${input.year}.`, lines, amountCents: total, deadlines: dated, sources }
 }
 
+/** The VAT regime of the employer, as CESEDA art. D436-2 tells them apart (`RegimeTva`). */
+export type VatRegime = keyof typeof VAT_REGIMES
+
 const VAT_REGIMES = {
   normal: Entree_et_du_sejour_des_etrangers_et_du_droit_d_asile_d436_2.RegimeTva.ReelNormal(UNIT),
   simplified: Entree_et_du_sejour_des_etrangers_et_du_droit_d_asile_d436_2.RegimeTva.ReelSimplifie(UNIT),
@@ -637,15 +623,11 @@ const VAT_REGIMES = {
  * 24 February 2023: the day of the documents or work permit).
  */
 function foreignWorkerTaxFilingOf(asOf: string, vatRegime: VatRegime) {
-  const text = textInForce(Entree_et_du_sejour_des_etrangers_et_du_droit_d_asile_d436_2, asOf)
-  if (!text) return null
   const r = Entree_et_du_sejour_des_etrangers_et_du_droit_d_asile_d436_2.declaration({ dateAppreciationIn: date(asOf), regimeIn: VAT_REGIMES[vatRegime] })
-  // LAW-IN-KLEDG: which outputs of the scope stand for the version of the day: the payment deadline under the version
-  // of 2021 only, the VAT return period from 2023 and for a company at a VAT regime only (CESEDA art. D436-2).
-  const before2023 = text.version === 'Entreeetdusejourdesetrangersetdudroitdasiled4362_2021_05_01'
+  if (!r.applicable) return null
   return {
-    paymentDeadline: before2023 ? isoDate(r.dateLimitePaiement) : null,
-    returnPeriodStart: before2023 || vatRegime === 'other' ? null : isoDate(r.periodeDeclaration),
+    paymentDeadline: r.dateLimitePaiementConnue ? isoDate(r.dateLimitePaiement) : null,
+    returnPeriodStart: r.periodeDeclarationConnue ? isoDate(r.periodeDeclaration) : null,
     filingDeadline: r.dateLimiteDepotConnue ? isoDate(r.dateLimiteDepot) : null,
     sources: textSources(asOf, [['CESEDA, art. D436-2', Entree_et_du_sejour_des_etrangers_et_du_droit_d_asile_d436_2]]),
   }

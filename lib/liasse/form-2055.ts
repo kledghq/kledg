@@ -42,6 +42,8 @@ import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { ACQUISITION_COSTS_ROW, DEROGATORY_LINES, answered, centsAt, type LiasseAnswers } from './answers'
 import * as F2055_2025 from '@kledg/law/F2050_2025_2055'
 import * as F2055_2026 from '@kledg/law/F2050_2026_2055'
+import * as F2055Form from '@kledg/law/F2050_2055'
+import { millesimeIn } from '@/lib/law/millesime'
 import * as F2056_2025 from '@kledg/law/F2050_2025_2056'
 import * as F2056_2026 from '@kledg/law/F2050_2026_2056'
 import { integer, money, type Money } from '@kledg/law/valeurs'
@@ -60,8 +62,8 @@ export interface Form2055Input {
   answers?: LiasseAnswers
 }
 
-// LAW-IN-KLEDG: the millésimes of the 2055-SD and 2056-SD held (2025 and 2026), each to its module
-const F2055 = { 2025: { amortissementsDerogatoires: F2055_2025.amortissementsDerogatoires, chargesReparties: F2055_2025.chargesReparties, colonnesDuCadreB: F2055_2025.colonnesDuCadreB, lignesDuTableau: F2055_2025.lignesDuTableau }, 2026: { amortissementsDerogatoires: F2055_2026.amortissementsDerogatoires, chargesReparties: F2055_2026.chargesReparties, colonnesDuCadreB: F2055_2026.colonnesDuCadreB, lignesDuTableau: F2055_2026.lignesDuTableau } }
+// LAW-IN-KLEDG: the millésimes of the 2055-SD and 2056-SD held (2025 and 2026), each to its module, for the scopes whose lines and columns differ by millésime (F2050_2055 dispatches `chargesReparties`)
+const F2055 = { 2025: { amortissementsDerogatoires: F2055_2025.amortissementsDerogatoires, colonnesDuCadreB: F2055_2025.colonnesDuCadreB, lignesDuTableau: F2055_2025.lignesDuTableau }, 2026: { amortissementsDerogatoires: F2055_2026.amortissementsDerogatoires, colonnesDuCadreB: F2055_2026.colonnesDuCadreB, lignesDuTableau: F2055_2026.lignesDuTableau } }
 const F2056 = { 2025: { lignesDuTableau: F2056_2025.lignesDuTableau }, 2026: { lignesDuTableau: F2056_2026.lignesDuTableau } }
 
 // LAW-IN-KLEDG: the headings of the origins of the columns of cadre B of the 2055-SD, as the form prints them
@@ -227,7 +229,8 @@ function deferredRow(line: LiasseLine, accounts: readonly AccountYear[], millesi
   const increasesCents = list.reduce((s, a) => s + a.debitCents, 0)
   const dotationCents = list.reduce((s, a) => s + a.creditCents, 0)
   const issue = dotationBox === 'Z9'
-  const r = lawModule(F2055, millesime, '2055-SD').chargesReparties({
+  const r = F2055Form.chargesReparties({
+    millesimeIn: millesimeIn(F2055Form, millesime, '2055-SD'),
     fraisDEmissionDebutIn: money(issue ? openingCents : 0),
     fraisDEmissionAugmentationsIn: money(issue ? increasesCents : 0),
     ligneZ9In: money(issue ? dotationCents : 0),

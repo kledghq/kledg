@@ -7,7 +7,7 @@
  */
 
 import { z } from 'zod'
-import { type LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import { dividendesAPayer, Origine } from '@kledg/law/Pcg_1214_45'
 import { UNIT } from '@kledg/law/valeurs'
 import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
@@ -81,7 +81,7 @@ export interface DividendsView {
     dispense: { paymentYear: number; singleCents: number; jointCents: number; referenceYear: number; requestBy: string } | null
   }
   accounts: { payable: string; incomeTax: string; socialLevies: string; bank: string }
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const bpOf = (rate: number) => Math.round(rate * 10_000)
@@ -236,7 +236,7 @@ export async function loadDividends(companyId: string, options: { now?: Date } =
   }
 }
 
-function flatWithholdingSources(today: string): LawSource[] {
+function flatWithholdingSources(today: string): TextSource[] {
   return dividendWithholdingOf({ asOf: today, referenceIncomeCents: 0, jointTaxation: false, grossCents: 0 })?.sources ?? []
 }
 

@@ -5,17 +5,17 @@
  * LAW-MISSING note. Pure and client-safe.
  *
  * Everything else comes from @kledg/law: the delays of the filing
- * (changeFilingDeadline), the legal notice (changeNoticeContents), the
- * transfer of the seat (seatTransferByPresident, seatTransferRegistration),
+ * (Ccom_r123_66.inscriptionModificative, Ccom_r123_105.depotDesActesModificatifs), the legal notice (Ccom_r210_9.avisDeModification), the
+ * transfer of the seat (Ccom_l227_1.regleDesSocietesAnonymes, Ccom_r123_66.inscriptionModificative, Ccom_r123_72.transfertDansUnAutreRessort),
  * the paying up of the cash shares (cashSharesPayUp, cashIncreaseAllowed),
  * the creditors' opposition to a reduction (capitalReductionOpposition), the
  * associé unique (soleAssociate) and the accounts (pcgAccount, Pcg_1215_51.soldesBancaires).
  */
 
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
-const source = (label: string, id: string): LawSource => ({ label, url: `${LEGIFRANCE}${id}` })
+const source = (label: string, id: string): TextSource => ({ label, url: `${LEGIFRANCE}${id}` })
 
 /** Articles the list cites, with their Légifrance ids (versions read in the DILA LEGI extract, December 2026). */
 export const CHANGE_SOURCES = {
@@ -38,7 +38,7 @@ export type FilingDocumentKind = 'president' | 'seat' | 'capital-increase' | 'ca
  * the right to occupy the premises.
  */
 // LAW-MISSING: list of the documents of an inscription modificative (expected from kledghq/law as "changeFilingDocuments", C. com. R123-105, A123-45 and annexe 1-1): provisional list by kind of change
-export function changeFilingDocuments(input: { kind: FilingDocumentKind; repaymentReduction?: boolean }): { documents: string[]; sources: LawSource[] } {
+export function changeFilingDocuments(input: { kind: FilingDocumentKind; repaymentReduction?: boolean }): { documents: string[]; sources: TextSource[] } {
   const common = ['Copie de la décision, certifiée conforme par le président', 'Attestation de parution de l’annonce légale']
   const statutes = 'Statuts mis à jour, certifiés conformes par le président'
   const byKind: Record<FilingDocumentKind, string[]> = {

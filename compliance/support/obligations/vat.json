@@ -524,7 +524,8 @@
         "Ordonnance_2025_1247_49.lieuPrestationAUnAssujetti",
         "Cgi_259_0.preneurAssujetti",
         "Ca3_2026_cadre_a.ligneDeLOperation",
-        "ca3ReverseChargeFine",
+        "Ca3_2025_cadre_a.amendeTaxeAutoliquideeNonDeclaree",
+        "Ca3_2026_cadre_a.amendeTaxeAutoliquideeNonDeclaree",
         "Cgi_1788_a.amende"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/257"

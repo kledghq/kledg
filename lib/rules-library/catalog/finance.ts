@@ -10,12 +10,12 @@ import { lawToday } from '@/lib/utils/law-format'
 import { CREDIT, DEBIT, detectedVatLine, exemptionToday, labelMatches, noVatLine, type RuleTemplate } from '../template'
 import { SOURCES } from './sources'
 
-/** Banking (payments, account keeping) and insurance operations, exempt today (vatExemption of @kledg/law). */
+/** Banking (payments, account keeping) and insurance operations, exempt today (Cibs_l213_137.exoneration, Cgi_261_c.exoneration, Cibs_l213_140.exoneration of @kledg/law). */
 const BANKING = exemptionToday({ kind: 'money_transfer' })
 const INSURANCE = exemptionToday({ kind: 'insurance' })
 const CREDIT_EXEMPTION = exemptionToday({ kind: 'credit' })
 
-// LAW-MISSING: the bank's option for VAT on banking operations, CGI art. 260 B (vatExemption gives optionPossible false for them)
+// LAW-MISSING: the bank's option for VAT on banking operations, CGI art. 260 B (exemptionToday of ../template reads the exemption only, not whether the bank opted)
 const BANK_FEES_WHY =
   `Opérations bancaires exonérées (${BANKING.provision}) sauf option de la banque (CGI art. 260 B) : seule la TVA que la banque détecte sur la facture est déduite.`
 

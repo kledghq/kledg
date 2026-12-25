@@ -82,7 +82,7 @@ describe('cash register software (CGI art. 286, I, 3° bis; CGI art. 1770 duodec
     expect(next.proof.publisherAttestationAccepted).toBe(false)
     expect(next.sources.map((s) => s.label)).toContain('CIBS, art. L216-40')
   })
-  it('exempts the franchise en base before and after 2027: CGI art. 286, I, 3° bis is kept with its exemptions next to CIBS art. L216-40 (GAPS 275)', () => {
+  it('exempts the franchise en base before and after 2027: CGI art. 286, I, 3° bis is kept with its exemptions next to CIBS art. L216-40 (GAPS 278)', () => {
     const status = cashRegisterStatus({ asOf: '2026-06-30', franchise: true })
     if (!status.applicable) throw new Error('rule not held')
     expect(status.exempt).toBe(true)

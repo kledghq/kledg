@@ -4,14 +4,15 @@
  * books and the records.
  */
 
-import { eInvoicingCalendar, eInvoicingCategory, referenceFiscalYear, SOURCES, type CategoryFigures, type EInvoicingCalendar, type EInvoicingCategory, type LawSource } from './law-missing'
+import { eInvoicingCalendar, eInvoicingCategory, referenceFiscalYear, SOURCES, type CategoryFigures, type EInvoicingCalendar, type EInvoicingCategory } from './law-missing'
 import { calendarDayOf } from '@/lib/utils/date'
+import type { TextSource } from '@/lib/law/text-source'
 
 const day = (d: Date) => calendarDayOf(d) as string
 
 /**
  * The reference fiscal year of the category (referenceFiscalYear, from
- * eInvoicingReferenceFiscalYear of @kledg/law): among the fiscal years
+ * Loi_2022_1157_26.exerciceDeReference of @kledg/law): among the fiscal years
  * ended before the day, the last closed before 1 January 2025, else the
  * first closed from it.
  */
@@ -32,7 +33,7 @@ export interface Obligation {
   /** The company has nothing to transmit under it (no such operation, option for debits). */
   applies: boolean
   why: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export interface ReadinessCheck {

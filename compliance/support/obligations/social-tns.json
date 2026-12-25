@@ -28,8 +28,7 @@
       "law": [
         "F2033_2026_2033_d.revenuBrutSocial",
         "Securite_sociale_l131_6.assietteCotisations",
-        "Securite_sociale_l136_3.assietteContribution",
-        "Securite_sociale_d136_5.bornesAbattement"
+        "Securite_sociale_l136_3.assietteDuNonSalarie"
       ]
     },
     {
@@ -60,16 +59,13 @@
       },
       "law": [
         "Securite_sociale_l131_6.assietteCotisations",
-        "Securite_sociale_l136_3.assietteContribution",
-        "Securite_sociale_d136_5.bornesAbattement",
-        "Securite_sociale_d621_1.cotisationMaladie",
-        "Securite_sociale_d621_2.tauxReduitMaladie",
+        "Securite_sociale_l136_3.assietteDuNonSalarie",
+        "Securite_sociale_d621_2.cotisationMaladieDuNonSalarie",
         "Securite_sociale_d621_3.cotisationIndemnitesJournalieres",
         "Securite_sociale_d633_2.assietteRetraiteBase",
-        "Securite_sociale_d633_3.cotisationRetraiteBase",
+        "Securite_sociale_d633_3.cotisationRetraiteDeBase",
         "Securite_sociale_d635_7.cotisationRetraiteComplementaire",
-        "Securite_sociale_d632_1.assietteInvaliditeDeces",
-        "Securite_sociale_d632_2.cotisationInvaliditeDeces",
+        "Securite_sociale_d632_2.cotisationInvaliditeDecesDuRevenu",
         "Securite_sociale_d613_1.tauxAllocationsFamiliales",
         "Securite_sociale_l136_8.tauxContribution",
         "Ordonnance_96_50_19.contributionRemboursementDetteSociale",

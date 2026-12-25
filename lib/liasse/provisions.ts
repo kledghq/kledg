@@ -44,21 +44,24 @@
  * its notice n° 2033-NOT-SD.
  */
 
-import { listedAccountFor, type ListedAccountRole } from '@kledg/law'
+import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
+import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
 import * as F2033D2025 from '@kledg/law/F2033_2025_2033_d'
 import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
-import { money } from '@kledg/law/valeurs'
+import * as F2033DForm from '@kledg/law/F2033_2033_d'
+import { millesimeIn } from '@/lib/law/millesime'
+import { date, money, UNIT } from '@kledg/law/valeurs'
 import { liasseLineOf, type LiasseLine } from './table-lines'
 import { cancelledEntries, type LedgerLine } from '@/lib/annexe/movements'
 import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers'
-import { currentChartDay } from '@/lib/accounting/pcg-labels'
+import { currentChartDay, roleAccount } from '@/lib/accounting/pcg-labels'
 import type { ProvisionCategory } from '@/lib/provisions/rules'
 import { formatCentsFr } from '@/lib/utils/money'
 import { DEROGATORY_ACCOUNT, DEROGATORY_ALLOWANCE_ACCOUNT, DEROGATORY_REVERSAL_ACCOUNT, provisionAccountOf, provisionAllowanceOf } from './law-accounts'
 import { amount, cell, check, eurosAmount, lawEuros, lawModule, manual, sumCells, wholeEuros, type LiasseCheck, type LiasseRow, type LiasseSection, liasseDay } from './cells'
 
-// LAW-IN-KLEDG: the millésimes of the 2033-D-SD held (2025 and 2026), each to its module
-const F2033D = { 2025: { lignesDuTableau: F2033D2025.lignesDuTableau, provisions: F2033D2025.provisions }, 2026: { lignesDuTableau: F2033D2026.lignesDuTableau, provisions: F2033D2026.provisions } }
+// LAW-IN-KLEDG: the millésimes of the 2033-D-SD held (2025 and 2026), each to its module, for `lignesDuTableau`, whose lines differ by millésime (F2033_2033_d dispatches `provisions`)
+const F2033D = { 2025: { lignesDuTableau: F2033D2025.lignesDuTableau }, 2026: { lignesDuTableau: F2033D2026.lignesDuTableau } }
 
 /** The lines of cadre I of the 2033-D-SD of a millésime (`lignesDuTableau` of the 2033-D module). */
 function lines2033D(millesime: number): LiasseLine[] {
@@ -85,17 +88,18 @@ export interface AccountMovement {
   closingCents: number
 }
 
-/** The account of the list bearing a role (`listedAccountFor`, PCG art. 1121-1). */
-function listed(role: ListedAccountRole): string {
-  const found = listedAccountFor(role, currentChartDay())
-  if (!found.applicable) throw new Error(`@kledg/law holds no list of accounts on ${currentChartDay()}`)
-  return found.account.number
+/** The account of the list bearing a role (`Pcg_1121_1.compteDuRole`, PCG art. 1121-1; art. 932-1 on a day before it holds). */
+function listed(role: Role['tag'] & Pcg2019_932_1.Role['tag']): string {
+  const day = date(currentChartDay())
+  const found = roleAccount(compteDuRole({ dateAppreciationIn: day, roleIn: Role[role](UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: day, roleIn: Pcg2019_932_1.Role[role](UNIT) }))
+  if (!found) throw new Error(`@kledg/law holds no list of accounts on ${currentChartDay()}`)
+  return found.number
 }
 
-/** Provisions réglementées, 14 (PCG art. 1211-14, `listedAccountFor`). */
-export const REGULATED_PROVISIONS_ACCOUNT = listed('regulatedProvisions')
+/** Provisions réglementées, 14 (PCG art. 1211-14, `Pcg_1121_1.compteDuRole`). */
+export const REGULATED_PROVISIONS_ACCOUNT = listed('ProvisionsReglementees')
 
-/** Headings of the provisions and dépréciations: 14, and 15, 29, 39, 49, 59 (`provisionAccounts`). */
+/** Headings of the provisions and dépréciations: 14, and 15, 29, 39, 49, 59 (`provisionAccountOf`). */
 const PROVISION_HEADINGS = [REGULATED_PROVISIONS_ACCOUNT, ...(['riskOrCharge', 'fixedAssets', 'stocks', 'thirdParties', 'securities'] as const).map(provisionAccountOf)]
 
 /** Accounts of provisions and dépréciations: 14, 15, 29, 39, 49, 59. */
@@ -348,34 +352,34 @@ export interface IncomeStatementProvisions {
 /**
  * The allowance and reversal accounts of provisions and dépréciations in
  * the income statement, by level (PCG art. 1221-68 and 1222-78, list of art.
- * 1121-1 as amended by règlement ANC 2022-06, `listedAccountFor`): 6815,
+ * 1121-1 as amended by règlement ANC 2022-06, `Pcg_1121_1.compteDuRole`): 6815,
  * 6816, 6817 and 7815, 7816, 7817 (exploitation); 6865, 6866 and 7865, 7866
  * (financières); 6872 to 6876 and 7872 to 7876 (exceptionnelles). The
  * amortissements (6811, 6861, 6862, 6871, 7811) are not provisions.
  */
 export const INCOME_STATEMENT_PROVISION_ACCOUNTS: Record<keyof IncomeStatementProvisions, { dotations: readonly string[]; reprises: readonly string[] }> = {
   operating: {
-    dotations: [listed('operatingProvisionAllowances'), listed('fixedAssetImpairmentAllowances'), listed('currentAssetImpairmentAllowances')],
-    reprises: [listed('operatingProvisionReversals'), listed('fixedAssetImpairmentReversals'), listed('currentAssetImpairmentReversals')],
+    dotations: [listed('DotationsAuxProvisionsDExploitation'), listed('DotationsPourDepreciationsDesImmobilisations'), listed('DotationsPourDepreciationsDesActifsCirculants')],
+    reprises: [listed('ReprisesSurProvisionsDExploitation'), listed('ReprisesSurDepreciationsDesImmobilisations'), listed('ReprisesSurDepreciationsDesActifsCirculants')],
   },
   financial: {
-    dotations: [listed('financialProvisionAllowances'), listed('financialImpairmentAllowances')],
-    reprises: [listed('financialProvisionReversals'), listed('financialImpairmentReversals')],
+    dotations: [listed('DotationsAuxProvisionsFinancieres'), listed('DotationsPourDepreciationDesElementsFinanciers')],
+    reprises: [listed('ReprisesSurProvisionsFinancieres'), listed('ReprisesSurDepreciationsDesElementsFinanciers')],
   },
   exceptional: {
     dotations: [
-      listed('regulatedProvisionAllowancesFixedAssets'),
-      listed('regulatedProvisionAllowancesStocks'),
-      listed('otherRegulatedProvisionAllowances'),
-      listed('exceptionalProvisionAllowances'),
-      listed('exceptionalImpairmentAllowances'),
+      listed('DotationsAuxProvisionsReglementeesImmobilisations'),
+      listed('DotationsAuxProvisionsReglementeesStocks'),
+      listed('DotationsAuxAutresProvisionsReglementees'),
+      listed('DotationsAuxProvisionsExceptionnelles'),
+      listed('DotationsPourDepreciationsExceptionnelles'),
     ],
     reprises: [
-      listed('regulatedProvisionReversalsFixedAssets'),
-      listed('regulatedProvisionReversalsStocks'),
-      listed('otherRegulatedProvisionReversals'),
-      listed('exceptionalProvisionReversals'),
-      listed('exceptionalImpairmentReversals'),
+      listed('ReprisesSurProvisionsReglementeesImmobilisations'),
+      listed('ReprisesSurProvisionsReglementeesStocks'),
+      listed('ReprisesSurAutresProvisionsReglementees'),
+      listed('ReprisesSurProvisionsExceptionnelles'),
+      listed('ReprisesSurDepreciationsExceptionnelles'),
     ],
   },
 }
@@ -387,7 +391,7 @@ for (const [code, level, side] of [
   [provisionAllowanceOf('securities', 'financial').allowance, 'financial', 'dotations'],
   [provisionAllowanceOf('thirdParties', 'exceptional').allowance, 'exceptional', 'dotations'],
 ] as const) {
-  if (!INCOME_STATEMENT_PROVISION_ACCOUNTS[level][side].some((a) => code.startsWith(a))) throw new Error(`Account ${code} is not among the ${level} ${side} of provisions of the list (listedAccountFor)`)
+  if (!INCOME_STATEMENT_PROVISION_ACCOUNTS[level][side].some((a) => code.startsWith(a))) throw new Error(`Account ${code} is not among the ${level} ${side} of provisions of the list (Pcg_1121_1.compteDuRole)`)
 }
 
 /** Dotations and reprises of provisions and dépréciations in the income statement (INCOME_STATEMENT_PROVISION_ACCOUNTS). */
@@ -411,7 +415,8 @@ export function provisions2033D(input: ProvisionsInput, millesime: number, answe
   const totals = provisionTotals(defs, input.movements)
   // The totals of the relevé (680 to 686): `provisions` of the 2033-D module, on the boxes of its TOTAL line
   const columns = provisionColumnsCents(defs, totals)
-  const r = lawModule(F2033D, millesime, '2033-D-SD').provisions({
+  const r = F2033DForm.provisions({
+    millesimeIn: millesimeIn(F2033DForm, millesime, '2033-D-SD'),
     debutIn: columns.openingCents.map((c) => money(c)),
     augmentationsIn: columns.increasesCents.map((c) => money(c)),
     diminutionsIn: columns.decreasesCents.map((c) => money(c)),
@@ -555,7 +560,7 @@ export function provisionChecks(
     )
   }
 
-  // Balance sheet: regulated provisions (14, listedAccountFor) and provisions for risks and charges (15, provisionAccounts of @kledg/law).
+  // Balance sheet: regulated provisions (14, Pcg_1121_1.compteDuRole) and provisions for risks and charges (15, Pcg_1211_15.compteDeProvision).
   const isRegulated = (d: ProvisionDef) => d.kind === 'line' && d.prefixes.some((p) => p.startsWith(REGULATED_PROVISIONS_ACCOUNT))
   const regulated = defs.filter(isRegulated).reduce((s, d) => s + totals.get(d.id)!.closing, 0)
   const riskOrCharge = provisionAccountOf('riskOrCharge')

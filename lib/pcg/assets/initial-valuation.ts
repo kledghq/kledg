@@ -11,9 +11,7 @@
  * d'apport, and treats isolated assets contributed as exchanges (art. 213-3).
  */
 
-import { Base, ModeEntree, valeurEntree } from '@kledg/law/Pcg_213_1'
-import { apportEnNature } from '@kledg/law/Pcg_213_2'
-import { actifEchange, type ActifEchangeIn } from '@kledg/law/Pcg_213_3'
+import { Mode, valeurDEntreeSelonLeMode, type ActifEchangeIn, type Article as Pcg213_3Article, type BaseDEntree } from '@kledg/law/Pcg_213_3'
 import { coutAcquisition } from '@kledg/law/Pcg_213_8'
 import { cents as centsOf, money, UNIT } from '@kledg/law/valeurs'
 import { formatCentsFr, fromCents, toCents } from '@/lib/utils/money'
@@ -70,32 +68,26 @@ interface EntryValue {
   article: '213-1' | '213-2' | '213-3'
 }
 
-const ENTRY_MODES: Record<EntryMode, ModeEntree> = {
-  purchase: ModeEntree.AcquisTitreOnereux(UNIT),
-  production: ModeEntree.ProduitParLEntite(UNIT),
-  gift: ModeEntree.AcquisTitreGratuit(UNIT),
-  exchange: ModeEntree.AcquisParVoieDEchange(UNIT),
+const ENTRY_MODES: Record<AcquisitionType, () => Mode> = {
+  purchase: () => Mode.AcquisATitreOnereux(UNIT),
+  production: () => Mode.ProduitParLEntite(UNIT),
+  gift: () => Mode.AcquisATitreGratuit(UNIT),
+  exchange: () => Mode.AcquisParEchange(UNIT),
+  contribution: () => Mode.ApportEnNatureALaSociete(UNIT),
 }
-const ENTRY_BASES: Record<Base['tag'], EntryBasis> = { CoutAcquisition: 'acquisitionCost', CoutProduction: 'productionCost', ValeurVenale: 'marketValue' }
+const ENTRY_BASES: Record<BaseDEntree['tag'], EntryBasis> = {
+  CoutDAcquisition: 'acquisitionCost',
+  CoutDeProduction: 'productionCost',
+  ValeurVenaleDeLActif: 'marketValue',
+  ValeursDuTraite: 'contributionTreatyValues',
+  ValeurComptableDeLActifDonne: 'carryingAmountOfAssetGiven',
+}
+const ARTICLES: Record<Pcg213_3Article['tag'], EntryValue['article']> = { Article213_1: '213-1', Article213_2: '213-2', Article213_3: '213-3' }
 
-/**
- * The entry value of an asset entered this way (`Pcg_213_1.valeurEntree`,
- * `Pcg_213_2.apportEnNature`, `Pcg_213_3.actifEchange`), an exchange read
- * with `exchange`.
- */
+/** The entry value of an asset entered this way (`Pcg_213_3.valeurDEntreeSelonLeMode`), an exchange read with `exchange`. */
 function entryValue(type: AcquisitionType, isolatedAssets: boolean, exchange: ActifEchangeIn): EntryValue {
-  // LAW-IN-KLEDG: a contribution in kind under art. 213-2, an exchange (or isolated assets contributed) under art. 213-3, the other modes under art. 213-1, PCG art. 213-1 to 213-3
-  const exchanged = (): EntryValue => {
-    const r = actifEchange(exchange)
-    return { basis: r.base.tag === 'ValeurVenale' ? 'marketValue' : 'carryingAmountOfAssetGiven', costCents: centsOf(r.cout), article: '213-3' }
-  }
-  if (type === 'contribution') {
-    if (apportEnNature({ actifsIsolesIn: isolatedAssets }).evaluation.tag === 'ValeursDuTraiteDApport') return { basis: 'contributionTreatyValues', costCents: null, article: '213-2' }
-    return exchanged()
-  }
-  const base = valeurEntree({ modeIn: ENTRY_MODES[type], constammentRenouveleeIn: false })
-  if (!base.applicable) throw new Error(`PCG art. 213-1 gives no entry value for ${type}`)
-  return type === 'exchange' ? exchanged() : { basis: ENTRY_BASES[base.base.tag], costCents: null, article: '213-1' }
+  const r = valeurDEntreeSelonLeMode({ ...exchange, modeIn: ENTRY_MODES[type](), actifsIsolesIn: isolatedAssets, constammentRenouveleeIn: false })
+  return { basis: ENTRY_BASES[r.base.tag], costCents: r.cout.tag === 'Present' ? centsOf(r.cout.value) : null, article: ARTICLES[r.article.tag] }
 }
 
 /**

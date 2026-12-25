@@ -60,11 +60,13 @@
         "Cgi_158.eligibiliteAbattement",
         "Cgi_117_quater.prelevementRevenusDistribues",
         "Cgi_1671_c.versement",
-        "interestWithholding",
+        "Cgi_1678_quater.versement",
+        "Cgi_125_a.prelevementInterets",
+        "Cgi_242_quater.demandeDeDispense",
         "Cgi_200_a.impositionForfaitaire",
         "Cgi_1736.amendeSommesNonDeclarees",
-        "individualisationFine",
-        "interestQualificationFine"
+        "Cgi_1736.amendeIndividualisation",
+        "Cgi_1736.amendeQualificationDesInterets"
       ]
     },
     {
@@ -92,7 +94,8 @@
       "law": [
         "Cgi_117_quater.prelevementRevenusDistribues",
         "Cgi_1671_c.versement",
-        "interestWithholding",
+        "Cgi_1678_quater.versement",
+        "Cgi_125_a.prelevementInterets",
         "Cgi_242_quater.demandeDeDispense",
         "Securite_sociale_l136_7.contributionALaSource",
         "Securite_sociale_l136_8.tauxContribution",
@@ -100,13 +103,7 @@
         "Cgi_235_ter.prelevementDeSolidarite",
         "Rcm2777_2026_declaration.declaration",
         "Cgi_200_a.impositionForfaitaire",
-        "solidarityLevy",
-        "Lpf_l169.droitDeReprise",
-        "Lpf_l169_a.droitDeReprise",
-        "Lpf_l174.droitDeReprise",
-        "Lpf_l176.droitDeReprise",
-        "Lpf_l180.droitDeReprise",
-        "Lpf_l186.droitDeReprise"
+        "Lpf_l186.delaiDeReprise"
       ]
     },
     {
@@ -137,12 +134,7 @@
         "Cgi_119_bis.retenueSurLesProduitsDistribues",
         "Cgi_187.tauxDeLaRetenue",
         "Ras2494_2026_declaration.declaration",
-        "Lpf_l169.droitDeReprise",
-        "Lpf_l169_a.droitDeReprise",
-        "Lpf_l174.droitDeReprise",
-        "Lpf_l176.droitDeReprise",
-        "Lpf_l180.droitDeReprise",
-        "Lpf_l186.droitDeReprise"
+        "Lpf_l186.delaiDeReprise"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/261"
     },
@@ -294,12 +286,7 @@
         "Ca12_2026_cadre_iv.ligneDeTaxeSurLesVehicules",
         "A3310_2025_taxes.ligneDeTaxeSurLesVehicules",
         "Ca12_2025_cadre_iv.ligneDeTaxeSurLesVehicules",
-        "Lpf_l169.droitDeReprise",
-        "Lpf_l169_a.droitDeReprise",
-        "Lpf_l174.droitDeReprise",
-        "Lpf_l176.droitDeReprise",
-        "Lpf_l180.droitDeReprise",
-        "Lpf_l186.droitDeReprise",
+        "Lpf_l186.delaiDeReprise",
         "Lpf_l66.taxationDOffice",
         "Lpf_l67.miseEnDemeure",
         "Lpf_l68.miseEnDemeure",
@@ -309,8 +296,8 @@
         "Cibs_l421_135.tarifPolluants",
         "Cibs_l421_108.montantTaxe",
         "Cibs_l421_107.tarifMoyen",
-        "Cibs_l421_127.exoneration",
-        "Cibs_l421_139.exoneration",
+        "Cibs_l421_132.exonerationSelonLeMotif",
+        "Cibs_l421_144.exonerationSelonLeMotif",
         "Cibs_d421_48.periodeDeclarative",
         "Cibs_l421_125.abattementE85",
         "Cibs_l421_110.pourcentage",
@@ -344,10 +331,7 @@
         "note": "realEstateTax3Percent from the balance-sheet total of the last closed exercice and associés above 1 %; exempt for premises used for its own business; 15 May deadline; notice when no exercice is closed."
       },
       "law": [
-        "Cgi_990_d.taxe",
-        "Cgi_990_e.exoneration",
-        "Cgi_990_f.declaration",
-        "Cgi_990_g.deductibilite"
+        "Cgi_990_d.taxeDeTroisPourCent"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/262"
     },
@@ -995,7 +979,7 @@
         "Lpf_l67.miseEnDemeure",
         "Lpf_l68.miseEnDemeure",
         "Cgi_1727.interetDeRetard",
-        "Lpf_l62.regularisation",
+        "Lpf_l62.interetDeRetardRegularise",
         "Cgi_1729_b.amende",
         "Lpf_l267.responsabilite"
       ]
@@ -1034,7 +1018,7 @@
         "Cgi_1731_b.majorationCfe",
         "Cgi_1730.majoration",
         "Cgi_1727.interetDeRetard",
-        "Lpf_l62.regularisation",
+        "Lpf_l62.interetDeRetardRegularise",
         "Lpf_l247.remise",
         "Lpf_l251.transaction",
         "Lpf_l267.responsabilite"
@@ -1078,15 +1062,10 @@
       },
       "law": [
         "Cgi_1727.interetDeRetard",
-        "Lpf_l62.regularisation",
+        "Lpf_l62.interetDeRetardRegularise",
         "Cgi_1729.majoration",
-        "Relations_entre_le_public_et_l_administration_l123_1.sanction",
-        "Lpf_l169.droitDeReprise",
-        "Lpf_l169_a.droitDeReprise",
-        "Lpf_l174.droitDeReprise",
-        "Lpf_l176.droitDeReprise",
-        "Lpf_l180.droitDeReprise",
-        "Lpf_l186.droitDeReprise",
+        "Relations_entre_le_public_et_l_administration_l123_1.droitALErreurFiscal",
+        "Lpf_l186.delaiDeReprise",
         "Lpf_r_196_1.delai",
         "Lpf_r_196_2.delai",
         "Cgi_1741.peines"

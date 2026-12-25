@@ -100,7 +100,7 @@ type Matcher = Awaited<ReturnType<typeof import('@/lib/transactions/rule-service
 
 /** Sales account of a payment with no rule (706 Prestations de services, a subdivision of 70, PCG art. 1214-41) and its collected VAT (44571, vatAccountsFor). */
 const DEFAULT_SALES = listedAccount('706')
-const COLLECTED_VAT = vatAccount('collected')
+const COLLECTED_VAT = vatAccount('Collectee')
 
 interface PaymentLine {
   id: string

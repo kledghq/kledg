@@ -6,9 +6,9 @@
  * kledghq/law, with a LAW-MISSING note. Pure and client-safe.
  */
 
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 
-export const L123_21: LawSource = { label: 'C. com., art. L123-21', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006219313' }
+export const L123_21: TextSource = { label: 'C. com., art. L123-21', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006219313' }
 
 /**
  * "Seuls les bénéfices réalisés à la date de clôture d'un exercice peuvent
@@ -20,6 +20,6 @@ export const L123_21: LawSource = { label: 'C. com., art. L123-21', url: 'https:
  * applied: a simple company records the income when the delivery is done.
  */
 // LAW-MISSING: income realised at the closing date, recorded in the year even when invoiced later (C. com. art. L123-21, al. 1, LEGIARTI000006219313): provisional, delivered or performed on or before the closing day
-export function incomeRealisedAtClosing(input: { closingDate: string; deliveredOn: string }): { recognise: boolean; sources: LawSource[] } {
+export function incomeRealisedAtClosing(input: { closingDate: string; deliveredOn: string }): { recognise: boolean; sources: TextSource[] } {
   return { recognise: input.deliveredOn <= input.closingDate, sources: [L123_21] }
 }

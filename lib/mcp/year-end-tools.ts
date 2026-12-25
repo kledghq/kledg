@@ -31,7 +31,7 @@ import { dotation, Element } from '@kledg/law/Pcg_1221_68'
 import { reprise } from '@kledg/law/Pcg_1222_78'
 import * as Ccom_l233_1 from '@kledg/law/Ccom_l233_1'
 import { accountNumberIn, pcgCitation } from '@/lib/accounting/pcg-labels'
-import { inForce, lawToday } from '@/lib/utils/law-format'
+import { lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
 

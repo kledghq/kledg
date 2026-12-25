@@ -205,8 +205,7 @@ function controlledForeignOf(e: ForeignEntity) {
   })
   const inI = r.controle && r.regimePrivilegie
   const safeHarbour: 'eu' | 'purpose' | null = !inI ? null : r.excluParLeIi ? 'eu' : r.excluParLeIii ? 'purpose' : null
-  // LAW-IN-KLEDG: the return of the entity follows from what art. 209 B decides, CGI art. 209 B and ann. II art. 102 Z
-  const s = Cgian2102z.declarationJointe({ dateAppreciationIn: asOf, releveDuIIn: r.imposable, estimeReleverDuIiOuDuIiiIn: safeHarbour !== null })
+  const s = Cgian2102z.declarationSelonArticle209B({ dateAppreciationIn: asOf, beneficesEtrangersIn: r })
   return {
     privilegedRegime: r.regimePrivilegie,
     safeHarbour,
@@ -289,8 +288,7 @@ function transferPricingDocumentationOf(start: string, size: SizeFacts, nonCoope
     transactionsAvecDesEntreprisesAssocieesIn: true,
     dateMiseEnDemeureIn: date(formalNoticeOn ?? start),
   })
-  // LAW-IN-KLEDG: the file of L13 AB is due when L13 AA is and a transaction is with a non-cooperative State, LPF art. L13 AA and L13 AB
-  const c = LpfL13ab.documentationComplementaire({ dateAppreciationIn: asOf, documentationL13AaDueIn: r.documentationDue, transactionsAvecUnEtatNonCooperatifIn: nonCooperativeStateTransactions })
+  const c = LpfL13ab.documentationSelonL13AA({ dateAppreciationIn: asOf, documentationIn: r, transactionsAvecUnEtatNonCooperatifIn: nonCooperativeStateTransactions })
   return { due: r.documentationDue, thresholdCents: cents(r.seuil), nonCooperativeStateFileDue: c.documentationComplementaireDue, formalNoticeDeadline: formalNoticeOn === undefined ? null : isoDate(r.dateLimiteMiseEnDemeure) }
 }
 

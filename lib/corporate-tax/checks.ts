@@ -158,7 +158,7 @@ export interface CheckInput {
   partnerInterestCents?: number
   /** The limit of art. 39, 1, 3° was computed (the average sums and the rate are typed). */
   partnerInterestComputed?: boolean
-  /** Art. 212, I and 212 bis (interestDeductionLimits of @kledg/law); null when the law holds no version. */
+  /** Art. 212, I and 212 bis (Cgi_212.interetsDUnPret, Cgi_212.interetsDesPrets, Cgi_212_bis.chargesFinancieresNettes of @kledg/law); null when the law holds no version. */
   interestLimits?: InterestLimits | null
   /** The limit rate of art. 39, 1, 3° of the exercice is known (the law's or typed). */
   partnerLimitRateKnown?: boolean
@@ -176,7 +176,7 @@ export interface CheckInput {
   research?: { credit: ResearchCredit; use: ResearchCreditUse | null } | null
   /**
    * The cessation or dissolution falling in the exercice (lib/deadlines/engine.ts corporateTaxCessation, from @kledg/law
-   * Cgi_201.delaisDeCessation and cessationTaxation): its kind and day, the day the return is due and the notice, and whether the
+   * Cgi_201.delaisDeCessation and Cgi_221.impositionImmediate): its kind and day, the day the return is due and the notice, and whether the
    * exercice closes on that day as it must.
    */
   cessation?: { ceasedOn: string; kind: 'dissolution' | 'business-sale' | 'other-sale' | 'closure'; returnBy: string; noticeBy: string | null; estimated: boolean; returnDays: number; closesExercice: boolean } | null

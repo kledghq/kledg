@@ -40,12 +40,7 @@ import * as Decret200813543 from '@kledg/law/Decret_2008_1354_3'
 import * as Decret202212993 from '@kledg/law/Decret_2022_1299_3'
 import * as Loi2022115726 from '@kledg/law/Loi_2022_1157_26'
 import { UNIT, date, decimal, isoDate, money, optional, textInForce, type CDate, type Option, type Versioned } from '@kledg/law/valeurs'
-
-/** An article cited, with its page on Légifrance. */
-export interface LawSource {
-  label: string
-  url: string
-}
+import type { TextSource } from '@/lib/law/text-source'
 
 /** Categories of loi n° 2008-776, art. 51, referred to by loi n° 2022-1157, art. 26, III, A. */
 export type EInvoicingCategory = 'micro' | 'pme' | 'eti' | 'ge'
@@ -62,15 +57,15 @@ export type EReportingTransactionField = 'identification' | 'period' | 'debitsOp
 export type EInvoiceFormat = 'cii' | 'ubl' | 'mixed-cii16b-pdfa3' | 'cii-en16931' | 'cii-extended-ctc-fr' | 'ubl-en16931' | 'ubl-extended-ctc-fr' | 'mixed-cii-pdfa3'
 
 /** The article a module applies on `day`, with its Légifrance page from the module's versions; none before its first version. */
-function sourceOn<Tag extends string>(label: string, module: Versioned<Tag>, day: string): LawSource[] {
+function sourceOn<Tag extends string>(label: string, module: Versioned<Tag>, day: string): TextSource[] {
   const url = textInForce(module, day)?.text?.url
   return url ? [{ label, url }] : []
 }
 
 const ARTICLE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const JORF = 'https://www.legifrance.gouv.fr/jorf/id/'
-const article = (label: string, id: string): LawSource => ({ label, url: `${ARTICLE}${id}` })
-const jorf = (label: string, id: string): LawSource => ({ label, url: `${JORF}${id}` })
+const article = (label: string, id: string): TextSource => ({ label, url: `${ARTICLE}${id}` })
+const jorf = (label: string, id: string): TextSource => ({ label, url: `${JORF}${id}` })
 
 export const SOURCES = {
   cgi289bis: article('CGI, art. 289 bis', 'LEGIARTI000053546660'),
@@ -87,7 +82,7 @@ export const SOURCES = {
   law2022Categories: jorf('Loi n° 2022-1157 du 16 août 2022, art. 26', 'JORFTEXT000046186661'),
   decree2008Thresholds: jorf('Décret n° 2008-1354 du 18 décembre 2008, art. 3', 'JORFTEXT000019961059'),
   law2008Categories: article('Loi n° 2008-776 du 4 août 2008, art. 51', 'LEGIARTI000019285059'),
-} as const satisfies Record<string, LawSource>
+} as const satisfies Record<string, TextSource>
 
 // ------------------------------------------------------------ size category
 
@@ -95,7 +90,7 @@ export const SOURCES = {
  * The categories of companies of loi n° 2008-776, art. 51, that the reform
  * uses: microentreprise, petite et moyenne entreprise (PME), entreprise de
  * taille intermédiaire (ETI), grande entreprise (GE). Not the accounting
- * categories of C. com. L123-16 (companySize of @kledg/law): other
+ * categories of C. com. L123-16 (Ccom_l123_16.categorieEntreprise, Ccom_d123_200.seuils, Ccom_l123_16_1.dansLesSeuils of @kledg/law): other
  * thresholds, other figures.
  */
 const CATEGORY_OF: Record<Decret200813543.Categorie['tag'], EInvoicingCategory> = {
@@ -127,7 +122,7 @@ export interface CategoryFigures {
  * text's: the company is counted as a GE (the nearest dates), and the page
  * asks for the headcount.
  */
-export function eInvoicingCategory(figures: CategoryFigures, asOf: string): { category: EInvoicingCategory; sources: LawSource[] } {
+export function eInvoicingCategory(figures: CategoryFigures, asOf: string): { category: EInvoicingCategory; sources: TextSource[] } {
   if (figures.employees === null) return { category: 'ge', sources: [SOURCES.decree2008Thresholds] }
   if (!Number.isFinite(figures.employees) || figures.employees < 0) throw new RangeError(`employees must be a non-negative number, got ${figures.employees}`)
   const law = Decret200813543.categorieDEntreprise({
@@ -148,7 +143,7 @@ export function eInvoicingCategory(figures: CategoryFigures, asOf: string): { ca
  * days of the fiscal years ended on `asOf`; `referenceClosing` is null while
  * none qualifies.
  */
-export function referenceFiscalYear(input: { asOf: string; closingDates: string[] }): { assessedOn: string; referenceClosing: string | null; sources: LawSource[] } {
+export function referenceFiscalYear(input: { asOf: string; closingDates: string[] }): { assessedOn: string; referenceClosing: string | null; sources: TextSource[] } {
   const law = Loi2022115726.exerciceDeReference({ dateAppreciationIn: date(input.asOf), datesDeClotureIn: input.closingDates.map(date) })
   if (!law.applicable) throw new RangeError(`No version of loi n° 2022-1157, art. 26, III on ${input.asOf}`)
   const closing = optional(law.clotureDeLExerciceDeReference)
@@ -168,7 +163,7 @@ export interface EInvoicingCalendar {
   receptionApplies: boolean
   issuanceApplies: boolean
   eReportingApplies: boolean
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
@@ -270,7 +265,7 @@ export interface ReformMentionsInput {
  * the reform applies to the issuer, the wording of 11° bis word for word.
  * Null before the first version the law package holds.
  */
-export function reformMentions(input: ReformMentionsInput): { required: boolean; issuanceFrom: string; operationCategory: 'goods' | 'services' | 'both'; mentions: ReformMention[]; sources: LawSource[] } | null {
+export function reformMentions(input: ReformMentionsInput): { required: boolean; issuanceFrom: string; operationCategory: 'goods' | 'services' | 'both'; mentions: ReformMention[]; sources: TextSource[] } | null {
   const calendar = calendarOn({ asOf: input.issueDate, category: input.category, singleTaxableMember: input.singleTaxableMember })
   const law = Cgian2242noniesA.mentionsAjoutees({
     dateAppreciationIn: date(input.issueDate),
@@ -362,7 +357,7 @@ export function eInvoiceDataOn(asOf: string): {
   additional: Array<{ id: string; label: string }>
   baseDataFrom: string | null
   additionalDataFrom: string | null
-  sources: LawSource[]
+  sources: TextSource[]
 } | null {
   const day = date(asOf)
   const data = Cgian441septiesD.listeDesDonnees({ dateAppreciationIn: day })
@@ -385,12 +380,12 @@ export function eInvoiceDataOn(asOf: string): {
  * The mention of the late payment penalties an invoice to a professional
  * carries (C. com. L441-10, II; L441-9, I): the default rate, the refinancing
  * rate of the ECB plus `marginPoints` points (defaultPenaltyMargin of
- * lib/late-payments/rules.ts, from latePaymentPenaltyRate of @kledg/law),
+ * lib/late-payments/rules.ts, from Ccom_l441_10.tauxPenalitesRetard of @kledg/law),
  * when the conditions of sale set no other (at least three times the legal
  * interest rate). The amount of the fixed indemnity comes from
- * latePaymentMentions of @kledg/law.
+ * Ccom_l441_9.mentionsDeReglement, Ccom_d441_5.indemniteForfaitaire of @kledg/law.
  */
-// LAW-MISSING: wording of the default late payment penalty rate on an invoice (C. com. L441-10, II; latePaymentPenaltyRate gives the rate, latePaymentMentions the indemnity, neither the sentence): provisional "taux de la BCE majoré de N points"
+// LAW-MISSING: wording of the default late payment penalty rate on an invoice (C. com. L441-10, II; Ccom_l441_10.tauxPenalitesRetard gives the rate, Ccom_l441_9.mentionsDeReglement, Ccom_d441_5.indemniteForfaitaire the indemnity, neither the sentence): provisional "taux de la BCE majoré de N points"
 export function latePaymentPenaltyMention(marginPoints: number): string {
   return `Pénalités de retard : taux d’intérêt appliqué par la Banque centrale européenne à son opération de refinancement la plus récente, majoré de ${String(marginPoints).replace('.', ',')} points (C. com. art. L. 441-10).`
 }
@@ -428,7 +423,7 @@ const WRITTEN_BY_KLEDG: ReadonlySet<EInvoiceFormat> = new Set(['cii', 'ubl', 'mi
  * profile, not EXTENDED-CTC-FR. Empty before the first version of the
  * article.
  */
-export function eInvoiceFormats(input: { asOf: string }): { formats: Array<{ id: EInvoiceFormat; label: string; writtenByKledg: boolean }>; sources: LawSource[] } {
+export function eInvoiceFormats(input: { asOf: string }): { formats: Array<{ id: EInvoiceFormat; label: string; writtenByKledg: boolean }>; sources: TextSource[] } {
   const law = Cgian441septiesC.formatsDeFacture({ dateAppreciationIn: date(input.asOf) })
   if (!law.applicable) return { formats: [], sources: [] }
   return { formats: law.formats.map((f) => ({ ...FORMATS[f.tag], writtenByKledg: WRITTEN_BY_KLEDG.has(FORMATS[f.tag].id) })), sources: sourceOn('CGI, annexe IV, art. 41 septies C', Cgian441septiesC, input.asOf) }
@@ -500,7 +495,7 @@ const SET_BY: Record<Cgian441septiesG.Auteur['tag'], LifecycleStatusSpec['setBy'
  * receipt, CGI art. 290 A, so only when `cashBasisServices`); the others
  * are optional. None is mandatory before the first version of the article.
  */
-export function lifecycleStatuses(input: { asOf: string; cashBasisServices: boolean }): { statuses: Array<LifecycleStatusSpec & { mandatory: boolean }>; sources: LawSource[] } {
+export function lifecycleStatuses(input: { asOf: string; cashBasisServices: boolean }): { statuses: Array<LifecycleStatusSpec & { mandatory: boolean }>; sources: TextSource[] } {
   const day = date(input.asOf)
   const law = Cgian441septiesG.statutsDeTraitement({ dateAppreciationIn: day, operationDeLArticle290AIn: input.cashBasisServices })
   const mandatory = new Map(law.applicable ? law.statuts.map((x) => [STATUS_OF[x.tag], SET_BY[Cgian441septiesG.auteurDuStatut({ dateAppreciationIn: day, statutIn: x }).auteur.tag]] as const) : [])
@@ -527,7 +522,7 @@ const regimeP = (regime: EReportingRegime): Cgian2242noniesP.RegimeDImposition =
 export interface ReportingSchedule {
   transactions: ReportingFrequency
   payments: ReportingFrequency
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
@@ -629,7 +624,7 @@ const FIELDS: Record<Cgian2242noniesM.Donnee['tag'], EReportingTransactionField>
 export function transactionCategories(input: { asOf: string; debitsOption?: boolean }): {
   categories: Array<{ id: EReportingTransactionCategory; code: TransactionCategory; label: string }>
   fields: EReportingTransactionField[]
-  sources: LawSource[]
+  sources: TextSource[]
 } | null {
   const day = date(input.asOf)
   const c = Cgian2242noniesM.categoriesDeTransaction({ dateAppreciationIn: day })

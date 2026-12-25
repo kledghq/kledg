@@ -18,7 +18,7 @@
 import { loadVehicleAllocationStatement } from '@/lib/corporate-tax/export-vehicle-allocation-statement.service'
 import { vehicleStatementWarnings } from '@/lib/corporate-tax/vehicle-allocation-statement'
 import { z } from 'zod'
-import { currentAccountAccounts } from '@kledg/law'
+import { comptesCourants } from '@kledg/law/Pcg_1214_45'
 import * as Loi202512748 from '@kledg/law/Loi_2025_127_48'
 import { cents as centsOf, date, integer, money, textInForce } from '@kledg/law/valeurs'
 import * as Cgi302SeptiesABis from '@kledg/law/Cgi_302_septies_a_bis'
@@ -56,7 +56,7 @@ import { parseCents, toCents } from '@/lib/utils/money'
 import { assembleLiasse, type LiasseView } from './build-liasse'
 import { buildCapitalForm, buildSubsidiariesForm, CAPITAL_CODES_2033F, CAPITAL_CODES_2059F, listedHoldings, type AddressText, type CompanyIdentity, type HolderIdentity, type SubsidiaryIdentity } from './capital'
 import type { LiasseForm } from './cells'
-import { DEFICITS_TABLES, type DeficitsInput } from './deficits'
+import { holdsDeficitsTable, type DeficitsInput } from './deficits'
 import { buildForm2033D } from './form-2033d'
 import { buildCoverForm } from './form-2065'
 import { incomeStatementProvisions, isProvisionAccount, provisionMovements, type ProvisionRegisterItem, type ProvisionsInput } from './provisions'
@@ -408,7 +408,7 @@ async function loadPreviousCorporateTax(companyId: string, startDate: Date): Pro
  * stands for the liasse of the regime (2033-SD or 2050-LIASSE).
  */
 function heldMillesime(regime: CorporateTaxRegime, wanted: number): MillesimeChoice {
-  const held = (millesime: number) => millesime in DEFICITS_TABLES[regime]
+  const held = (millesime: number) => holdsDeficitsTable(regime, millesime)
   return nearestHeldMillesime(wanted, held) ?? { millesime: wanted, requestedMillesime: wanted }
 }
 
@@ -505,8 +505,8 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
   const employees = annexe.employees !== null ? { value: annexe.employees, from: 'annexe' as const } : approval.size.employees !== null ? { value: approval.size.employees, from: 'approval' as const } : null
   const titresCents = accounts.filter((a) => a.code.startsWith('261')).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
   const salariesCents = accounts.filter((a) => a.code.startsWith('641')).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
-  // Sums lent to the associés: the debit balance of their current accounts (455, currentAccountAccounts, PCG art. 1214-45)
-  const partnerLoansCents = accounts.filter((a) => a.code.startsWith(currentAccountAccounts().partners.number)).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
+  // Sums lent to the associés: the debit balance of their current accounts (455, Pcg_1214_45.comptesCourants, PCG art. 1214-45)
+  const partnerLoansCents = accounts.filter((a) => a.code.startsWith(String(comptesCourants({}).compteDesAssocies))).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
   const distributions = await loadDistributionsPaid(companyId, fy.startDate, fy.endDate)
 
   const [[previousYear, yearBefore], previousCorporateTaxCents] = await Promise.all([loadPreviousTurnovers(companyId, fy.startDate), loadPreviousCorporateTax(companyId, fy.startDate)])

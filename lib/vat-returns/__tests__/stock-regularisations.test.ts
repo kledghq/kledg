@@ -1,6 +1,6 @@
 /**
  * Regularisations on stock and services (stockRegularisationOf in
- * compute.ts, vatRegularisationNonFixedAssets of @kledg/law), their lines on
+ * compute.ts, Cibs_l211_45.consommationFinale, Cibs_l221_17.disparition, Cibs_l224_8.complementOuMinoration of @kledg/law), their lines on
  * the CA3 and the CA12, the checks of the return, the CA12 with imports
  * (Ca12_2026_importations) and lines X4 and Z4 (Ca3_2026_cadre_b, Ca12_2026_cadre_vi). Real law
  * results. Sources: CGI ann. II art. 207, IV, 2 and VI; CIBS art. L221-17,

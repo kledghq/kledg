@@ -18,8 +18,9 @@
  *   2033-B-SD the formula takes, so it does not call the formula.
  */
 
-import * as F2033D2025 from '@kledg/law/F2033_2025_2033_d'
 import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
+import * as F2033D from '@kledg/law/F2033_2033_d'
+import { millesimeIn } from '@/lib/law/millesime'
 import { money } from '@kledg/law/valeurs'
 import type { LiasseAnswers } from './answers'
 import { cell, eurosAmount, field, lawEuros, lawModule, manual, type LiasseForm } from './cells'
@@ -38,17 +39,17 @@ export interface Form2033DInput {
   answers?: LiasseAnswers
 }
 
-// LAW-IN-KLEDG: the millésimes of the 2033-D-SD held (2025 and 2026), each to its module
-const F2033D = { 2025: { divers: F2033D2025.divers, provisions: F2033D2025.provisions }, 2026: { divers: F2033D2026.divers, provisions: F2033D2026.provisions, revenuBrutSocial: F2033D2026.revenuBrutSocial } }
+// LAW-IN-KLEDG: the millésimes of the 2033-D-SD held (2025 and 2026) that have cadre IV (`revenuBrutSocial`, 2026 only, which F2033_2033_d does not dispatch)
+const CADRE_IV: Readonly<Record<number, object>> = { 2025: {}, 2026: { revenuBrutSocial: F2033D2026.revenuBrutSocial } }
 
 export function buildForm2033D(input: Form2033DInput, millesime: number): LiasseForm {
   const provisions = provisions2033D(input.provisions, millesime, input.answers)
   const deficits = deficitsSection('deficits', 'II. Déficits reportables', 'simplified', input.deficits, input.deficitsWhy, millesime)
 
   // Cadre III: each amount rounded to the euro (`divers` of the 2033-D module); only 374 and 378 come from the books
-  const form = lawModule(F2033D, millesime, '2033-D-SD')
   const zero = money(0)
-  const r = form.divers({
+  const r = F2033D.divers({
+    millesimeIn: millesimeIn(F2033D, millesime, '2033-D-SD'),
     cotisationsFacultativesIn: zero,
     dont154BisIn: zero,
     dontPlansDEpargneRetraiteIn: zero,
@@ -70,7 +71,7 @@ export function buildForm2033D(input: Form2033DInput, millesime: number): Liasse
     manual('397', "Montant de l'investissement reçu qui a donné lieu à amortissement exceptionnel chez l'entreprise investisseur dans le cadre de l'article 217 octies du CGI", "Information détenue par l'investisseur."),
   ]
   // Cadre IV is on the forms whose module has `revenuBrutSocial` (2026; none in 2025)
-  const hasCadreIV = 'revenuBrutSocial' in form
+  const hasCadreIV = 'revenuBrutSocial' in lawModule(CADRE_IV, millesime, '2033-D-SD')
   const independents = [
     manual(
       '690',

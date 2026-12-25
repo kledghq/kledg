@@ -34,7 +34,9 @@ import type { EmployeeView } from '../manage-employees.service'
 import type { PayPeriodView } from '../pay-period.service'
 import type { PayrollEntryResult } from '../prepare-payroll-entry.service'
 import type { DsnImportResult } from '../dsn/dsn.service'
-import * as law from '@kledg/law'
+import * as Travail_l6241_1_1 from '@kledg/law/Travail_l6241_1_1'
+import * as Travail_l6241_2 from '@kledg/law/Travail_l6241_2'
+import { cents, date, money } from '@kledg/law/valeurs'
 import { computePayslip, type YearToDate } from '../compute-payslip'
 import { writeDsn, type DsnInput } from '../dsn/write-dsn'
 import { formatEuros } from '@/lib/utils/law-format'
@@ -376,13 +378,15 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     // A month imported from a DSN is not declared again; a month never computed is a conflict.
     expect((await call('accountant', routes.dsn.GET, 'GET', `${base()}/dsn?month=2026-05`)).status).toBe(409)
 
-    // The DSN of April 2027 would carry the solde of 2026: apprenticeshipTax on the pay of the months of 2026 in Kledg.
+    // The DSN of April 2027 would carry the solde of 2026: the taxe d'apprentissage on the pay of the months of 2026 in Kledg.
     const { apprenticeshipBalanceOf } = await import('../dsn/dsn.service')
     const pay = await prisma.payslip.aggregate({ where: { companyId, payrollPeriod: { month: { gte: new Date('2026-01-01T00:00:00Z'), lte: new Date('2026-12-01T00:00:00Z') } } }, _sum: { gross: true } })
     const payCents = Math.round(Number(pay._sum.gross) * 100)
-    const tax = law.apprenticeshipTax({ asOf: '2026-12-31', payCents, headcount: SETTINGS.headcount })
-    expect(tax.applicable && tax.declaredBalanceCents).toBeGreaterThan(0)
-    expect(await apprenticeshipBalanceOf(companyId, '2027-04')).toEqual({ year: 2026, baseCents: tax.applicable ? tax.declaredBaseCents : 0, amountCents: tax.applicable ? tax.declaredBalanceCents : 0 })
+    // 3 employees, under the eleven of L6241-1-1: apprentices' pay left out (none here); the solde of L6241-2, II
+    const tax = Travail_l6241_1_1.taxe({ dateAppreciationIn: date('2026-12-31'), revenuActiviteIn: money(payCents), remunerationsApprentisIn: money(0), moinsDeOnzeSalariesIn: SETTINGS.headcount < 11, mutuelleIn: false, alsaceMoselleIn: false })
+    const parts = Travail_l6241_2.parts({ dateAppreciationIn: date('2026-12-31'), assietteIn: tax.assiette, taxeIn: tax.montant })
+    expect(cents(parts.soldeDeclare)).toBeGreaterThan(0)
+    expect(await apprenticeshipBalanceOf(companyId, '2027-04')).toEqual({ year: 2026, baseCents: cents(tax.assietteDeclaree), amountCents: cents(parts.soldeDeclare) })
     expect(await apprenticeshipBalanceOf(companyId, '2027-03')).toBeNull()
   })
 

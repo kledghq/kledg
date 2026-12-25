@@ -9,8 +9,8 @@
 import * as F2053_2025 from '@kledg/law/F2050_2025_2053'
 import * as F2053_2026 from '@kledg/law/F2050_2026_2053'
 
-// LAW-IN-KLEDG: the millésimes of the 2053-SD held (2025 and 2026), each to its module
-export const F2053 = { 2025: { comptesDesRenvois: F2053_2025.comptesDesRenvois, renvois: F2053_2025.renvois }, 2026: { comptesDesRenvois: F2053_2026.comptesDesRenvois, renvois: F2053_2026.renvois } }
+// LAW-IN-KLEDG: the millésimes of the 2053-SD held (2025 and 2026), each to its module (their renvois and BeneficeOuPerte differ by millésime)
+export const F2053 = { 2025: { casesDesRenvois: F2053_2025.casesDesRenvois, comptesDesRenvois: F2053_2025.comptesDesRenvois, renvois: F2053_2025.renvois }, 2026: { casesDesRenvois: F2053_2026.casesDesRenvois, comptesDesRenvois: F2053_2026.comptesDesRenvois, renvois: F2053_2026.renvois } }
 
 /** A renvoi of the 2053-SD with its accounts (`comptesDesRenvois`, `renvoisDuCompte`). */
 export interface Form2053RenvoiAccounts {

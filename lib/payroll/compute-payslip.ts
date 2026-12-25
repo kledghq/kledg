@@ -105,6 +105,7 @@ import * as Travail_l3121_36 from '@kledg/law/Travail_l3121_36'
 import * as Travail_l3121_41 from '@kledg/law/Travail_l3121_41'
 import * as Travail_l3123_29 from '@kledg/law/Travail_l3123_29'
 import * as Travail_l3242_1 from '@kledg/law/Travail_l3242_1'
+import * as Travail_l3253_18 from '@kledg/law/Travail_l3253_18'
 import * as Travail_l3322_2 from '@kledg/law/Travail_l3322_2'
 import * as Travail_l5422_9 from '@kledg/law/Travail_l5422_9'
 import * as Travail_l6241_1_1 from '@kledg/law/Travail_l6241_1_1'
@@ -163,7 +164,7 @@ export interface PayItem {
   /** Negative for a deduction. */
   amountCents: number
   version: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** Sums paid with the pay outside the contribution base: they are not in the gross, and are added to the net pay. */
@@ -196,7 +197,7 @@ export interface PayslipLine {
   variant?: string
   /** Version of the rule and its sources, as @kledg/law gives them. */
   version: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export type ContractKind = 'permanent' | 'fixed_term' | 'corporate_officer'
@@ -432,12 +433,10 @@ const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 /** A text of the law a line cites: its label and its page on Légifrance. */
-export type LawSource = TextSource
-
 /** The version of the text a line applies (a case of the Texte enumeration of its module) and its sources. */
 interface Rule {
   version: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const unknownRule = (what: string, day: string) => new ConflictError(`Kledg ne connaît pas la règle ${what} au ${day} : la paie de ce mois ne peut pas être calculée.`)
@@ -475,8 +474,6 @@ function rounded(d: Decimal, places = 4): number {
 }
 /** A Catala decimal as the nearest number. */
 const ratio = (d: Decimal) => Number(d.num) / Number(d.den)
-/** A money times a rate, rounded to the nearest cent as Catala rounds it (both zero or more). */
-const times = (amount: bigint, r: Decimal): number => cents((BigInt(2) * amount * r.num + r.den) / (BigInt(2) * r.den))
 
 /** A rate in percent as basis points, kept to three decimals (APEC: 0,024 % is 2,4 bp). */
 const bpOf = (percent: number) => Math.round(percent * 100_000) / 1_000
@@ -564,24 +561,23 @@ interface SickPayFacts {
 /**
  * The employer's sick pay of a stoppage begun on `first` over `daysOff` days (C. trav. art. D1226-1 to D1226-5): its
  * days of waiting, at 90 % and at two thirds, the guarantee and the top-up above the daily allowances; null when no
- * version is held.
- *
- * LAW-IN-KLEDG: the guarantee of D1226-1 fed into the top-up of D1226-5; C. trav. art. D1226-1, D1226-5.
+ * version is held. Travail_d1226_5.MaintienDeSalaire.
  */
 function sickPay(f: SickPayFacts): (Rule & { waitingDays: number; daysAt90: number; daysAtTwoThirds: number; guaranteeCents: number; topUpCents: number }) | null {
   const t = textInForce(Travail_d1226_1, f.first)
   if (!t) return null
-  const day = date(f.first)
-  const r = Travail_d1226_1.indemnite({
-    dateAppreciationIn: day,
+  const r = Travail_d1226_5.maintienDeSalaire({
+    dateAppreciationIn: date(f.first),
     origineIn: SICK_ORIGIN[f.reason](),
     joursAbsenceIn: integer(f.daysOff, 'daysOff'),
     anneesAncienneteIn: integer(f.yearsOfService, 'yearsOfService'),
     joursDejaA90In: integer(f.daysAt90Used ?? 0, 'daysAt90Used'),
     joursDejaAuxDeuxTiersIn: integer(f.daysAtTwoThirdsUsed ?? 0, 'daysAtTwoThirdsUsed'),
     remunerationJournaliereIn: money(f.dailyPayCents, 'dailyPayCents'),
+    indemnitesJournalieresIn: money(f.dailyAllowancesCents ?? 0, 'dailyAllowancesCents'),
+    prevoyancePartEmployeurIn: money(0),
   })
-  const topUp = Travail_d1226_5.complement({ dateAppreciationIn: day, garantieIn: r.garantie, indemnitesJournalieresIn: money(f.dailyAllowancesCents ?? 0, 'dailyAllowancesCents'), prevoyancePartEmployeurIn: money(0) })
+  if (!r.applicable) return null
   return {
     version: t.version,
     sources: textSources(f.first, [
@@ -595,7 +591,7 @@ function sickPay(f: SickPayFacts): (Rule & { waitingDays: number; daysAt90: numb
     daysAt90: int(r.joursA90),
     daysAtTwoThirds: int(r.joursAuxDeuxTiers),
     guaranteeCents: cents(r.garantie),
-    topUpCents: cents(topUp.indemniteComplementaire),
+    topUpCents: cents(r.indemniteComplementaire),
   }
 }
 
@@ -673,7 +669,7 @@ export interface StoppageSickPay {
   /** Pay the employer guarantees over the whole stoppage, before the daily allowances (D1226-5). */
   guaranteeCents: number
   version: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
@@ -769,62 +765,44 @@ function reductionMinimumWage(asOf: string, hourlySmicCents: number, workingTime
  * the convention of 15 November 2024 for periods from 1 May 2025, else of the règlement annexed to décret n° 2019-797,
  * else of the convention of 14 April 2017 (4 % plus the contribution exceptionnelle temporaire of 0,05 %), and the AGS
  * rate set by its board. No employee contribution (L5422-9 keeps them for its 2° to 4°); the bonus-malus modulation
- * (L5422-12) is not applied.
- *
- * LAW-IN-KLEDG: the choice of the text in force among the 2024 règlement, the 2019 règlement and the 2017 convention,
- * the sum of the two 2017 employer rates, the base and the amounts rounded to the cent; C. trav. art. L5422-9,
- * L3253-18, conventions d'assurance chômage of 2017 and 2024, règlement of 2019, decisions of the board of the AGS.
+ * (L5422-12) is not applied. Travail_l5422_9.ContributionEmployeur and Travail_l3253_18.Cotisation.
  */
 function unemploymentInsurance(asOf: string, grossCents: number, ceilingCents: number): Rule & { baseCents: number; employeeRateBp: number; employerRateBp: number; employeeCents: number; employerCents: number; agsRateBp: number; agsCents: number } {
   const what = 'de l’assurance chômage (C. trav., art. L5422-9)'
   const law = rule(Travail_l5422_9, 'Code du travail, art. L5422-9', what, asOf)
-  const day = date(asOf)
-  const zero = money(0)
-  const r2024 = Unedic_2024_reglement_50_1.tauxContribution({ dateAppreciationIn: day })
-  const r2019 = Reglement_chomage_2019_50_1.tauxContribution({ dateAppreciationIn: day })
-  const r2017 = Unedic_2017_4.contributions({ dateAppreciationIn: day })
-  const texts: { rate: Decimal; multiple: bigint; sources: LawSource[] } | null = r2024.applicable
-    ? {
-        rate: r2024.tauxEmployeur,
-        multiple: Unedic_2024_reglement_49.assiette({ dateAppreciationIn: day, remunerationsIn: zero, plafondIn: zero }).multiplePlafond,
-        sources: textSources(asOf, [
-          ['Convention du 15 novembre 2024 relative à l’assurance chômage, règlement général, art. 49', Unedic_2024_reglement_49],
-          ['Convention du 15 novembre 2024 relative à l’assurance chômage, règlement général, art. 50-1', Unedic_2024_reglement_50_1],
-          ['Convention du 15 novembre 2024 relative à l’assurance chômage, art. 11 § 3', Unedic_2024_convention_11],
-        ]),
-      }
-    : r2019.applicable
-      ? {
-          rate: r2019.tauxEmployeur,
-          multiple: Reglement_chomage_2019_49.assiette({ dateAppreciationIn: day, remunerationsIn: zero, plafondIn: zero }).multiplePlafond,
-          sources: textSources(asOf, [
-            ['Décret n° 2019-797 du 26 juillet 2019, annexe A, règlement d’assurance chômage, art. 49', Reglement_chomage_2019_49],
-            ['Décret n° 2019-797 du 26 juillet 2019, annexe A, règlement d’assurance chômage, art. 50-1', Reglement_chomage_2019_50_1],
-          ]),
-        }
-      : r2017.applicable
-        ? {
-            rate: new Decimal(
-              r2017.tauxEmployeur.num * r2017.tauxContributionExceptionnelle.den + r2017.tauxContributionExceptionnelle.num * r2017.tauxEmployeur.den,
-              r2017.tauxEmployeur.den * r2017.tauxContributionExceptionnelle.den,
-            ),
-            multiple: r2017.multiplePlafond,
-            sources: textSources(asOf, [['Convention du 14 avril 2017 relative à l’assurance chômage, art. 4', Unedic_2017_4]]),
-          }
-        : null
-  const ags = Ags_taux.tauxCotisation({ dateAppreciationIn: day })
-  if (texts === null || !ags.applicable || !textInForce(Ags_taux, asOf)) throw unknownRule(what, asOf)
-  const base = Travail_l5422_9.assiette({ dateAppreciationIn: day, remunerationBruteIn: money(grossCents, 'grossCents'), plafondIn: money(ceilingCents, 'ceilingCents') * texts.multiple }).assiette
+  const input = { dateAppreciationIn: date(asOf), remunerationBruteIn: money(grossCents, 'grossCents'), plafondSecuriteSocialeIn: money(ceilingCents, 'ceilingCents') }
+  const r = Travail_l5422_9.contributionEmployeur(input)
+  const ags = Travail_l3253_18.cotisation(input)
+  if (!r.applicable || !ags.applicable) throw unknownRule(what, asOf)
+  const textsOfRates: Record<string, readonly (readonly [string, Versioned<string>])[]> = {
+    Reglement2024: [
+      ['Convention du 15 novembre 2024 relative à l’assurance chômage, règlement général, art. 49', Unedic_2024_reglement_49],
+      ['Convention du 15 novembre 2024 relative à l’assurance chômage, règlement général, art. 50-1', Unedic_2024_reglement_50_1],
+      ['Convention du 15 novembre 2024 relative à l’assurance chômage, art. 11 § 3', Unedic_2024_convention_11],
+    ],
+    Reglement2019: [
+      ['Décret n° 2019-797 du 26 juillet 2019, annexe A, règlement d’assurance chômage, art. 49', Reglement_chomage_2019_49],
+      ['Décret n° 2019-797 du 26 juillet 2019, annexe A, règlement d’assurance chômage, art. 50-1', Reglement_chomage_2019_50_1],
+    ],
+    Convention2017: [['Convention du 14 avril 2017 relative à l’assurance chômage, art. 4', Unedic_2017_4]],
+  }
   return {
     version: law.version,
-    sources: [...law.sources, ...texts.sources, ...textSources(asOf, [['Décision du conseil d’administration de l’AGS sur le taux de cotisation', Ags_taux]])],
-    baseCents: cents(base),
+    sources: [
+      ...law.sources,
+      ...textSources(asOf, textsOfRates[r.texteDesTaux.tag] ?? []),
+      ...textSources(asOf, [
+        ['Code du travail, art. L3253-18', Travail_l3253_18],
+        ['Décision du conseil d’administration de l’AGS sur le taux de cotisation', Ags_taux],
+      ]),
+    ],
+    baseCents: cents(r.assiette),
     employeeRateBp: 0,
-    employerRateBp: bp4(texts.rate),
+    employerRateBp: bp4(r.tauxEmployeur),
     employeeCents: 0,
-    employerCents: times(base, texts.rate),
+    employerCents: cents(r.contribution),
     agsRateBp: bp4(ags.taux),
-    agsCents: times(base, ags.taux),
+    agsCents: cents(ags.cotisation),
   }
 }
 
@@ -892,17 +870,13 @@ function apprenticeshipTax(asOf: string, payCents: number, elevenOrMore: boolean
 
 /**
  * The split of a réduction générale between the URSSAF and AGIRC-ARRCO (CSS art. D241-7, I): AGIRC-ARRCO takes the
- * part of the employer rate of pension and CEG on tranche 1 within the maximum of the coefficient.
- *
- * LAW-IN-KLEDG: the rate imputed on the URSSAF as the maximum of the coefficient less the AGIRC-ARRCO rate, rounded to
- * six decimals, fed into the imputation of D241-7; CSS art. D241-7, I, ANI du 17 novembre 2017 art. 35.
+ * part of the employer rate of pension and CEG on tranche 1 within the maximum of the coefficient
+ * (Securite_sociale_d241_7.RéductionRépartie).
  */
 function generalReductionSplit(asOf: string, reductionCents: number, fnal: Securite_sociale_d241_7.TauxFnal, pension: ComplementaryPension): Rule & { urssafCents: number; supplementaryPensionCents: number } {
   const law = rule(Securite_sociale_d241_7, 'CSS, art. D241-7', 'de la répartition de la réduction générale (CSS, art. D241-7)', asOf)
-  const day = date(asOf)
-  const maximum = rounded(Securite_sociale_d241_7.valeurMaximale({ dateAppreciationIn: day, fnalIn: fnal, sommeTauxEffectifsIn: absent }).valeurMaximale)
-  const urssaf = Math.max(Math.round((maximum - pension.generalReductionPercent / 100) * 1_000_000) / 1_000_000, 0)
-  const r = Securite_sociale_d241_7.imputation({ dateAppreciationIn: day, reductionIn: money(reductionCents, 'reductionCents'), tauxRecouvrementIn: decimal(urssaf), valeurMaximaleIn: decimal(maximum) })
+  const r = Securite_sociale_d241_7.reductionRepartie({ dateAppreciationIn: date(asOf), fnalIn: fnal, sommeTauxEffectifsIn: absent, reductionIn: money(reductionCents, 'reductionCents') })
+  if (!r.applicable) throw unknownRule('de la répartition de la réduction générale (CSS, art. D241-7)', asOf)
   return { version: law.version, sources: [...law.sources, ...pension.sources], urssafCents: cents(r.partRecouvrement), supplementaryPensionCents: cents(r.partRetraiteComplementaire) }
 }
 

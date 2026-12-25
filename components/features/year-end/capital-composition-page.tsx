@@ -14,16 +14,11 @@ import { docsUrl } from '@/lib/docs-links'
 import { plural } from '@/lib/utils/plural'
 import type { CapitalCompositionReport } from '@/lib/reports/capital-composition/get-capital-composition.service'
 import { euros, useJson } from './shared'
-import * as F2033F2025 from '@kledg/law/F2033_2025_2033_f'
-import * as F2033F2026 from '@kledg/law/F2033_2026_2033_f'
-import * as F2059F2025 from '@kledg/law/F2050_2025_2059_f'
-import * as F2059F2026 from '@kledg/law/F2050_2026_2059_f'
+import * as F2033F from '@kledg/law/F2033_2033_f'
+import * as F2059F from '@kledg/law/F2050_2059_f'
+import { holdsMillesime } from '@/lib/law/millesime'
 import { integer, percentOf } from '@kledg/law/valeurs'
 import { formatBp, lawToday } from '@/lib/utils/law-format'
-
-// LAW-IN-KLEDG: the millésimes of the 2033-F-SD and 2059-F-SD held (2025 and 2026), each to its module
-const F2033F: Record<number, { compositionDuCapital: typeof F2033F2026.compositionDuCapital }> = { 2025: { compositionDuCapital: F2033F2025.compositionDuCapital }, 2026: { compositionDuCapital: F2033F2026.compositionDuCapital } }
-const F2059F: Record<number, { compositionDuCapital: typeof F2059F2026.compositionDuCapital }> = { 2025: { compositionDuCapital: F2059F2025.compositionDuCapital }, 2026: { compositionDuCapital: F2059F2026.compositionDuCapital } }
 
 /**
  * The share of the capital from which an associate is listed on the 2033-F
@@ -32,9 +27,9 @@ const F2059F: Record<number, { compositionDuCapital: typeof F2059F2026.compositi
  * millésime are not held or do not agree.
  */
 function listingThreshold(millesime: number): string | null {
-  const simplified = F2033F[millesime]?.compositionDuCapital({ ligne901In: integer(0), ligne902In: integer(0), ligne903In: integer(0), ligne904In: integer(0), detentionsIn: [] })
-  const normal = F2059F[millesime]?.compositionDuCapital({ ligneP1In: integer(0), ligneP3In: integer(0), ligneP2In: integer(0), ligneP4In: integer(0), detentionsIn: [] })
-  if (!simplified || !normal) return null
+  if (!holdsMillesime(F2033F, millesime) || !holdsMillesime(F2059F, millesime)) return null
+  const simplified = F2033F.compositionDuCapital({ millesimeIn: integer(millesime), ligne901In: integer(0), ligne902In: integer(0), ligne903In: integer(0), ligne904In: integer(0), detentionsIn: [] })
+  const normal = F2059F.compositionDuCapital({ millesimeIn: integer(millesime), ligneP1In: integer(0), ligneP3In: integer(0), ligneP2In: integer(0), ligneP4In: integer(0), detentionsIn: [] })
   const first = Math.round(percentOf(simplified.seuilDetention) * 100)
   return first === Math.round(percentOf(normal.seuilDetention) * 100) ? formatBp(first) : null
 }

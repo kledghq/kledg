@@ -99,14 +99,8 @@
         "Pcg_821_2.posteDuCompte",
         "Pcg_822_1.posteDuCompte",
         "Pcg_822_2.posteDuCompte",
-        "Pcg_811_7.annexeMicroEntreprise",
-        "Pcg_811_8.annexeRegimeSimplifie",
-        "Pcg_811_9.annexePetiteEntreprise",
-        "Ccom_d123_200.texteApplicable",
-        "Ccom_l123_16.texteApplicable",
-        "Ccom_l123_16.categorieEntreprise",
-        "Ccom_d123_200.seuils",
-        "Ccom_l123_16_1.dansLesSeuils",
+        "Pcg_811_6.annexeSelonLEntite",
+        "Ccom_l123_16.tailleDeLEntreprise",
         "Pcg_811_5.presentationDesComptes",
         "Pcg_1211_12.resultat"
       ]

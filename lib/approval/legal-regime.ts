@@ -34,13 +34,10 @@
  */
 
 import * as Ccom_l223_1 from '@kledg/law/Ccom_l223_1'
-import * as Ccom_l223_26 from '@kledg/law/Ccom_l223_26'
 import * as Ccom_l223_27 from '@kledg/law/Ccom_l223_27'
 import * as Ccom_l223_31 from '@kledg/law/Ccom_l223_31'
-import * as Ccom_l225_100 from '@kledg/law/Ccom_l225_100'
 import * as Ccom_l227_1 from '@kledg/law/Ccom_l227_1'
 import * as Ccom_l227_9 from '@kledg/law/Ccom_l227_9'
-import * as Ccom_l232_22 from '@kledg/law/Ccom_l232_22'
 import * as Ccom_l232_23 from '@kledg/law/Ccom_l232_23'
 import * as Ccom_r221_3 from '@kledg/law/Ccom_r221_3'
 import * as Ccom_r223_18 from '@kledg/law/Ccom_r223_18'
@@ -55,6 +52,7 @@ import * as Civil_1856 from '@kledg/law/Civil_1856'
 import * as Decret_78_704_40 from '@kledg/law/Decret_78_704_40'
 import * as Decret_78_704_41 from '@kledg/law/Decret_78_704_41'
 import { date, integer, isoDate, textInForce } from '@kledg/law/valeurs'
+import { APPROVAL_FORME, type ApprovalDeadlineForm } from './approval-deadline'
 import { SOURCES, type LegalSource } from './sources'
 
 export const APPROVAL_FORMS = ['SARL', 'EURL', 'SAS', 'SASU', 'SA', 'SCI'] as const
@@ -91,7 +89,7 @@ export interface ApprovalRegime {
   /**
    * Filed with the greffe after approval (L232-22, L232-23); never for a
    * société civile. The deadline, and whether filing is due on the day,
-   * come from @kledg/law (Ccom_l232_22, Ccom_l232_23, lib/deadlines/engine.ts); this
+   * come from @kledg/law (Ccom_l232_23.depotSelonLaForme, lib/deadlines/engine.ts); this
    * flag tells the screen which documents to show.
    */
   filing: { required: boolean; sources: LegalSource[] }
@@ -106,17 +104,23 @@ export interface ApprovalRegime {
 }
 
 /**
- * Whether the approved accounts are filed with the greffe: L232-22 for a
- * SARL or an EURL ('SARL', Ccom_l232_22), L232-23 for a société par actions
- * ('SA', Ccom_l232_23), read on the approval day (the deadline itself is
- * computed from that day, lib/deadlines/engine.ts). Both articles make every
- * such company file, so the filing is due on any day one of their versions
- * holds. A société civile is under none of these articles (SCI below).
+ * Whether the approved accounts are filed with the greffe, read on the
+ * approval day (the deadline itself is computed from that day,
+ * lib/deadlines/engine.ts). A société civile is under none of these
+ * articles (SCI below).
  */
-// LAW-IN-KLEDG: every SARL and société par actions files its accounts while L232-22 and L232-23 are in force (C. com. L232-22, L232-23)
-function filingRequired(form: 'SARL' | 'SA', asOf: string): boolean {
-  if (!textInForce(form === 'SARL' ? Ccom_l232_22 : Ccom_l232_23, asOf)) throw new Error(`Kledg ne connaît pas la règle de dépôt des comptes (C. com. art. L232-22 et L232-23) en vigueur le ${asOf}.`)
-  return true
+/** The accounts of the form are filed (`Ccom_l232_23.depotSelonLaForme`: L232-22 SARL, L232-23 sociétés par actions); throws on a day @kledg/law holds no version of the article. */
+function filingRequired(form: ApprovalDeadlineForm, asOf: string): boolean {
+  const r = Ccom_l232_23.depotSelonLaForme({
+    dateAppreciationIn: date(asOf),
+    formeIn: APPROVAL_FORME[form](),
+    associesTousAResponsabiliteLimiteeIn: false,
+    depotElectroniqueIn: false,
+    titresAdmisAuxNegociationsIn: false,
+    soumiseAuxInformationsDeDurabiliteIn: false,
+  })
+  if (!r.applicable) throw new Error(`Kledg ne connaît pas la règle de dépôt des comptes (C. com. art. L232-22 et L232-23) en vigueur le ${asOf}.`)
+  return r.depotObligatoire
 }
 
 /** Calendar days from one ISO day to a later one. */
@@ -295,34 +299,29 @@ const MAJORITY_OF: Record<ApprovalBody, MajorityRule> = {
   ordinary_general_meeting: 'sa',
 }
 
-/**
- * Who approves the accounts of a commercial form, read on the closing day:
- * the assembly of L223-26 (Ccom_l223_26.regimeApprobation), the associé
- * unique of L223-31 (Ccom_l223_31.regimeApprobation), the assemblée générale
- * ordinaire of L225-100 (Ccom_l225_100.regimeApprobation), the organe of
- * L227-9 (Ccom_l227_9.regimeApprobation). `fallback` before the first
- * version the module holds.
- */
-// LAW-IN-KLEDG: the article of the legal form that sets who approves the accounts (C. com. L223-26, L223-31, L225-100, L227-9)
+/** The approval body of `Ccom_l227_9.approbationSelonLaForme`. */
+const BODY_OF: Record<Ccom_l227_9.OrganeDApprobation['tag'], ApprovalBody | null> = {
+  AucunOrgane: null,
+  AssembleeDesAssocies: 'associates_meeting',
+  AssocieUniqueDeLaSociete: 'sole_associate',
+  AssembleeGeneraleOrdinaire: 'ordinary_general_meeting',
+  CollectiviteDesAssociesSelonLesStatuts: 'associates_collectively',
+}
+
+/** Who approves the accounts of the form on the closing day (`Ccom_l227_9.approbationSelonLaForme`; `fallback` before the first version held), and whether its decisions go in a register (L223-31, L227-9 `regimeApprobation`). */
 function decidingBodyOf(form: 'SARL' | 'EURL' | 'SA' | 'SAS' | 'SASU', closing: string, fallback: ApprovalBody): { decidingBody: string; majority: MajorityRule; decisionsRegister: boolean | null } {
   const d = { dateAppreciationIn: date(closing) }
-  let law: { body: ApprovalBody; register: boolean } | null = null
-  if (form === 'SARL') {
-    const r = Ccom_l223_26.regimeApprobation(d)
-    if (r.applicable && r.enAssemblee) law = { body: 'associates_meeting', register: false }
-  } else if (form === 'EURL') {
-    const r = Ccom_l223_31.regimeApprobation(d)
-    if (r.applicable) law = { body: 'sole_associate', register: r.registreDesDecisions }
-  } else if (form === 'SA') {
-    const r = Ccom_l225_100.regimeApprobation(d)
-    if (r.applicable && r.assembleeGeneraleOrdinaire) law = { body: 'ordinary_general_meeting', register: false }
-  } else if (textInForce(Ccom_l227_9, closing)) {
-    const r = Ccom_l227_9.regimeApprobation({ ...d, associeUniqueIn: form === 'SASU' })
-    law = { body: r.organe.tag === 'AssocieUnique' ? 'sole_associate' : 'associates_collectively', register: r.registreDesDecisions }
-  }
+  const sole = form === 'EURL' || form === 'SASU'
+  const r = Ccom_l227_9.approbationSelonLaForme({ ...d, formeIn: APPROVAL_FORME[form](), associeUniqueIn: sole })
+  const found = r.applicable ? BODY_OF[r.organe.tag] : null
+  const register =
+    found === null ? null
+    : r.article.tag === 'ArticleL223_31' ? Ccom_l223_31.regimeApprobation(d).registreDesDecisions
+    : r.article.tag === 'ArticleL227_9' ? Ccom_l227_9.regimeApprobation({ ...d, associeUniqueIn: sole }).registreDesDecisions
+    : false
   // LAW-MISSING: the deciding body before the versions @kledg/law holds, C. com. L223-26, L223-31, L225-100, L227-9
-  const body = law?.body ?? fallback
-  return { decidingBody: DECIDING_BODY[body], majority: MAJORITY_OF[body], decisionsRegister: law?.register ?? null }
+  const body = found ?? fallback
+  return { decidingBody: DECIDING_BODY[body], majority: MAJORITY_OF[body], decisionsRegister: register }
 }
 
 const regimes = (asOf: string, closing: string): Record<ApprovalForm, () => Omit<ApprovalRegime, 'legalType'>> => {
@@ -358,7 +357,7 @@ const regimes = (asOf: string, closing: string): Record<ApprovalForm, () => Omit
       convocation: null,
       register: { text: eurl().registerText, sources: [SOURCES.L223_31, SOURCES.R223_26] },
       managementReport: 'unless_small',
-      filing: { required: filingRequired('SARL', asOf), sources: [SOURCES.L232_22] },
+      filing: { required: filingRequired('EURL', asOf), sources: [SOURCES.L232_22] },
       filingWorthApproval: {
         condition:
           "Quand l'associé unique est le seul gérant, le dépôt au greffe de l'inventaire et des comptes annuels signés dans le délai d'approbation vaut approbation, sans inscrire le récépissé au registre. La décision d'affectation du résultat reste à déposer.",
@@ -383,7 +382,7 @@ const regimes = (asOf: string, closing: string): Record<ApprovalForm, () => Omit
       },
       register: { text: 'Registre des décisions collectives prévu par les statuts.', sources: [SOURCES.L227_9] },
       managementReport: 'unless_small',
-      filing: { required: filingRequired('SA', asOf), sources: [SOURCES.L232_23] },
+      filing: { required: filingRequired('SAS', asOf), sources: [SOURCES.L232_23] },
       filingWorthApproval: null,
       attendanceSheet: 'meeting_only',
       regulatedAgreements: { article: 'L. 227-10', sources: [SOURCES.L227_10] },
@@ -404,7 +403,7 @@ const regimes = (asOf: string, closing: string): Record<ApprovalForm, () => Omit
         sources: [SOURCES.L227_9],
       },
       managementReport: 'unless_small',
-      filing: { required: filingRequired('SA', asOf), sources: [SOURCES.L232_23] },
+      filing: { required: filingRequired('SASU', asOf), sources: [SOURCES.L232_23] },
       filingWorthApproval: {
         condition:
           "Quand l'associé unique, personne physique, est le président, le dépôt au greffe de l'inventaire et des comptes annuels signés dans le délai d'approbation vaut approbation, sans inscrire le récépissé au registre. La décision d'affectation du résultat reste à déposer.",

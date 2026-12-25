@@ -22,15 +22,14 @@ import * as Ccom_l223_31 from '@kledg/law/Ccom_l223_31'
 import * as Ccom_l225_37 from '@kledg/law/Ccom_l225_37'
 import * as Ccom_l227_9 from '@kledg/law/Ccom_l227_9'
 import * as Ccom_l232_1 from '@kledg/law/Ccom_l232_1'
+import * as Ccom_l232_10 from '@kledg/law/Ccom_l232_10'
 import * as Ccom_l232_25 from '@kledg/law/Ccom_l232_25'
-import * as Ccom_r223_20 from '@kledg/law/Ccom_r223_20'
 import * as Ccom_r223_22 from '@kledg/law/Ccom_r223_22'
 import * as Ccom_r223_36 from '@kledg/law/Ccom_r223_36'
 import * as Ccom_r225_69 from '@kledg/law/Ccom_r225_69'
 import * as Ccom_r225_101 from '@kledg/law/Ccom_r225_101'
 import * as Ccom_r225_166 from '@kledg/law/Ccom_r225_166'
 import * as Civil_1853 from '@kledg/law/Civil_1853'
-import * as Decret_78_704_40 from '@kledg/law/Decret_78_704_40'
 import * as Cgi_158 from '@kledg/law/Cgi_158'
 import { date, integer, isoDate, textInForce, UNIT, int, money } from '@kledg/law/valeurs'
 import * as Cgi206 from '@kledg/law/Cgi_206'
@@ -254,14 +253,14 @@ export interface ApprovalPack {
      */
     paymentDelays: (PaymentDelays & { auditorAttestation: boolean; sources: LegalSource[] }) | null
     /**
-     * C. com. L233-6, L233-13, L233-15 (participationsDisclosure of @kledg/law): the stakes to mention, the holders of
+     * C. com. L233-6, L233-13, L233-15 (Ccom_l233_15.tableau, Ccom_l233_13.detenteur, Ccom_l233_6.priseDeParticipation of @kledg/law): the stakes to mention, the holders of
      * the capital the report names, whether the annexe carries the table of subsidiaries and participations.
      */
     disclosure: ParticipationsDisclosureView | null
   }
-  /** Commissaire aux comptes of a SAS or SASU (auditorRequired of @kledg/law); null for the other forms. */
+  /** Commissaire aux comptes of a SAS or SASU (Ccom_l227_9_1.designation, Ccom_l821_43.designationGroupe, Ccom_l823_2_2.designationGroupe of @kledg/law); null for the other forms. */
   auditor: AuditorView | null
-  /** Documents de gestion prévisionnelle of the next exercice (provisionalDocuments of @kledg/law); null when no rule is held. */
+  /** Documents de gestion prévisionnelle of the next exercice (Ccom_r232_2.assujettissement, Ccom_l232_2.documents, Ccom_r232_3.delais of @kledg/law); null when no rule is held. */
   provisionalDocuments: ProvisionalDocumentsView | null
   confidentiality: { choices: ConfidentialityChoice[]; chosen: ConfidentialityOption }
   resolutions: PackResolution[]
@@ -298,28 +297,22 @@ export function reportDayOf(context: Pick<ApprovalContext, 'today' | 'fiscalYear
   return context.today > afterClosing ? context.today : afterClosing
 }
 
-/** The convening rule of each form with an assembly; none for a SAS (statuts). */
-const CONVENING_FORM: Partial<Record<ApprovalRegime['form'], 'sarl' | 'sa' | 'civile'>> = { SARL: 'sarl', SA: 'sa', SCI: 'civile' }
+/** The legal form of each form with an assembly convened; none for a SAS (statuts). */
+const CONVENING_FORM: Partial<Record<ApprovalRegime['form'], () => Ccom_l232_10.FormeSociale>> = {
+  SARL: () => Ccom_l232_10.FormeSociale.SocieteAResponsabiliteLimitee(UNIT),
+  SA: () => Ccom_l232_10.FormeSociale.SocieteAnonyme(UNIT),
+  SCI: () => Ccom_l232_10.FormeSociale.SocieteCivile(UNIT),
+}
 
 /**
- * Last day to convene a meeting held on `meetingDate`, and the delay: C. com. R223-20 for a
- * SARL (Ccom_r223_20.convocation), R225-69 for an SA on first or later call
- * (Ccom_r225_69.convocation), décret 78-704 art. 40 for a société civile
- * (Decret_78_704_40.convocation); null before the first version held.
+ * Last day to convene a meeting held on `meetingDate`, and the delay, by the
+ * article of the form (`Ccom_r225_69.convocationSelonLaForme`: C. com.
+ * R223-20 SARL, R225-69 SA on first or later call, décret 78-704 art. 40
+ * société civile); null before the first version held.
  */
-// LAW-IN-KLEDG: the convening article of the form (C. com. R223-20 SARL, R225-69 SA, décret 78-704 art. 40 société civile)
-function conveningOf(form: 'sarl' | 'sa' | 'civile', meetingDate: string, secondCall: boolean): { lastDay: string; minDays: number } | null {
-  const d = date(meetingDate)
-  if (form === 'sarl') {
-    const r = Ccom_r223_20.convocation({ dateAppreciationIn: d, decesDuGerantUniqueIn: false })
-    return r.applicable ? { lastDay: isoDate(r.dernierJourDEnvoi), minDays: Number(r.delaiJours) } : null
-  }
-  if (form === 'sa') {
-    const r = Ccom_r225_69.convocation({ dateAppreciationIn: d, convocationSuivanteIn: secondCall, offrePubliqueIn: false })
-    return r.applicable ? { lastDay: isoDate(r.dernierJourDeConvocation), minDays: Number(r.delaiJours) } : null
-  }
-  const r = Decret_78_704_40.convocation({ dateAppreciationIn: d })
-  return r.applicable ? { lastDay: isoDate(r.dernierJourDEnvoi), minDays: Number(r.delaiJours) } : null
+function conveningOf(forme: Ccom_l232_10.FormeSociale, meetingDate: string, secondCall: boolean): { lastDay: string; minDays: number } | null {
+  const r = Ccom_r225_69.convocationSelonLaForme({ dateAppreciationIn: date(meetingDate), formeIn: forme, associeUniqueIn: false, convocationSuivanteIn: secondCall })
+  return r.applicable ? { lastDay: isoDate(r.dernierJour), minDays: Number(r.delaiJours) } : null
 }
 
 /** The size category as C. com. L123-16 names it (Ccom_l123_16.Categorie). */
@@ -351,13 +344,12 @@ function managementReportLaw(asOf: string, category: SizeCategory, excludedEntit
   }
 }
 
-/** Publicity of the decision on equity below half the capital: C. com. R223-36 for a SARL (Ccom_r223_36.publicite), R225-166 for an SA or SAS (Ccom_r225_166.publicite); null before the first version held. */
-// LAW-IN-KLEDG: the publicity article of the form (C. com. R223-36 SARL, R225-166 SA and SAS through L227-1)
+/** Publicity of the decision on equity below half the capital, by the article of the form (`Ccom_r225_166.publiciteSelonLaForme`: C. com. R223-36 SARL, R225-166 SA, and SAS through L227-1); null before the first version held. */
 function equityPublicity(form: 'SARL' | 'SA' | 'SAS', asOf: string): { legalNotice: boolean; filingAtGreffe: boolean; rcsRegistration: boolean; sources: LegalSource[] } | null {
-  const input = { dateAppreciationIn: date(asOf), capitauxPropresInferieursALaMoitieIn: true }
-  const r = form === 'SARL' ? Ccom_r223_36.publicite(input) : Ccom_r225_166.publicite(input)
-  if (!r.applicable) return null
-  const source = form === 'SARL' ? textSource('Code de commerce, art. R223-36', Ccom_r223_36, asOf) : textSource('Code de commerce, art. R225-166', Ccom_r225_166, asOf)
+  const forme = form === 'SARL' ? Ccom_l232_10.FormeSociale.SocieteAResponsabiliteLimitee(UNIT) : form === 'SA' ? Ccom_l232_10.FormeSociale.SocieteAnonyme(UNIT) : Ccom_l232_10.FormeSociale.SocieteParActionsSimplifiee(UNIT)
+  const r = Ccom_r225_166.publiciteSelonLaForme({ dateAppreciationIn: date(asOf), formeIn: forme, capitauxPropresInferieursALaMoitieIn: true })
+  if (!r.applicable || r.article.tag === 'AucunArticle') return null
+  const source = r.article.tag === 'ArticleR223_36' ? textSource('Code de commerce, art. R223-36', Ccom_r223_36, asOf) : textSource('Code de commerce, art. R225-166', Ccom_r225_166, asOf)
   return { legalNotice: r.annonceLegale, filingAtGreffe: r.depotAuGreffe, rcsRegistration: r.inscriptionAuRcs, sources: source ? [source] : [] }
 }
 
@@ -599,7 +591,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const resultCents = context.balances.resultCents
 
   // Size category (L123-16, L230-1, D123-200): the average headcount of the exercice computed from the contracts of the
-  // payroll (lib/annexe/headcount.ts, annualHeadcount and monthlyHeadcountShare of @kledg/law), else the one entered.
+  // payroll (lib/annexe/headcount.ts, Securite_sociale_r130_1.effectifAnnuel and Securite_sociale_r130_1.partDuSalarie of @kledg/law), else the one entered.
   const employees = context.companyFacts?.averageHeadcount ?? details.size.employees
   const previousEmployees = context.companyFacts?.previousAverageHeadcount ?? employees
   // Thresholds of the opening day of the year, revenue brought to twelve months (L123-16 "sur une base annuelle")
@@ -721,7 +713,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   // Last day to convene (conveningOf: R223-20 SARL, R225-69 SA on first or later call, décret 78-704
   // art. 40 société civile); a SAS follows its statuts
   const conveningForm = regime && mode !== 'sole' ? CONVENING_FORM[regime.form] : undefined
-  const convening = conveningForm && meetingDate ? conveningOf(conveningForm, meetingDate, details.meeting.secondCall) : null
+  const convening = conveningForm && meetingDate ? conveningOf(conveningForm(), meetingDate, details.meeting.secondCall) : null
   const convocation = writtenReceipt ?? convening?.lastDay ?? null
   const approvalNote = !regime
     ? ''

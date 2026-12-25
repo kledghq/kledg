@@ -31,13 +31,13 @@ import {
   type SimplifiedAssetColumn,
 } from './fixed-asset-forms'
 import { lawEuros, wholeEuros } from '@/lib/liasse/cells'
-import { depreciationCharges, depreciationDecreases, depreciationTable, fixedAssetDecreases, fixedAssetIncreases, fixedAssetsTable, type TableRow } from '@kledg/law'
+import { tableauDesAmortissements, tableauDesImmobilisations, type Ligne, type Mouvements } from '@kledg/law/Pcg_832_1'
+import { augmentationsDesImmobilisations, diminutionsDesAmortissements, diminutionsDesImmobilisations, dotationsAuxAmortissements } from '@kledg/law/Pcg_832_2'
 import * as Cgi219 from '@kledg/law/Cgi_219'
-import { UNIT, date, percentOf, textInForce, money } from '@kledg/law/valeurs'
-import * as F2033C2025 from '@kledg/law/F2033_2025_2033_c'
-import * as F2033C2026 from '@kledg/law/F2033_2026_2033_c'
-import * as F2059A2025 from '@kledg/law/F2050_2025_2059_a'
-import * as F2059A2026 from '@kledg/law/F2050_2026_2059_a'
+import { UNIT, cents, date, percentOf, textInForce, money } from '@kledg/law/valeurs'
+import * as F2033C from '@kledg/law/F2033_2033_c'
+import * as F2059A from '@kledg/law/F2050_2059_a'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { LIASSE_GRIDS, OTHER_GAIN_ROWS, centsAt, type LiasseAnswers } from '@/lib/liasse/answers'
 import { accountMovements, amountOf, depreciationRows, fixedAssetFormsNotice, form2033cRows, form2054Components, form2054Rows, type FormRow, type LedgerLine } from './movements'
@@ -238,11 +238,11 @@ export interface FixedAssetReport {
   components2054: Array<{ box: string; label: string; euros: number | null }>
   form2055: FormRow<DepreciationColumn>[]
   form2033c: { assets: FormRow<SimplifiedAssetColumn>[]; depreciation: FormRow<DepreciationColumn>[] }
-  /** Totals by rubrique for the annexe (PCG art. 832-1, fixedAssetsTable of @kledg/law). */
+  /** Totals by rubrique for the annexe (PCG art. 832-1, `Pcg_832_1.tableauDesImmobilisations`). */
   rubriques: Array<{ rubrique: 'intangible' | 'tangible' | 'financial'; label: string; openingCents: number; increaseCents: number; decreaseCents: number; closingCents: number }>
-  /** Total of the table of the fixed assets of the annexe (fixedAssetsTable). */
+  /** Total of the table of the fixed assets of the annexe (`Pcg_832_1.tableauDesImmobilisations`). */
   rubriquesTotal: TableRow
-  /** Total of the table of the depreciation of the annexe (PCG art. 832-1, depreciationTable of @kledg/law). */
+  /** Total of the table of the depreciation of the annexe (PCG art. 832-1, `Pcg_832_1.tableauDesAmortissements`). */
   depreciationTotal: TableRow
   impairmentCents: number
   disposals: DisposalReport
@@ -268,17 +268,13 @@ function isLongTermColumn(asOf: string): '0' | '19' {
   throw new Error(`Le taux des plus-values à long terme des titres de participation (${rateBp / 100} %) n'a pas de colonne sur le 2059-A-SD.`)
 }
 
-// LAW-IN-KLEDG: the millésimes of the 2033-C-SD and 2059-A-SD held (2025 and 2026), each to its module
-const F2033C = { 2025: { plusValues: F2033C2025.plusValues }, 2026: { plusValues: F2033C2026.plusValues } }
-const F2059A = { 2025: { plusEtMoinsValues: F2059A2025.plusEtMoinsValues }, 2026: { plusEtMoinsValues: F2059A2026.plusEtMoinsValues } }
-
 /**
  * The millésime of the forms of a closing (liasseMillesimeOf) when Kledg
  * holds the 2059-A-SD, else the nearest one it holds; `notice` says so.
  */
 function gainsMillesime(asOf: string): { millesime: number; notice: string | null } {
   const wanted = liasseMillesimeOf(asOf)
-  const choice = nearestHeldMillesime(wanted, (m) => m in F2059A && m in F2033C)
+  const choice = nearestHeldMillesime(wanted, (m) => holdsMillesime(F2059A, m) && holdsMillesime(F2033C, m))
   if (!choice) throw new Error(`Kledg ne connaît pas les règles du formulaire 2059-A-SD (millésime ${wanted}).`)
   return { millesime: choice.millesime, notice: isOtherMillesime(choice) ? `${formHeading('2059-A-SD et 2033-C-SD', choice, 'Formulaires')}\u00a0: les totaux des cessions suivent ceux du millésime ${choice.millesime}.` : null }
 }
@@ -346,7 +342,8 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
   const inEuros = (value: number | null) => money((value ?? 0) * 100)
   const column = (pick: (r: DisposalRow) => number | null) => rows.map((r) => inEuros(pick(r)))
   const longTermAt = (rate: DisposalRow['longTermRate']) => column((r) => (r.longTermRate === rate ? r.euros.longTerm : 0))
-  const g33 = F2033C[millesime as keyof typeof F2033C].plusValues({
+  const g33 = F2033C.plusValues({
+    millesimeIn: millesimeIn(F2033C, millesime, '2033-C-SD'),
     valeursDActifIn: column((r) => r.euros.gross),
     amortissementsIn: column((r) => r.euros.depreciation),
     prixDeCessionIn: column((r) => r.euros.price),
@@ -383,7 +380,8 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
   })
   // Cadres A, B and C of 2059-A-SD: `plusEtMoinsValues` of the 2059-A module, on the lines in whole euros
   const other = (pick: (i: OtherGainItem) => number) => otherItems.map((i) => inEuros(pick(i)))
-  const g59 = F2059A[millesime as keyof typeof F2059A].plusEtMoinsValues({
+  const g59 = F2059A.plusEtMoinsValues({
+    millesimeIn: millesimeIn(F2059A, millesime, '2059-A-SD'),
     valeursDOrigineIn: column((r) => r.euros.gross),
     valeursNettesReevalueesIn: column((r) => r.euros.revaluedNet),
     amortissementsEnFranchiseIn: column((r) => r.euros.depreciation),
@@ -419,6 +417,19 @@ function check(id: string, label: string, booksCents: number, otherCents: number
   return { id, label, booksCents, otherCents, ok, message: ok ? null : explain(Math.abs(booksCents - otherCents)) }
 }
 
+/** A line of the tables of the annexe (PCG art. 832-1), in cents: opening, increases, decreases and "la somme algébrique des colonnes précédentes". */
+export interface TableRow {
+  openingCents: number
+  increasesCents: number
+  decreasesCents: number
+  closingCents: number
+}
+
+const tableRow = (l: Ligne): TableRow => ({ openingCents: cents(l.ouverture), increasesCents: cents(l.augmentations), decreasesCents: cents(l.diminutions), closingCents: cents(l.cloture) })
+
+/** The line of `Pcg_832_1.tableauDesImmobilisations` of each rubrique. */
+const RUBRIQUE_LINES = { intangible: 'incorporelles', tangible: 'corporelles', financial: 'financieres' } as const
+
 const RUBRIQUE_LABELS = { intangible: 'Immobilisations incorporelles', tangible: 'Immobilisations corporelles', financial: 'Immobilisations financières' } as const
 
 export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetReport {
@@ -440,35 +451,35 @@ export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetR
   const form2033c = { assets: form2033cRows(FORM_2033C_ASSETS, assets, asOf), depreciation: depreciationRows(FORM_2033C_DEPRECIATION, depreciation, asOf, '2033C') }
   const { startDate, endDate } = input.fiscalYear
 
-  // The tables of the annexe (PCG art. 832-1 and 832-2) from fixedAssetsTable and depreciationTable of @kledg/law
-  const assetMovements = (rubrique: 'intangible' | 'tangible' | 'financial') => {
+  // The tables of the annexe (PCG art. 832-1 and 832-2) from `Pcg_832_1.tableauDesImmobilisations` and `tableauDesAmortissements`
+  const assetMovements = (rubrique: 'intangible' | 'tangible' | 'financial'): Mouvements => {
     const lines = FORM_2054.filter((l) => l.kind === 'line' && l.rubrique === rubrique).map((l) => l.id)
     const sum = (column: AssetColumn) => lines.reduce((t, id) => t + amountOf(form2054, id, column), 0)
     return {
-      openingCents: sum('opening'),
+      ouverture: money(sum('opening')),
       // Kledg choice: the columns of the 2054 do not split the entries by origin (virements de l'actif circulant,
       // acquisitions, apports, créations of art. 832-2): the revaluations and the entries go in as acquisitions
-      increasesCents: fixedAssetIncreases({ transfersBetweenLinesCents: 0, fromCurrentAssetsCents: 0, acquisitionsCents: sum('revaluation') + sum('increase'), contributionsCents: 0, creationsCents: 0 }).increasesCents,
+      augmentations: augmentationsDesImmobilisations({ virementsDePosteAPosteIn: money(0), virementsProvenantDeLActifCirculantIn: money(0), acquisitionsIn: money(sum('revaluation') + sum('increase')), apportsIn: money(0), creationsIn: money(0) }).augmentationsDeLExercice,
       // Kledg choice: the 2054 column of the disposals also holds the scrapping and the transfers to the actif circulant
-      decreasesCents: fixedAssetDecreases({ transfersBetweenLinesCents: sum('transferOut'), toCurrentAssetsCents: 0, disposalsCents: sum('disposal'), demergersCents: 0, scrappedCents: 0 }).decreasesCents,
+      diminutions: diminutionsDesImmobilisations({ virementsDePosteAPosteIn: money(sum('transferOut')), virementsADestinationDeLActifCirculantIn: money(0), cessionsIn: money(sum('disposal')), scissionsIn: money(0), misesHorsServiceIn: money(0) }).diminutionsDeLExercice,
     }
   }
-  const assetTable = fixedAssetsTable({ intangible: assetMovements('intangible'), tangible: assetMovements('tangible'), financial: assetMovements('financial') })
+  const assetTable = tableauDesImmobilisations({ immobilisationsIncorporellesIn: assetMovements('intangible'), immobilisationsCorporellesIn: assetMovements('tangible'), immobilisationsFinancieresIn: assetMovements('financial') })
   const rubriques = (['intangible', 'tangible', 'financial'] as const).map((rubrique) => {
-    const row = assetTable[rubrique]
+    const row = tableRow(assetTable[RUBRIQUE_LINES[rubrique]])
     return { rubrique, label: RUBRIQUE_LABELS[rubrique], openingCents: row.openingCents, increaseCents: row.increasesCents, decreaseCents: row.decreasesCents, closingCents: row.closingCents }
   })
-  const depreciationMovements = (rubrique: 'intangible' | 'tangible' | 'financial') => {
+  const depreciationMovements = (rubrique: 'intangible' | 'tangible' | 'financial'): Mouvements => {
     const lines = FORM_2055.filter((l) => l.kind === 'line' && l.rubrique === rubrique).map((l) => l.id)
     const sum = (column: DepreciationColumn) => lines.reduce((t, id) => t + amountOf(form2055, id, column), 0)
     return {
-      openingCents: sum('opening'),
+      ouverture: money(sum('opening')),
       // Kledg choice: the books do not split the dotations by method (réévaluation, linéaire, autre, exceptionnel) nor the decreases by cause
-      increasesCents: depreciationCharges({ revaluationCents: 0, straightLineCents: sum('allowance'), otherMethodCents: 0, exceptionalCents: 0 }).chargesCents,
-      decreasesCents: depreciationDecreases({ transferredToCurrentAssetsCents: 0, disposedCents: sum('decrease'), scrappedCents: 0 }).decreasesCents,
+      augmentations: dotationsAuxAmortissements({ complementsLiesAUneReevaluationIn: money(0), surElementsAmortisSelonLeModeLineaireIn: money(sum('allowance')), surElementsAmortisSelonUnAutreModeIn: money(0), dotationsExceptionnellesIn: money(0) }).dotationsDeLExercice,
+      diminutions: diminutionsDesAmortissements({ elementsTransferesALActifCirculantIn: money(0), elementsCedesIn: money(sum('decrease')), elementsMisHorsServiceIn: money(0) }).diminutionsDeLExercice,
     }
   }
-  const depreciationTotal = depreciationTable({ intangible: depreciationMovements('intangible'), tangible: depreciationMovements('tangible'), financial: depreciationMovements('financial') }).total
+  const depreciationTotal = tableRow(tableauDesAmortissements({ immobilisationsIncorporellesIn: depreciationMovements('intangible'), immobilisationsCorporellesIn: depreciationMovements('tangible'), immobilisationsFinancieresIn: depreciationMovements('financial') }).total)
 
   const checks: ReportCheck[] = []
   const warnings: string[] = []
@@ -562,5 +573,5 @@ export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetR
   // The totals of 2054-SD and 2033-C-SD follow the nearest millésime @kledg/law holds (movements.ts)
   const formsNotice = fixedAssetFormsNotice(asOf)
   if (formsNotice) warnings.push(formsNotice)
-  return { fiscalYear: input.fiscalYear, form2054, components2054, form2055, form2033c, rubriques, rubriquesTotal: assetTable.total, depreciationTotal, impairmentCents: input.impairmentCents, disposals, checks, warnings }
+  return { fiscalYear: input.fiscalYear, form2054, components2054, form2055, form2033c, rubriques, rubriquesTotal: tableRow(assetTable.total), depreciationTotal, impairmentCents: input.impairmentCents, disposals, checks, warnings }
 }

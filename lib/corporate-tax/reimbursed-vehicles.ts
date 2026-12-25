@@ -19,16 +19,15 @@
  *   law-missing.ts `companyBorneMinorationSplit`.
  */
 
-import { type LawSource } from '@kledg/law'
 import * as CibsL421110 from '@kledg/law/Cibs_l421_110'
 import * as CibsL421111 from '@kledg/law/Cibs_l421_111'
 import { cents, date, integer, money, percentOf } from '@kledg/law/valeurs'
-import { textSources } from '@/lib/law/text-source'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import { companyBorneMinorationSplit } from './law-missing'
 import { mulDivRound } from './rules'
 
 /** The share of the taxes of a reimbursed vehicle for `yearlyKm` kilometres of its user in `year`; null when the law holds no rule that year (before 2022). */
-export function reimbursedShare(year: number, yearlyKm: number): { percent: number; sources: LawSource[] } | null {
+export function reimbursedShare(year: number, yearlyKm: number): { percent: number; sources: TextSource[] } | null {
   const asOf = `${year}-12-31`
   const law = CibsL421110.pourcentage({ dateAppreciationIn: date(asOf), distanceAnnuelleIn: integer(yearlyKm, 'yearlyKm') })
   return law.applicable ? { percent: percentOf(law.pourcentage), sources: textSources(asOf, [['CIBS, art. L421-110', CibsL421110]]) } : null
@@ -44,7 +43,7 @@ export interface ReimbursedMinoration {
   /** What is due on them after it, split between the two taxes. */
   co2Cents: number
   pollutantsCents: number
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** The minoration of art. L. 421-111 on the weighted taxes of the reimbursed vehicles of `year`; null when the law holds no rule that year. */

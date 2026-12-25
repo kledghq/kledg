@@ -53,7 +53,7 @@ describe('loans of related and associée enterprises from the register (CGI art.
   })
 })
 
-describe('art. 212, I through interestDeductionLimits of @kledg/law', () => {
+describe('art. 212, I through Cgi_212.interetsDUnPret, Cgi_212.interetsDesPrets, Cgi_212_bis.chargesFinancieresNettes of @kledg/law', () => {
   const base = { opening: '2026-01-01', closing: CLOSING, duration: YEAR, rateBp: null, capitalPaidUp: true as boolean | null, legalPersonAssociate: true }
 
   it('adds back the interest of a related current account above 4,48 %, and takes it out of art. 39, 1, 3°', () => {

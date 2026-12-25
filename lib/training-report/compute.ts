@@ -84,10 +84,10 @@ export interface FrameC {
   sharePercent: number | null
 }
 
-// LAW-IN-KLEDG: the frames of the bilan pédagogique et financier held for each millésime, and its cerfa number (cerfa 10443*17, notice 50199#17)
+// LAW-IN-KLEDG: the frames of the bilan pédagogique et financier held for each millésime, each to its modules (the cerfa number from their `formulaire`)
 export const BPF_FORMS = {
   2026: {
-    cerfa: 'cerfa n° 10443*17',
+    cerfa: `cerfa n° ${BpfC2026.formulaire.cerfa}`,
     cadreC: BpfC2026.cadreC,
     cadreD: BpfD2026.cadreD,
     comptesDuCadreD: BpfD2026.comptesDuCadreD,

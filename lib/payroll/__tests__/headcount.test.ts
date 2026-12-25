@@ -1,8 +1,8 @@
 /**
  * The headcount of the pay of a year (CSS art. L130-1, I: the average of the year before, R130-1) and the thresholds
- * it crosses, with the five consecutive years of L130-1, II, from the real results of headcountThresholds and
- * employerThresholds of @kledg/law; and the averages of the years from the contracts (annualHeadcount and
- * monthlyHeadcountShare through lib/annexe/headcount.ts).
+ * it crosses, with the five consecutive years of L130-1, II, from the real results of headcountThresholds (lib/payroll/headcount.ts) and
+ * Securite_sociale_l130_1.franchissementSeuil of @kledg/law; and the averages of the years from the contracts (Securite_sociale_r130_1.effectifAnnuel and
+ * Securite_sociale_r130_1.partDuSalarie through lib/annexe/headcount.ts).
  */
 
 import { describe, expect, it } from 'vitest'

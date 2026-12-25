@@ -4,8 +4,9 @@
  * the claims of natural persons not acting for professional needs, one for
  * every other case (a creditor acting for its business). Each arrêté from
  * the first semester of 2015 is a module of @kledg/law (`tauxInteretLegal`,
- * its article 1). The arrêté fixes the rate of the whole semester, the days
- * before its publication included. Pure and client-safe.
+ * its article 1); `Monetaire_et_financier_l313_2.tauxDeLInteretLegal` reads
+ * the one of the semester of a day. The arrêté fixes the rate of the whole
+ * semester, the days before its publication included. Pure and client-safe.
  */
 
 import * as Arrete_2014_12_23_964913_1 from '@kledg/law/Arrete_2014_12_23_964913_1'
@@ -32,6 +33,7 @@ import * as Arrete_2024_12_17_793726_1 from '@kledg/law/Arrete_2024_12_17_793726
 import * as Arrete_2025_06_19_783186_1 from '@kledg/law/Arrete_2025_06_19_783186_1'
 import * as Arrete_2025_12_15_165408_1 from '@kledg/law/Arrete_2025_12_15_165408_1'
 import * as Arrete_2026_06_26_341315_1 from '@kledg/law/Arrete_2026_06_26_341315_1'
+import * as CmfL3132 from '@kledg/law/Monetaire_et_financier_l313_2'
 import { date, decimalOf, type CDate, type Decimal } from '@kledg/law/valeurs'
 import type { TextSource } from '@/lib/law/text-source'
 import { LATE_PAYMENT_SOURCES } from './law-missing'
@@ -41,8 +43,7 @@ interface LegalInterestModule {
   readonly versions: Readonly<Record<string, { url: string | null } | undefined>>
 }
 
-// LAW-IN-KLEDG: the arrêtés fixing the legal interest rate of each semester, and the choice of the one in force on a day (CMF L313-2)
-/** The arrêtés, oldest first, with their module name. */
+/** The arrêtés, oldest first, with their module name: only to cite the arrêté of the semester `Monetaire_et_financier_l313_2.tauxDeLInteretLegal` reads. */
 const LEGAL_INTEREST_ARRETES: ReadonlyArray<readonly [string, LegalInterestModule]> = [
   ['Arrete_2014_12_23_964913_1', Arrete_2014_12_23_964913_1],
   ['Arrete_2015_06_24_785042_1', Arrete_2015_06_24_785042_1],
@@ -88,20 +89,18 @@ export interface LegalInterestRate {
   sources: TextSource[]
 }
 
-/** The legal interest rates of the semester of `day`; null for a semester whose arrêté @kledg/law does not hold (before 2015, or not yet published). */
+/** The legal interest rates of the semester of `day` (`Monetaire_et_financier_l313_2.tauxDeLInteretLegal`); null for a semester whose arrêté @kledg/law does not hold (before 2015, or not yet published). */
 export function legalInterestRateOn(day: string): LegalInterestRate | null {
-  const asOf = date(day)
-  for (const [name, module] of LEGAL_INTEREST_ARRETES) {
-    const r = module.tauxInteretLegal({ dateAppreciationIn: asOf })
-    if (!r.enVigueur) continue
-    const url = Object.values(module.versions)[0]?.url
-    return {
-      privateIndividualRate: r.tauxParticuliers,
-      otherCasesRate: r.tauxAutresCas,
-      sources: [...(url ? [{ label: arreteLabel(name), url }] : []), LATE_PAYMENT_SOURCES.CMF_L313_2],
-    }
+  const r = CmfL3132.tauxDeLInteretLegal({ dateAppreciationIn: date(day) })
+  if (!r.enVigueur) return null
+  // The arrêté cited: the one that fixes the rates of the semester
+  const found = LEGAL_INTEREST_ARRETES.find(([, module]) => module.tauxInteretLegal({ dateAppreciationIn: r.debutSemestre }).enVigueur)
+  const url = found ? Object.values(found[1].versions)[0]?.url : null
+  return {
+    privateIndividualRate: r.tauxParticuliers,
+    otherCasesRate: r.tauxAutresCas,
+    sources: [...(found && url ? [{ label: arreteLabel(found[0]), url }] : []), LATE_PAYMENT_SOURCES.CMF_L313_2],
   }
-  return null
 }
 
 /** A rate of @kledg/law (0.1215) in basis points (1215). */

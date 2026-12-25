@@ -13,10 +13,9 @@
  * on the client.
  */
 
-import type { LawSource } from '@kledg/law'
 import * as Cgi1738 from '@kledg/law/Cgi_1738'
 import { cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
-import { textSources } from '@/lib/law/text-source'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import { declarationKindOf, type TrackerRecord } from './status'
 import { ELECTRONIC_FILING_RULES, ELECTRONIC_MEANS_SOURCES, ELECTRONIC_PAYMENT_RULES } from './law-missing'
 import type { Deadline } from '@/lib/deadlines/types'
@@ -47,7 +46,7 @@ export interface ElectronicMeans {
   surcharge: { surchargeCents: number; reason: 'filing' | 'payment' } | null
   /** In French: the duty, and the surcharge when it applies. */
   message: string | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const euros = (cents: number) => `${(cents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`

@@ -1,7 +1,7 @@
 /**
  * The refund claim of the VAT paid in other member states (CGI art. 289 D):
  * one claim per state, its last day, the minimum and the copies the law
- * asks (euVatRefundClaim of @kledg/law, through
+ * asks (Cgi_289_d.demande, Cgian2_242_0_r.demande, Cgian2_242_0_t.periode of @kledg/law, through
  * lib/vat-returns/eu-vat-refund.service.ts). fetch is mocked.
  */
 

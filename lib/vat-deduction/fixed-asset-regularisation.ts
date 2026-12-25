@@ -55,7 +55,6 @@
  * whose definitive coefficient is the reference to record on the asset.
  */
 
-import { vatAccountsFor } from '@kledg/law'
 import * as Cgian2207 from '@kledg/law/Cgian2_207'
 import * as CibsL22324 from '@kledg/law/Cibs_l223_24'
 import * as CibsL22325 from '@kledg/law/Cibs_l223_25'
@@ -80,6 +79,7 @@ import * as CibsL23131 from '@kledg/law/Cibs_l231_31'
 import { Decimal, UNIT, cents, date, int, integer, isoDate, money, textInForce, type Versioned } from '@kledg/law/valeurs'
 import { ValidationError } from '@/lib/accounting/errors'
 import { chartAccount, listedAccount } from '@/lib/accounting/pcg-labels'
+import { vatAccount } from '@/lib/invoices/law-accounts'
 import { deductibleAtPercent, deductionPercent } from './rules'
 
 /** Coefficients of a good, in whole percents (each already rounded up, CGI ann. II art. 206, V, 2). */
@@ -346,7 +346,7 @@ export interface DisposalVatRegularisation {
  * The global regularisation of art. 207, III for an exit on `disposalDate`
  * (until 2026-12-31). Null when the exit is from 2027 (CIBS, not computed),
  * the VAT borne is unknown, or the period is over. `exempted`: a transfer of
- * a universality of CGI art. 257 bis (vatBusinessTransfer of @kledg/law), for
+ * a universality of CGI art. 257 bis (Cibs_l211_108.transmissionActivite, Cgi_257_bis.transmissionUniversalite of @kledg/law), for
  * which art. 207, III, 4 makes no regularisation.
  */
 export function disposalVatRegularisation(asset: VatFollowedAsset, disposalDate: string, event: DisposalVatEvent, exempted = false): DisposalVatRegularisation | null {
@@ -634,16 +634,15 @@ export function cibsChangeOfUseRegularisation(asset: VatFollowedAsset, day: stri
  * deduction, corrected by the regularisations of art. 207).
  */
 export const FIXED_ASSET_VAT_ACCOUNTS = {
-  vat: chartAccount(vatSubdivision('deductibleFixedAssets')),
+  vat: chartAccount(vatSubdivision('DeductibleSurImmobilisations')),
   income: listedAccount('758'),
   charge: listedAccount('6352'),
 } as const
 
-/** The subdivision of the list that `vatAccountsFor` names (PCG art. 1214-44 and art. 1121-1); throws when there is none (a bug). */
-function vatSubdivision(kind: 'deductibleFixedAssets'): { number: string; label: string } {
-  const { subdivision } = vatAccountsFor(kind)
-  if (!subdivision) throw new Error(`PCG art. 1214-44 names no subdivision for ${kind}`)
-  return subdivision
+/** The subdivision of the list `Pcg_1214_44.compteDeTaxe` names (PCG art. 1214-44 and art. 1121-1, `vatAccount`); throws when there is none (a bug). */
+function vatSubdivision(taxe: 'DeductibleSurImmobilisations'): { number: string; label: string } {
+  const { root, label } = vatAccount(taxe)
+  return { number: root, label }
 }
 
 export interface VatRegularisationLine {
