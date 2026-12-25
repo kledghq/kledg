@@ -22,9 +22,9 @@ import { DoubtfulReceivablesQuerySchema, listDoubtfulReceivables } from '@/lib/p
 import { parseInput } from '@/lib/api/zod-fields'
 import { fromCents } from '@/lib/utils/money'
 import * as Cgi39 from '@kledg/law/Cgi_39'
-import { date, UNIT, textInForce } from '@kledg/law/valeurs'
-import * as Cgi272 from '@kledg/law/Cgi_272'
-import * as CibsL21414 from '@kledg/law/Cibs_l214_14'
+import { date, money, UNIT, textInForce } from '@kledg/law/valeurs'
+import { Evenement } from '@kledg/law/Cgi_272'
+import { recuperationTaxeImpaye } from '@kledg/law/Ordonnance_2025_1247_49'
 import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
 import { Rubrique } from '@kledg/law/Pcg_1212_28'
 import { dotation, Element } from '@kledg/law/Pcg_1221_68'
@@ -60,9 +60,8 @@ function doubtfulReceivableSources(asOf: string) {
   // The provisions of CGI art. 39, 1, 5° (Cgi_39.provisionDeductible), in force on the day
   if (Cgi39.texteApplicable({ dateAppreciationIn: date(asOf) }).texte.tag === 'AucunTexte') throw new Error(`CGI art. 39, 1, 5°: aucune règle de @kledg/law au ${asOf}`)
   const dateAppreciationIn = date(asOf)
-  // LAW-IN-KLEDG: VAT taken back on an irrecoverable receivable, CIBS art. L214-14 from 2027, CGI art. 272, 1 until 2026
-  const vat =
-    CibsL21414.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte' ? 'CIBS, art. L214-14' : Cgi272.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte' ? 'CGI, art. 272, 1' : null
+  const { code } = recuperationTaxeImpaye({ dateAppreciationIn, evenementIn: Evenement.CreanceDefinitivementIrrecouvrable(UNIT), factureRectifieeIn: true, accordDesPartiesIn: false, constatDuJugeIn: false, taxeIn: money(0) })
+  const vat = code.tag === 'AucunCode' ? null : code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L214-14' : 'CGI, art. 272, 1'
   if (vat === null) throw new Error(`TVA sur créance irrécouvrable: aucune règle de @kledg/law au ${asOf}`)
   return { provision: 'CGI, art. 39, 1, 5°', vat }
 }
