@@ -10,8 +10,14 @@
  * from @kledg/law with their figures (sourcesFor).
  */
 
-import { csgRate, selfEmployedCsgBase, selfEmployedHealthContribution, socialSecurityCeiling } from '@kledg/law'
-import { held } from '@/lib/corporate-tax/rules'
+import * as Securite_sociale_d136_5 from '@kledg/law/Securite_sociale_d136_5'
+import * as Securite_sociale_d621_1 from '@kledg/law/Securite_sociale_d621_1'
+import * as Securite_sociale_l136_3 from '@kledg/law/Securite_sociale_l136_3'
+import * as Securite_sociale_l136_8 from '@kledg/law/Securite_sociale_l136_8'
+import { cents, date, decimal, money, textInForce, UNIT } from '@kledg/law/valeurs'
+import { LawNotHeldError } from '@/lib/corporate-tax/rules'
+import { bpOf } from '@/lib/law/numbers'
+import { socialSecurityCeiling } from '@/lib/payroll/social-security-ceiling'
 import { dividendLevies } from './rules'
 
 const frenchPercent = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })}\u00a0%`
@@ -75,7 +81,8 @@ export interface SimulatedYear {
  */
 function yearSources({ year, dividendsCents }: SimulatedYear): RemunerationSource[] {
   const january = `${year}-01-01`
-  const ceiling = held(socialSecurityCeiling({ asOf: january }), 'le plafond de la sécurité sociale', january)
+  const ceiling = socialSecurityCeiling(january)
+  if (!ceiling) throw new LawNotHeldError('le plafond de la sécurité sociale', january)
   const levies = dividendLevies(year, dividendsCents)
   const figure = (label: string) =>
     /L136-8/.test(label)
@@ -93,21 +100,27 @@ function yearSources({ year, dividendsCents }: SimulatedYear): RemunerationSourc
 
 /**
  * The figures décret n° 2024-688 sets for the year simulated, from @kledg/law: the rate of the health contribution up
- * to its threshold (CSS D621-1, `selfEmployedHealthContribution`, the threshold in ceilings of the year) and the
- * abatement of the single base (CSS L136-3 and D136-5, `selfEmployedCsgBase`, its share read on one ceiling, between its
+ * to its threshold (CSS D621-1, the threshold in ceilings of the year) and the
+ * abatement of the single base (CSS L136-3 and D136-5, its share read on one ceiling, between its
  * floor and cap). Null when the law holds no such rule for the year (the single base starts with 2025).
  */
 export function selfEmployedFigures(year: number): { healthRateBp: number; thresholdCeilings: number; abatementBp: number } | null {
   const january = `${year}-01-01`
-  const ceiling = socialSecurityCeiling({ asOf: january })
-  if (!ceiling.applicable) return null
-  const health = selfEmployedHealthContribution({ asOf: january, baseCents: 0, ceilingCents: ceiling.yearlyCents })
-  const base = selfEmployedCsgBase({ asOf: january, amountCents: ceiling.yearlyCents, ceilingCents: ceiling.yearlyCents })
-  if (!health.applicable || !base.applicable || !base.abatementApplies) return null
+  const ceiling = socialSecurityCeiling(january)
+  if (!ceiling) return null
+  if (!textInForce(Securite_sociale_d621_1, january) || !textInForce(Securite_sociale_l136_3, january)) return null
+  const day = date(january)
+  const pass = money(ceiling.yearlyCents)
+  // The base rate and the threshold do not depend on the rate under the threshold (D621-2), read here as nil.
+  const health = Securite_sociale_d621_1.cotisationMaladie({ dateAppreciationIn: day, assietteIn: money(0), plafondIn: pass, tauxSousLeSeuilIn: decimal(0) })
+  // LAW-IN-KLEDG: the bounds of the abatement of CSS D136-5 fed into the base of L136-3, III.
+  const bounds = Securite_sociale_d136_5.bornesAbattement({ dateAppreciationIn: day, plafondIn: pass })
+  const base = Securite_sociale_l136_3.assietteContribution({ dateAppreciationIn: day, montantIn: pass, plancherIn: bounds.plancher, plafondAbattementIn: bounds.plafondAbattement })
+  if (!base.abattementApplicable) return null
   return {
-    healthRateBp: Math.round(health.baseRate * 10_000),
-    thresholdCeilings: health.thresholdCents / ceiling.yearlyCents,
-    abatementBp: Math.round((base.abatementCents / ceiling.yearlyCents) * 10_000),
+    healthRateBp: bpOf(health.tauxBase),
+    thresholdCeilings: cents(health.seuil) / ceiling.yearlyCents,
+    abatementBp: Math.round((cents(base.abattement) / ceiling.yearlyCents) * 10_000),
   }
 }
 
@@ -122,9 +135,9 @@ function withFigures(key: RemunerationSourceKey, year: number): RemunerationSour
   }
   if (key === 'lfss2026') {
     // The CSG rate on investment income the law set from 1 January 2026, read on that day (CSS art. L136-8)
-    const csg = csgRate({ asOf: '2026-01-01', kind: 'investment' })
-    if (!csg.applicable) return source
-    return { ...source, label: source.label.replace(/\)$/, `, portée à ${frenchPercent(Math.round(csg.rate * 10_000))})`) }
+    if (!textInForce(Securite_sociale_l136_8, '2026-01-01')) return source
+    const csg = Securite_sociale_l136_8.tauxContribution({ dateAppreciationIn: date('2026-01-01'), natureIn: Securite_sociale_l136_8.NatureRevenu.ProduitPlacement(UNIT) })
+    return { ...source, label: source.label.replace(/\)$/, `, portée à ${frenchPercent(bpOf(csg.taux))})`) }
   }
   return source
 }

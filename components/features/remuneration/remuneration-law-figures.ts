@@ -9,17 +9,12 @@ import * as Cgi_158 from '@kledg/law/Cgi_158'
 import * as Cgi_200_a from '@kledg/law/Cgi_200_a'
 import * as Cgi_83 from '@kledg/law/Cgi_83'
 import * as General_des_collectivites_territoriales_l2333_64 from '@kledg/law/General_des_collectivites_territoriales_l2333_64'
+import * as Securite_sociale_d136_5 from '@kledg/law/Securite_sociale_d136_5'
 import * as Securite_sociale_l136_3 from '@kledg/law/Securite_sociale_l136_3'
-import { date, int, money, percentOf, textInForce } from '@kledg/law/valeurs'
-import {
-  highIncomeContributionScale,
-  highIncomeDifferentialRules,
-  legalReserveRates,
-  selfEmployedCsgBase,
-  selfEmployedContributionRules,
-} from '@kledg/law'
-
-const BP = 10_000
+import * as Travail_l6331_48 from '@kledg/law/Travail_l6331_48'
+import { date, int, money, percentOf, textInForce, UNIT } from '@kledg/law/valeurs'
+import { highIncomeContributionScale, highIncomeDifferentialRules, legalReserveRates } from '@kledg/law'
+import { bpOf } from '@/lib/law/numbers'
 
 /** Income tax part of the flat tax (CGI art. 200 A, 1, B, 1°) and allowance on dividends at the scale (CGI art. 158, 3, 2°), in basis points. */
 export function dividendFigures(asOf: string): { flatTaxBp: number; abatementBp: number } | null {
@@ -69,14 +64,17 @@ export function legalReserveFigures(asOf: string): { profitShareBp: number; capi
 }
 
 /**
- * Abatement of the single base of a self-employed manager (CSS L136-3, III), in basis points: the rate
- * selfEmployedCsgBase gives (`abatementRate`), read on an income of one ceiling of the year (`ceilingCents`);
- * null when it does not apply.
+ * Abatement of the single base of a self-employed manager (CSS L136-3, III), in basis points: the rate of
+ * L136-3 (`tauxAbattement`), read on an income of one ceiling of the year (`ceilingCents`); null when it does not
+ * apply.
  */
 export function selfEmployedAbatementBp(asOf: string, ceilingCents: number): number | null {
-  if (ceilingCents <= 0) return null
-  const r = selfEmployedCsgBase({ asOf, amountCents: ceilingCents, ceilingCents })
-  return r.applicable && r.abatementApplies ? Math.round(r.abatementRate * BP) : null
+  if (ceilingCents <= 0 || !textInForce(Securite_sociale_l136_3, asOf)) return null
+  const pass = money(ceilingCents)
+  // LAW-IN-KLEDG: the bounds of the abatement of CSS D136-5 fed into the base of L136-3, III.
+  const bounds = Securite_sociale_d136_5.bornesAbattement({ dateAppreciationIn: date(asOf), plafondIn: pass })
+  const r = Securite_sociale_l136_3.assietteContribution({ dateAppreciationIn: date(asOf), montantIn: pass, plancherIn: bounds.plancher, plafondAbattementIn: bounds.plafondAbattement })
+  return r.abattementApplicable ? bpOf(r.tauxAbattement) : null
 }
 
 /**
@@ -84,8 +82,7 @@ export function selfEmployedAbatementBp(asOf: string, ceilingCents: number): num
  * the ceiling; null when the law holds no rule on `asOf`.
  */
 export function tnsTrainingRatesBp(asOf: string): { trade: number; trade_with_spouse: number; craft: number } | null {
-  const r = selfEmployedContributionRules({ asOf })
-  if (!r.applicable || !r.training) return null
-  const bp = (percent: number) => Math.round(percent * 100)
-  return { trade: bp(r.training.otherPercent), trade_with_spouse: bp(r.training.collaboratingSpousePercent), craft: bp(r.training.craftPercent) }
+  if (!textInForce(Travail_l6331_48, asOf)) return null
+  const r = Travail_l6331_48.contributionFormation({ dateAppreciationIn: date(asOf), categorieIn: Travail_l6331_48.Categorie.Artisan(UNIT), conjointCollaborateurIn: false, plafondIn: money(0) })
+  return { trade: bpOf(r.tauxAutres), trade_with_spouse: bpOf(r.tauxConjointCollaborateur), craft: bpOf(r.tauxArtisan) }
 }

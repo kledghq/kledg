@@ -912,15 +912,19 @@
         "note": "The remuneration page simulates the contributions of a non-salaried gérant (an approximation, docs/remuneration-dividendes.md) to choose pay and dividends; the declaration and the instalments are not produced. Supporting it would take the gérant's pay and dividends of the year laid out as the declaration (the law package has the selfEmployed* contributions)."
       },
       "law": [
-        "selfEmployedContributionBase",
-        "selfEmployedCsgBase",
-        "selfEmployedBasicPension",
-        "selfEmployedSupplementaryPension",
-        "selfEmployedHealthContribution",
-        "selfEmployedFamilyAllowance",
-        "selfEmployedDailyAllowanceContribution",
-        "selfEmployedDisabilityDeath",
-        "selfEmployedTrainingContribution",
+        "Securite_sociale_l131_6.assietteCotisations",
+        "Securite_sociale_l136_3.assietteContribution",
+        "Securite_sociale_d136_5.bornesAbattement",
+        "Securite_sociale_d633_2.assietteRetraiteBase",
+        "Securite_sociale_d633_3.cotisationRetraiteBase",
+        "Securite_sociale_d635_7.cotisationRetraiteComplementaire",
+        "Securite_sociale_d621_1.cotisationMaladie",
+        "Securite_sociale_d621_2.tauxReduitMaladie",
+        "Securite_sociale_d613_1.tauxAllocationsFamiliales",
+        "Securite_sociale_d621_3.cotisationIndemnitesJournalieres",
+        "Securite_sociale_d632_1.assietteInvaliditeDeces",
+        "Securite_sociale_d632_2.cotisationInvaliditeDeces",
+        "Travail_l6331_48.contributionFormation",
         "optionalContributionCaps"
       ]
     },
