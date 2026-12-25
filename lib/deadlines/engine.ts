@@ -663,18 +663,19 @@ function simplifiedReturnDueOf(periodEnd: string, period: 'calendar_year' | 'oth
  * text sets one.
  */
 function simplifiedAnnualReturnDueDate(exerciceEnd: string, period: 'calendar_year' | 'other'): string | null {
-  // LAW-IN-KLEDG: due date of the annual return of the simplified regime, CIBS art. A161-28 from 2025, before it CGI ann. II art. 242 sexies (closing on 31 December, the wording in force on 1 April of the year of filing) and 242 septies A, 1 (another closing)
-  if (textInForce(CibsA16128, exerciceEnd)) {
-    const due = optional(simplifiedReturnDueOf(exerciceEnd, period, exerciceEnd).echeance)
-    return due === null ? null : isoDate(due)
-  }
-  if (exerciceEnd.endsWith('-12-31')) {
-    if (period !== 'calendar_year' || !textInForce(Cgian2242Sexies, exerciceEnd)) return null
+  // A calendar exercice: CGI ann. II art. 242 sexies, which sends to CIBS art. A161-28 from 2025
+  if (exerciceEnd.endsWith('-12-31') && period === 'calendar_year') {
     const r = Cgian2242Sexies.declarationAnnuelle({ dateAppreciationIn: date(exerciceEnd) })
     if (r.texteDuDepot.tag === 'AucunTexte') return null
     const due = optional(r.dateLimite)
     return due === null ? null : isoDate(due)
   }
+  // LAW-IN-KLEDG: due date of the annual return of the simplified regime for another closing, CIBS art. A161-28 from 2025, CGI ann. II art. 242 septies A, 1 before: no scope holds the dispatch
+  if (textInForce(CibsA16128, exerciceEnd)) {
+    const due = optional(simplifiedReturnDueOf(exerciceEnd, period, exerciceEnd).echeance)
+    return due === null ? null : isoDate(due)
+  }
+  if (exerciceEnd.endsWith('-12-31')) return null
   if (!textInForce(Cgian2242SeptiesA, exerciceEnd)) return null
   const due = optional(Cgian2242SeptiesA.declarationExercice({ dateAppreciationIn: date(exerciceEnd), clotureExerciceIn: date(exerciceEnd) }).dateLimite)
   return due === null ? null : isoDate(due)

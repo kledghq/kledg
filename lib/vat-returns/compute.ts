@@ -109,15 +109,13 @@ import * as Ca12II from '@kledg/law/Ca12_2026_cadre_ii'
 import * as Ca12III from '@kledg/law/Ca12_2026_cadre_iii'
 import * as Ca12VI from '@kledg/law/Ca12_2026_cadre_vi'
 import * as Ca12VII from '@kledg/law/Ca12_2026_cadre_vii'
-import * as Cgi278 from '@kledg/law/Cgi_278'
 import * as Cgi287 from '@kledg/law/Cgi_287'
-import * as Cgi296 from '@kledg/law/Cgi_296'
 import * as Cgian2207 from '@kledg/law/Cgian2_207'
 import * as Cgian22420C from '@kledg/law/Cgian2_242_0_c'
 import * as CibsL21145 from '@kledg/law/Cibs_l211_45'
-import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
 import * as CibsL22117 from '@kledg/law/Cibs_l221_17'
 import * as CibsL2248 from '@kledg/law/Cibs_l224_8'
+import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
 import { Decimal, UNIT, absent, cents, date, isoDate, money, optional, textInForce, type Version } from '@kledg/law/valeurs'
 import type { StockRegularisationEvent, StockRegularisationResult } from './stock-regularisations'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -484,77 +482,62 @@ function nonFixedAssetLaw(event: StockRegularisationEvent): NonFixedAssetLaw | n
   const on = date(day)
   const vat = money(Math.max(event.vatCents, 0))
   const cause = event.kind === 'disappearance' ? (event.cause ?? 'unknown') : 'unknown'
-  // LAW-IN-KLEDG: regularisation of goods other than fixed assets and of services, CGI ann. II art. 207, IV, 2 and VI until 2026-12-31, CIBS art. L221-17, L224-8 and L211-45 from 2027-01-01
-  if (day >= '2027-01-01') {
-    const empty = { regime: 'cibs' as const, exempt: false, repaymentCents: 0, additionalDeductionCents: 0, deemedSupply: false, deadline: null }
-    if (event.kind === 'cessation') {
-      const r = CibsL21145.consommationFinale({ dateAppreciationIn: on, evenementIn: CibsL21145.Evenement.CessationDesActivites(UNIT), ouvertDroitADeductionIn: true })
-      if (!r.applicable) return null
-      return { ...empty, due: false, deemedSupply: r.consommationFinale, chargeableOn: null, regularisation: null, sources: [linked('CIBS, art. L211-45, 2°', textInForce(CibsL21145, day)?.text)] }
-    }
-    const sources = [linked('CIBS, art. L224-8', textInForce(CibsL2248, day)?.text)]
-    let evenement: CibsL2248.Evenement
-    let exempt = false
-    if (event.kind === 'disappearance') {
-      const C = CibsL22117.CauseDeLaDisparition
-      const causes = { destruction: C.Destruction, breakage: C.Destruction, theft: C.Vol, loss: C.Perte, unknown: C.AutreCause }
-      const v = CibsL22117.disparition({ dateAppreciationIn: on, causeIn: causes[cause](UNIT), causeEtablieIn: event.proven, lieeAuxActivitesEconomiquesIn: event.lossInTheBusiness })
-      sources.unshift(linked('CIBS, art. L221-17', textInForce(CibsL22117, day)?.text))
-      exempt = !v.lienRompu
-      evenement = v.lienRompu ? CibsL2248.Evenement.RuptureDuLien(UNIT) : CibsL2248.Evenement.AutreEvenement(UNIT)
-    } else {
-      evenement = event.kind === 'untaxedUse' ? CibsL2248.Evenement.UtilisationNOuvrantPasDroit(UNIT) : CibsL2248.Evenement.UtilisationOuvrantDroit(UNIT)
-    }
-    const r = CibsL2248.complementOuMinoration({
-      dateAppreciationIn: on,
-      evenementIn: evenement,
-      taxeIn: vat,
-      taxeDeduiteIn: event.kind === 'taxableUse' ? money(0) : vat,
-      partDeductibleIn: wholePercent(event.deductiblePercent ?? (event.kind === 'taxableUse' ? 100 : 0)),
-    })
+  const empty = { exempt: false, repaymentCents: 0, additionalDeductionCents: 0, deemedSupply: false, deadline: null }
+  if (event.kind === 'cessation') {
+    // LAW-IN-KLEDG: goods held on cessation, CIBS art. L211-45, 2° from 2027 (the CGI writes no rule before): not in Ordonnance_2025_1247_49.regularisationAutresBiens
+    if (!Tva.recodificationAppliquee({ dateAppreciationIn: on }).appliquee) return null
+    const r = CibsL21145.consommationFinale({ dateAppreciationIn: on, evenementIn: CibsL21145.Evenement.CessationDesActivites(UNIT), ouvertDroitADeductionIn: true })
     if (!r.applicable) return null
-    const amount = cents(r.montant)
-    return {
-      ...empty,
-      exempt,
-      due: amount !== 0,
-      repaymentCents: amount < 0 ? -amount : 0,
-      additionalDeductionCents: amount > 0 ? amount : 0,
-      chargeableOn: r.exigible ? day : null,
-      regularisation: amount < 0 ? 'deductedVatToRepay' : amount > 0 ? 'additionalDeduction' : null,
-      sources,
-    }
+    return { ...empty, regime: 'cibs', due: false, deemedSupply: r.consommationFinale, chargeableOn: null, regularisation: null, sources: [linked('CIBS, art. L211-45, 2°', textInForce(CibsL21145, day)?.text)] }
   }
-  if (event.kind === 'cessation') return null
-  const text = textInForce(Cgian2207, day)
-  if (!text) return null
-  const C = Cgian2207.CauseDeLaDisparition
-  const causes = { destruction: C.Destruction, breakage: C.Destruction, theft: C.Vol, loss: C.AutreCause, unknown: C.AutreCause }
-  const E = Cgian2207.EvenementAutresBiens
-  const evenement = event.kind === 'disappearance' ? E.Disparition(UNIT) : event.kind === 'untaxedUse' ? E.OperationNonSoumise(UNIT) : E.UtilisationOuvrantDroit(wholePercent(event.deductiblePercent ?? 100))
-  const r = Cgian2207.regularisationAutresBiens({
+  const C = CibsL22117.CauseDeLaDisparition
+  const causes = { destruction: C.Destruction, breakage: C.Destruction, theft: C.Vol, loss: C.Perte, unknown: C.AutreCause }
+  const E = Tva.EvenementRegularisation
+  const r = Tva.regularisationAutresBiens({
     dateAppreciationIn: on,
-    evenementIn: evenement,
-    taxeIn: vat,
+    evenementIn: event.kind === 'disappearance' ? E.Disparition(UNIT) : event.kind === 'untaxedUse' ? E.UtilisationNonTaxee(UNIT) : E.UtilisationTaxee(wholePercent(event.deductiblePercent ?? 100)),
     causeIn: causes[cause](UNIT),
-    justifieeIn: event.proven,
+    causeEtablieIn: event.proven,
+    lieeAuxActivitesEconomiquesIn: event.lossInTheBusiness,
     utiliseOuCedeAvantIn: event.usedOrSoldBefore,
+    taxeIn: vat,
   })
+  if (r.code.tag === 'AucunCode') return null
+  const cibs = r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
+  if (cibs && !r.applicable) return null
   const repaymentCents = cents(r.reversement)
   const additionalDeductionCents = cents(r.deduction)
   const regularisation = repaymentCents > 0 ? 'deductedVatToRepay' : additionalDeductionCents > 0 ? 'additionalDeduction' : null
-  const deadline = optional(r.dateLimite)
+  if (cibs) {
+    const sources = [linked('CIBS, art. L224-8', textInForce(CibsL2248, day)?.text)]
+    if (event.kind === 'disappearance') sources.unshift(linked('CIBS, art. L221-17', textInForce(CibsL22117, day)?.text))
+    // LAW-IN-KLEDG: the day the regularisation is chargeable, CIBS art. L224-8 (on the event, unless the link with the economic activities is not broken): not an output of Ordonnance_2025_1247_49.regularisationAutresBiens
+    return { ...empty, regime: 'cibs', exempt: r.dispense, due: regularisation !== null, repaymentCents, additionalDeductionCents, chargeableOn: r.dispense ? null : day, regularisation, sources }
+  }
+  // LAW-IN-KLEDG: the deadline of the regularisation, CGI ann. II art. 207, IV, 2 and VI: not an output of Ordonnance_2025_1247_49.regularisationAutresBiens
+  const G = Cgian2207.EvenementAutresBiens
+  const K = Cgian2207.CauseDeLaDisparition
+  const deadline = optional(
+    Cgian2207.regularisationAutresBiens({
+      dateAppreciationIn: on,
+      evenementIn: event.kind === 'disappearance' ? G.Disparition(UNIT) : event.kind === 'untaxedUse' ? G.OperationNonSoumise(UNIT) : G.UtilisationOuvrantDroit(wholePercent(event.deductiblePercent ?? 100)),
+      taxeIn: vat,
+      causeIn: (cause === 'destruction' || cause === 'breakage' ? K.Destruction : cause === 'theft' ? K.Vol : K.AutreCause)(UNIT),
+      justifieeIn: event.proven,
+      utiliseOuCedeAvantIn: event.usedOrSoldBefore,
+    }).dateLimite,
+  )
   return {
+    ...empty,
     regime: 'cgi',
     due: regularisation !== null,
     exempt: r.dispense,
     repaymentCents,
     additionalDeductionCents,
-    deemedSupply: false,
     deadline: deadline === null ? null : isoDate(deadline),
     chargeableOn: null,
     regularisation,
-    sources: [linked(`CGI, ann. II, art. 207, ${event.kind === 'taxableUse' ? 'IV, 2' : 'VI'}`, text.text)],
+    sources: [linked(`CGI, ann. II, art. 207, ${event.kind === 'taxableUse' ? 'IV, 2' : 'VI'}`, textInForce(Cgian2207, day)?.text)],
   }
 }
 
@@ -643,23 +626,16 @@ const UNIDENTIFIED_DEF: FormLineDef = { code: '?', box: null, label: 'TVA dont l
 
 /**
  * A rate of Guadeloupe, Martinique and La Réunion in force at the end of the
- * period (CGI art. 296, `Cgi_296.taux`; CIBS art. L213-151 from 2027,
- * `Cibs_l213_151.niveauxTaux`), "de 8,5 %"; "en vigueur" when the period is
+ * period (CGI art. 296; CIBS art. L213-151 from 2027,
+ * `Ordonnance_2025_1247_49.niveauxDeTaux`), "de 8,5 %"; "en vigueur" when the period is
  * not dated or the law holds no rate for it.
  */
 function overseasRateLabel(periodEnd: string | undefined, kind: 'normalBp' | 'reducedBp'): string {
   const bp = (d: Decimal) => Number((d.num * BigInt(10000)) / d.den)
   let rate: number | null = null
   if (periodEnd !== undefined) {
-    const on = date(periodEnd)
-    // LAW-IN-KLEDG: the rates of Guadeloupe, Martinique and La Réunion, CGI art. 296 until 2026-12-31, CIBS art. L213-151 from 2027-01-01
-    if (textInForce(CibsL213151, periodEnd)) {
-      const r = CibsL213151.niveauxTaux({ dateAppreciationIn: on, territoireIn: CibsL213151.Territoire.GuadeloupeMartiniqueReunion(UNIT) })
-      rate = bp(kind === 'normalBp' ? r.normal : r.reduit)
-    } else if (textInForce(Cgi278, periodEnd) && textInForce(Cgi296, periodEnd)) {
-      const r = Cgi296.taux({ dateAppreciationIn: on })
-      rate = bp(kind === 'normalBp' ? r.tauxNormal : r.tauxReduit)
-    }
+    const r = Tva.niveauxDeTaux({ dateAppreciationIn: date(periodEnd), territoireIn: Tva.TerritoireDesTaux.GuadeloupeMartiniqueReunion(UNIT) })
+    if (r.code.tag !== 'AucunCode') rate = bp(kind === 'normalBp' ? r.normal : r.reduit)
   }
   return rate !== null ? `de ${rateLabel(rate)}` : kind === 'normalBp' ? 'normal en vigueur' : 'réduit en vigueur'
 }

@@ -75,6 +75,7 @@ import * as CibsL22339 from '@kledg/law/Cibs_l223_39'
 import * as CibsL22340 from '@kledg/law/Cibs_l223_40'
 import * as CibsL22341 from '@kledg/law/Cibs_l223_41'
 import * as CibsL22342 from '@kledg/law/Cibs_l223_42'
+import * as CibsL2265 from '@kledg/law/Cibs_l226_5'
 import * as CibsL23131 from '@kledg/law/Cibs_l231_31'
 import { Decimal, UNIT, cents, date, int, integer, isoDate, money, textInForce, type Versioned } from '@kledg/law/valeurs'
 import { ValidationError } from '@/lib/accounting/errors'
@@ -124,8 +125,10 @@ function sourceOn<Tag extends string>(label: string, module: Versioned<Tag>, day
   return url ? [{ label, url }] : []
 }
 
-// LAW-IN-KLEDG: CIBS art. L226-5 (a regularisation is the amount found corrected by the amounts found before): no Catala module holds it
-const CIBS_L226_5: Source = { label: 'CIBS, art. L226-5', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525019' }
+/** A regularisation is the right found corrected by the amounts found before (CIBS art. L226-5); the asset is in use. */
+function regularisationOn(day: string, rightCents: number, beforeCents: number): number {
+  return cents(CibsL2265.montantRegularisation({ dateAppreciationIn: date(day), bienUtiliseIn: true, droitDetermineIn: money(rightCents), montantsAnterieursIn: [money(beforeCents)] }).montant)
+}
 
 /**
  * The deduction period of an investment good from 2027 (CIBS art. L223-24
@@ -531,7 +534,7 @@ export function residualTaxOnExit(asset: VatFollowedAsset, day: string, exit: Ex
     residualCents: cents(r.taxeResiduelle),
     deductibleCents,
     alreadyDeductedCents,
-    regularisationCents: deductibleCents === null ? null : deductibleCents - alreadyDeductedCents,
+    regularisationCents: deductibleCents === null ? null : regularisationOn(day, deductibleCents, alreadyDeductedCents),
     transferredCents,
     newPeriodFirstYear: period.nouvellePeriode ? int(period.anneeDebut) : null,
     sources: [
@@ -543,7 +546,7 @@ export function residualTaxOnExit(asset: VatFollowedAsset, day: string, exit: Ex
       ...(good.kind === 'sector_transfer' ? at('CIBS, art. L223-36', CibsL22336) : []),
       ...at('CIBS, art. L223-37', CibsL22337),
       ...treatmentSources[treatment],
-      ...(deductibleCents !== null ? [CIBS_L226_5] : []),
+      ...(deductibleCents !== null ? at('CIBS, art. L226-5', CibsL2265) : []),
     ],
   }
 }
@@ -604,7 +607,7 @@ export function cibsChangeOfUseRegularisation(asset: VatFollowedAsset, day: stri
     remainingYears: int(r.anneesRestantes),
     residualCents: cents(r.taxeResiduelle),
     deductibleCents,
-    regularisationCents: deductibleCents - cents(before.taxeResiduelleDeductible),
+    regularisationCents: regularisationOn(day, deductibleCents, cents(before.taxeResiduelleDeductible)),
     sources: [
       ...at('CIBS, art. L223-27', CibsL22327),
       ...at('CIBS, art. L223-28', CibsL22328),
@@ -613,7 +616,7 @@ export function cibsChangeOfUseRegularisation(asset: VatFollowedAsset, day: stri
       ...at('CIBS, art. L223-32', CibsL22332),
       ...(event === 'exclusion_rules_change' ? at('CIBS, art. L223-33', CibsL22333) : []),
       ...at('CIBS, art. L223-34', CibsL22334),
-      CIBS_L226_5,
+      ...at('CIBS, art. L226-5', CibsL2265),
     ],
   }
 }

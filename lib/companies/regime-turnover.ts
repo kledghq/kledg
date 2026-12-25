@@ -33,8 +33,6 @@ import { z } from 'zod'
 import * as Cgi500 from '@kledg/law/Cgi_50_0'
 import * as Cgi302SeptiesABis from '@kledg/law/Cgi_302_septies_a_bis'
 import * as Cgi302SeptiesA from '@kledg/law/Cgi_302_septies_a'
-import * as CibsL1624 from '@kledg/law/Cibs_l162_4'
-import * as CibsL1625 from '@kledg/law/Cibs_l162_5'
 import { UNIT, cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
 import { eur } from '@/lib/approval/documents/model'
 
@@ -115,16 +113,8 @@ export function simplifiedRegimeCeilingsOn(asOf: string): { salesCents: number; 
  */
 function vatRegimeThreshold(asOf: string, salesLodging: boolean): number | null {
   const d = date(asOf)
-  // LAW-IN-KLEDG: the threshold of the régime simplifié of VAT, CGI art. 302 septies A until 2021, CIBS art. L162-4 and L162-5 from 2022 to 2026
-  if (textInForce(Cgi302SeptiesA, asOf)) {
-    const r = Cgi302SeptiesA.seuils({ dateAppreciationIn: d, activiteIn: salesLodging ? Cgi302SeptiesA.Activite.VenteOuLogement(UNIT) : Cgi302SeptiesA.Activite.Autres(UNIT) })
-    if (r.fixes) return cents(r.seuil)
-  }
-  if (!textInForce(CibsL1624, asOf) || !textInForce(CibsL1625, asOf)) return null
-  const year = integer(Number(asOf.slice(0, 4)))
-  const previous = CibsL1624.conditionAnneePrecedente({ dateAppreciationIn: d, anneeIn: year, activiteIn: salesLodging ? CibsL1624.Activite.VenteRestaurationLogement(UNIT) : CibsL1624.Activite.Autres(UNIT), montantOperationsAnneePrecedenteIn: money(0) })
-  const current = CibsL1625.conditionAnneeEnCours({ dateAppreciationIn: d, anneeIn: year, activiteIn: salesLodging ? CibsL1625.Activite.VenteRestaurationLogement(UNIT) : CibsL1625.Activite.Autres(UNIT), montantOperationsAnneeEnCoursIn: money(0) })
-  return previous.seuilConnu && current.seuilConnu ? cents(previous.seuil) : null
+  const r = Cgi302SeptiesA.seuilsDuRegime({ dateAppreciationIn: d, anneeIn: integer(Number(asOf.slice(0, 4))), activiteIn: salesLodging ? Cgi302SeptiesA.Activite.VenteOuLogement(UNIT) : Cgi302SeptiesA.Activite.Autres(UNIT) })
+  return r.seuilConnu ? cents(r.seuil) : null
 }
 
 /** Whether the turnover of the books still allows the régime simplifié the company declares. */
