@@ -27,8 +27,8 @@
  *   120 / 129 (result), 1061 (réserve légale), 1063 (réserves statutaires ou
  *   contractuelles), 1068 (autres réserves), 110 / 119 (report à nouveau
  *   créditeur / débiteur), 1209 (acomptes sur dividendes), 457 (dividendes à
- *   payer), given by @kledg/law (`resultAllocationAccounts`,
- *   `dividendsPayableAccounts`, `Pcg_1211_12.affectation`).
+ *   payer), given by @kledg/law (`Pcg_1211_12.soldeDuResultat`,
+ *   `Pcg_1211_10.reserve`, `Pcg_1214_45.dividendesAPayer`, `Pcg_1211_12.affectation`).
  *
  * A profit goes, in this order, to the legal reserve, the statutory
  * reserves, the dividends, the other reserves, then to clear a debit report
@@ -54,8 +54,11 @@
  * imports only.
  */
 
-import { COMPANY_LEGAL_FORMS, distributableProfit, distributionLimit, dividendsPayableAccounts, legalReserve, legalReserveRequired, resultAllocationAccounts, type CompanyLegalForm } from '@kledg/law'
-import { affectation, FormeDeLEntite } from '@kledg/law/Pcg_1211_12'
+import { COMPANY_LEGAL_FORMS, distributableProfit, distributionLimit, legalReserve, legalReserveRequired, type CompanyLegalForm } from '@kledg/law'
+import { NatureDeReserve, reserve } from '@kledg/law/Pcg_1211_10'
+import { affectation, FormeDeLEntite, soldeDuResultat } from '@kledg/law/Pcg_1211_12'
+import { dividendesAPayer, Origine } from '@kledg/law/Pcg_1214_45'
+import { listed } from '@/lib/accounting/pcg-labels'
 import { money, UNIT, cents, date, textInForce } from '@kledg/law/valeurs'
 import * as CcomL23212 from '@kledg/law/Ccom_l232_12'
 
@@ -155,18 +158,23 @@ function remainderAccount(remainderCents: number): string {
   return String(affectation({ entiteIn: FormeDeLEntite.Societe(UNIT), reliquatIn: money(remainderCents, 'remainderCents'), comptes110Et119OuvertsIn: true }).compte)
 }
 
+/** The result account of a company (Pcg_1211_12.soldeDuResultat, 120 and 129, 110 and 119 open), with its label. */
+const companyResult = (profit: boolean) => soldeDuResultat({ formeIn: FormeDeLEntite.Societe(UNIT), beneficeIn: profit, comptes120Et129In: true, comptes110Et119In: true })
+/** The subdivision of 106 of a reserve (Pcg_1211_10.reserve), with its label. */
+const reserveAccount = (nature: NatureDeReserve) => listed(reserve({ reserveIn: nature }).subdivision)
+/** Dividends decided on the result: 457 credited (Pcg_1214_45.dividendesAPayer). */
+const dividendsPayable = () => listed(dividendesAPayer({ origineIn: Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite)
+
 function allocationAccounts() {
-  const profit = resultAllocationAccounts({ form: 'company', profit: true })
-  const loss = resultAllocationAccounts({ form: 'company', profit: false })
-  const dividends = dividendsPayableAccounts({ from: 'result' })
+  const profit = companyResult(true)
   return {
-    profit: profit.result,
-    loss: loss.result,
-    legalReserve: profit.reserves.legal,
-    statutoryReserves: profit.reserves.statutory,
-    otherReserves: profit.reserves.other,
-    interimDividends: profit.interimDividends,
-    dividendsPayable: dividends.credit,
+    profit: listed(profit.compteDuResultat),
+    loss: listed(companyResult(false).compteDuResultat),
+    legalReserve: reserveAccount(NatureDeReserve.ReserveLegale(UNIT)),
+    statutoryReserves: reserveAccount(NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT)),
+    otherReserves: reserveAccount(NatureDeReserve.AutresReserves(UNIT)),
+    interimDividends: listed(profit.compteDesAcomptesSurDividendes),
+    dividendsPayable: dividendsPayable(),
     /** Report à nouveau créditeur (110) and débiteur (119): where a positive or negative remainder goes. */
     retainedEarnings: remainderAccount(1),
     priorLosses: remainderAccount(-1),
@@ -175,10 +183,20 @@ function allocationAccounts() {
 
 /** Label of each account the allocation entry may use, from the PCG list of @kledg/law. */
 export function allocationAccountLabels(): Record<string, string> {
-  const a = resultAllocationAccounts({ form: 'company', profit: true })
-  const l = resultAllocationAccounts({ form: 'company', profit: false })
+  const a = companyResult(true)
+  const l = companyResult(false)
   return Object.fromEntries(
-    [a.result, l.result, a.unallocated, l.unallocated, a.reserves.legal, a.reserves.statutory, a.reserves.other, a.interimDividends, a.dividendsPayable].map(
+    [
+      listed(a.compteDuResultat),
+      listed(l.compteDuResultat),
+      listed(a.compteDuSoldeNonAffecte),
+      listed(l.compteDuSoldeNonAffecte),
+      reserveAccount(NatureDeReserve.ReserveLegale(UNIT)),
+      reserveAccount(NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT)),
+      reserveAccount(NatureDeReserve.AutresReserves(UNIT)),
+      listed(a.compteDesAcomptesSurDividendes),
+      dividendsPayable(),
+    ].map(
       (r) => [r.number, r.label]
     )
   )

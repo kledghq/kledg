@@ -26,9 +26,10 @@
  * reduced corporate tax rate (109 and 4562) carry the unpaid capital.
  */
 
-import { capitalReductionOpposition, cashIncreaseAllowed, cashSharesPayUp, changeFilingDeadline, changeNoticeContents, pcgAccount, seatTransferByPresident, type CashSharesPayUp, type Dated } from '@kledg/law'
+import { capitalReductionOpposition, cashIncreaseAllowed, cashSharesPayUp, changeFilingDeadline, changeNoticeContents, seatTransferByPresident, type CashSharesPayUp, type Dated } from '@kledg/law'
+import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
 import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
-import { listed } from '@/lib/accounting/pcg-labels'
+import { listLabel, listed, subdivisionIn } from '@/lib/accounting/pcg-labels'
 import { eur, type Block } from '@/lib/approval/documents/model'
 import type { WrittenDecision } from '@/lib/registers/schemas'
 import { formatIsoDateFr } from '@/lib/utils/date'
@@ -403,8 +404,9 @@ export interface EntryLine {
 }
 
 function account(code: string, asOf: string): { code: string; label: string } {
-  const law = pcgAccount(code, asOf)
-  return { code, label: (law.applicable ? law.label : null) ?? code }
+  // Its label in the list of PCG art. 1121-1 when the list holds it on `asOf` (Pcg_1131_1.compteDivisionnaire)
+  const law = compteDivisionnaire(subdivisionIn(code, asOf))
+  return { code, label: (law.applicable && law.dansLaListe ? listLabel(code) : null) ?? code }
 }
 
 function lines(asOf: string, parts: Array<[string, 'D' | 'C', number]>): EntryLine[] {

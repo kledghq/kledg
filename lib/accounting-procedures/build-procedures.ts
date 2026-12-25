@@ -16,7 +16,8 @@
  * changes.
  */
 
-import { periodClosingDeadline } from '@kledg/law'
+import { delaiDeCloture } from '@kledg/law/Pcg_1031_4'
+import { date, isoDate } from '@kledg/law/valeurs'
 import { ROLE_DESCRIPTIONS, ROLE_LABELS } from '@/lib/permissions'
 import type { Block, GeneratedDocument } from '@/lib/approval/documents/model'
 import { addIsoDays, addIsoMonths } from '@/lib/utils/date'
@@ -131,7 +132,7 @@ export function buildProcedures(data: ProceduresData): GeneratedDocument {
 
   section('periods')
   const auto = data.autoLock
-  const sample = current ? periodClosingDeadline({ nextPeriodEnd: endOfNextMonth(current.startDate), closedOn: current.startDate }).lastDay : null
+  const sample = current ? isoDate(delaiDeCloture({ finDeLaPeriodeSuivanteIn: date(endOfNextMonth(current.startDate)), dateDeClotureEffectiveIn: date(current.startDate) }).dernierJourPourCloturer) : null
   blocks.push(
     p(
       `Les périodes sont des mois. Chaque mois est clôturé au plus tard avant la fin du mois suivant (PCG art. 1031-4)${sample && current ? `, par exemple le premier mois de l'exercice ${current.year} au plus tard le ${frDay(sample)}` : ''} : plus aucune écriture ne peut y être datée, une opération oubliée s'enregistre au premier jour ouvert avec sa date réelle en date de pièce. Une période n'est clôturée que si toutes ses écritures sont validées.`,

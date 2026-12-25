@@ -9,7 +9,7 @@
  * Read with reports:read; every query is scoped by the company.
  */
 
-import { currentAccountAccounts } from '@kledg/law'
+import { comptesCourants } from '@kledg/law/Pcg_1214_45'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -40,7 +40,7 @@ export async function loadCompanyChecks(companyId: string, options: { now?: Date
   const today = todayParis(options.now)
   const company = await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
   if (!company) throw new NotFoundError('Société non trouvée')
-  const partners = currentAccountAccounts().partners.number
+  const partners = String(comptesCourants({}).compteDesAssocies)
   const [bankAccounts, fiscalYears, register, realEstatePenalties] = await Promise.all([
     prisma.bankAccount.count({ where: { bankConnection: { companyId } } }),
     prisma.fiscalYear.findMany({ where: { companyId }, select: { id: true, year: true, startDate: true, endDate: true }, orderBy: { year: 'desc' }, take: 50 }),

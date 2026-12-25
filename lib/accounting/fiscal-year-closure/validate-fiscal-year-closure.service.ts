@@ -4,7 +4,8 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { accountNumber } from '@kledg/law'
+import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
+import { accountClassIn, classAccounts, classDigit } from '../pcg-labels'
 import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
 import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { entryBalance } from '../entry-balance'
@@ -185,7 +186,7 @@ export async function validateFiscalYearClosure(
     }
   }
 
-  // Special accounts (class 8, PCG art. 1111-1, the kind accountNumber gives) are outside the statements and are not carried forward.
+  // Special accounts (class 8, PCG art. 1111-1, the kind Pcg_1111_1.classeDeCompte gives) are outside the statements and are not carried forward.
   const balances = await client.$queryRaw<Array<{ code: string; balance: Prisma.Decimal }>>`
     SELECT a."code", SUM(l."debit") - SUM(l."credit") AS balance
     FROM "entry_lines" l
@@ -195,9 +196,9 @@ export async function validateFiscalYearClosure(
     GROUP BY a."code"
     HAVING SUM(l."debit") <> SUM(l."credit")
   `
-  for (const s of balances.filter((row) => accountNumber(row.code).kind === 'special')) {
+  for (const s of balances.filter((row) => classAccounts(classeDeCompte(accountClassIn(row.code))) === 'Speciaux')) {
     warnings.push(
-      `Le compte ${s.code} (classe ${accountNumber(s.code).accountClass}) a un solde de ${formatAmount((parseCents(s.balance) ?? 0))} €\u00a0: il n'est pas reporté sur l'exercice suivant.`
+      `Le compte ${s.code} (classe ${classDigit(s.code)}) a un solde de ${formatAmount((parseCents(s.balance) ?? 0))} €\u00a0: il n'est pas reporté sur l'exercice suivant.`
     )
   }
 

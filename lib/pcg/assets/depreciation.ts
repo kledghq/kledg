@@ -12,10 +12,12 @@
  * by lib/fixed-assets/depreciation-plan.ts: the calculators that stood here
  * counted whole years of 365 days without prorata and were removed. The
  * depreciable amount of art. 214-4 is the Catala rule of @kledg/law
- * (`depreciableAmount`).
+ * (`Pcg_214_4.montantAmortissable`).
  */
 
-import { depreciableAmount, usefulLife } from '@kledg/law'
+import { dureeDUtilisation } from '@kledg/law/Pcg_214_1'
+import { montantAmortissable } from '@kledg/law/Pcg_214_4'
+import { cents, integer, money } from '@kledg/law/valeurs'
 
 export type DepreciationMethod = 'linear' | 'declining' | 'units-of-production'
 
@@ -59,11 +61,11 @@ export function validateDepreciationPlan(plan: DepreciationPlan): {
   }
   
   // Art. 214-4: nothing left to depreciate once the residual value is taken off
-  if (plan.residualValue >= 0 && depreciableAmount({
-    grossCents: Math.round(plan.acquisitionCost * 100),
-    residualCents: Math.round(plan.residualValue * 100),
-    residualSignificantAndMeasurable: true,
-  }).amountCents <= 0) {
+  if (plan.residualValue >= 0 && cents(montantAmortissable({
+    valeurBruteIn: money(Math.round(plan.acquisitionCost * 100), 'grossCents'),
+    valeurResiduelleIn: money(Math.round(plan.residualValue * 100), 'residualCents'),
+    residuelleSignificativeEtMesurableIn: true,
+  }).montant) <= 0) {
     errors.push('La valeur résiduelle ne peut pas être supérieure ou égale au coût d\'acquisition')
   }
   
@@ -93,7 +95,7 @@ export function hasLimitedUsefulLife(asset: {
   expectedLifespan?: number
   indefiniteUse?: boolean
 }): boolean {
-  // Depreciated when a criterion limits its life (usefulLife of @kledg/law, PCG art. 214-1); the lifespan is in years
+  // Depreciated when a criterion limits its life (Pcg_214_1.dureeDUtilisation of @kledg/law, PCG art. 214-1); the lifespan is in years
   const limited = !asset.indefiniteUse && asset.expectedLifespan !== undefined && asset.expectedLifespan > 0
-  return usefulLife({ criteriaMonths: limited ? [Math.max(1, Math.round((asset.expectedLifespan as number) * 12))] : [] }).depreciated
+  return dureeDUtilisation({ dureesSelonLesCriteresIn: limited ? [integer(Math.max(1, Math.round((asset.expectedLifespan as number) * 12)), 'criteriaMonths[0]')] : [] }).amorti
 }

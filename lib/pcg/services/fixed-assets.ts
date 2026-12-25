@@ -4,7 +4,10 @@
  * Implémente les règles PCG 2026 Art. 211-6, 213-1 à 213-9, 214-1 à 214-19
  */
 
-import { depreciableAmount, depreciationAllowanceAccounts } from '@kledg/law'
+import { Rubrique } from '@kledg/law/Pcg_1212_28'
+import { dotation, Element } from '@kledg/law/Pcg_1221_68'
+import { montantAmortissable } from '@kledg/law/Pcg_214_4'
+import { cents, money, optional, UNIT } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { toCents } from '@/lib/utils/money'
 import { logger } from '@/lib/logger'
@@ -108,9 +111,9 @@ export async function createFixedAssetWithPCGValidation(
 
   // Vérifier la cohérence entre montant amortissable et valeur d'acquisition
   const amortizableAmount = data.amortizableAmount || data.acquisitionValue
-  // At most the gross value: depreciableAmount of @kledg/law with no residual value (PCG art. 214-4)
+  // At most the gross value: Pcg_214_4.montantAmortissable of @kledg/law with no residual value (PCG art. 214-4)
   const grossCents = toCents(data.acquisitionValue) ?? 0
-  const ceiling = depreciableAmount({ grossCents, residualCents: 0, residualSignificantAndMeasurable: false }).amountCents
+  const ceiling = cents(montantAmortissable({ valeurBruteIn: money(grossCents, 'grossCents'), valeurResiduelleIn: money(0), residuelleSignificativeEtMesurableIn: false }).montant)
   if ((toCents(amortizableAmount) ?? 0) > ceiling) {
     warnings.push({
       code: 'PCG-214-4',
@@ -186,10 +189,11 @@ export async function createFixedAssetWithPCGValidation(
     select: { code: true, label: true },
   })
 
-  // Depreciation of a fixed asset: credit 28, debit 681 (depreciationAllowanceAccounts of @kledg/law, PCG art. 1212-28, 1221-68)
-  const allowance = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })
-  if (!allowance.credit) throw new Error('@kledg/law gives no depreciation account')
-  const depreciationRoot = allowance.credit.number
+  // Depreciation of a fixed asset: credit 28, debit 681 (Pcg_1221_68.dotation of @kledg/law, PCG art. 1212-28, 1221-68)
+  const allowance = dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn: Rubrique.Exploitation(UNIT) })
+  const credited = optional(allowance.compteCredite)
+  if (credited === null) throw new Error('@kledg/law gives no depreciation account')
+  const depreciationRoot = String(credited)
   if (depreciationAccount && !depreciationAccount.code.startsWith(depreciationRoot)) {
     warnings.push({
       code: 'PCG-214-1',
@@ -204,10 +208,10 @@ export async function createFixedAssetWithPCGValidation(
     select: { code: true, label: true },
   })
 
-  if (expenseAccount && !expenseAccount.code.startsWith(allowance.debit.number)) {
+  if (expenseAccount && !expenseAccount.code.startsWith(String(allowance.compteDebite))) {
     warnings.push({
       code: 'PCG-214-1',
-      message: `Le compte de charge d'amortissement sélectionné (${expenseAccount.code}) ne commence pas par ${allowance.debit.number}. Vérifier qu'il s'agit bien d'un compte de dotation aux amortissements (Art. 214-1).`,
+      message: `Le compte de charge d'amortissement sélectionné (${expenseAccount.code}) ne commence pas par ${String(allowance.compteDebite)}. Vérifier qu'il s'agit bien d'un compte de dotation aux amortissements (Art. 214-1).`,
       severity: 'warning',
       article: '214-1',
     })

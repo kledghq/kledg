@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, cfeInstalmentRules, equityBelowHalfCapitalRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, cvaeChamberTax, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, cvaeLiability, provisionalDocuments, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, ossReturnDueDate, ossScheme, deductionCoefficient, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, c3sContribution, printedAdvertisingReturn, printedAdvertisingTax, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom, ifer, tgapCalendar, tgapInstalment } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, cfeInstalmentRules, equityBelowHalfCapitalRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, cvaeChamberTax, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, cvaeLiability, provisionalDocuments, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, ossReturnDueDate, ossScheme, deductionCoefficient, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, c3sContribution, printedAdvertisingReturn, printedAdvertisingTax, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom, ifer, tgapCalendar, tgapInstalment } from '@kledg/law'
 import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
 import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
 import { cents as centsOf, money, date, integer, isoDate, textInForce, cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, UNIT, type Versioned } from '@kledg/law/valeurs'
@@ -45,6 +45,7 @@ import * as Cgian3359 from '@kledg/law/Cgian3_359'
 import * as Cgian3360bis from '@kledg/law/Cgian3_360_bis'
 import * as Cgian3369 from '@kledg/law/Cgian3_369'
 import * as Loi2026103_7 from '@kledg/law/Loi_2026_103_7'
+import { pcgCitation } from '@/lib/accounting/pcg-labels'
 import { textSources } from '@/lib/law/text-source'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
@@ -1059,7 +1060,8 @@ export const RULES = {
     form: 'Clôture des périodes',
     summary:
       "Une comptabilité tenue au moyen de systèmes informatisés met en œuvre, pour chaque période (le mois dans Kledg), une procédure de clôture qui fige la chronologie et garantit l'intangibilité des enregistrements, au plus tard avant l'expiration de la période suivante. Une opération qui se rattache à une période clôturée est enregistrée au premier jour de la période non encore clôturée, avec sa date d'origine. Kledg affiche chaque mois d'un exercice ouvert qui n'est pas encore clôturé ; le dernier mois se clôture avec l'exercice.",
-    sources: periodClosingDeadline({ nextPeriodEnd: '2026-02-28', closedOn: '2026-02-28' }).sources,
+    // The citation of PCG art. 1031-4 (Pcg_1031_4.delaiDeCloture): the PCG modules carry no versions
+    sources: [pcgCitation('1031-4', 129)],
   },
   'taxe-fonciere': {
     id: 'taxe-fonciere',

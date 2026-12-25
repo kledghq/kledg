@@ -3,7 +3,7 @@
  * then 1 to 19 digits or upper case letters. The cadre comptable has eight
  * classes (PCG art. 1111-1: balance sheet accounts 1 to 5, income statement
  * accounts 6 and 7, special accounts 8), so a number starting with 0 or 9
- * has no place in it: `isAccountCode` asks `accountNumber` of @kledg/law,
+ * has no place in it: `isAccountCode` asks `Pcg_1111_1.classeDeCompte` of @kledg/law,
  * and the zod schemas of forms refine with it; the characters and the
  * length are Kledg's limits, not the text's. Kledg's own charts are numeric, but a chart imported from a FEC
  * (CompteNum, LPF art. A47 A-1, alphanumeric) or extended by Kledg (62568
@@ -22,18 +22,18 @@
  * Pure: usable on the client.
  */
 
-import { accountNumber } from '@kledg/law'
+import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
 import { subdivision } from '@kledg/law/Pcg_1131_1'
-import { subdivisionOfIn } from './pcg-labels'
+import { accountClassIn, classDigit, subdivisionOfIn } from './pcg-labels'
 
 /** Characters and length Kledg stores: 2 to 20 digits or upper case letters (a product limit). */
 const ACCOUNT_CODE_CHARACTERS = /^[0-9A-Z]{2,20}$/
 
 export const ACCOUNT_CODE_MESSAGE = 'Numéro de compte invalide : 2 à 20 chiffres ou lettres majuscules, en commençant par le chiffre de la classe.'
 
-/** An account being created or renumbered: a class of the cadre comptable, 1 to 8 (PCG art. 1111-1, accountNumber). */
+/** An account being created or renumbered: a class of the cadre comptable, 1 to 8 (PCG art. 1111-1, Pcg_1111_1.classeDeCompte). */
 export function isAccountCode(code: unknown): code is string {
-  return typeof code === 'string' && ACCOUNT_CODE_CHARACTERS.test(code) && accountNumber(code).inFramework
+  return typeof code === 'string' && ACCOUNT_CODE_CHARACTERS.test(code) && classeDeCompte(accountClassIn(code)).dansLeCadreComptable
 }
 
 /**
@@ -43,7 +43,7 @@ export function isAccountCode(code: unknown): code is string {
  */
 export function isAccountCodeUnder(code: unknown, root: string): code is string {
   if (!isAccountCode(code)) return false
-  if (root.length === 1) return accountNumber(code).accountClass === Number(root)
+  if (root.length === 1) return classDigit(code) === Number(root)
   return code === root || subdivision(subdivisionOfIn(code, root)).subdivision
 }
 
@@ -52,6 +52,5 @@ export const ACCOUNT_REFERENCE_PATTERN = /^[1-9][0-9A-Z]{1,19}$/
 
 export function isAccountReference(code: unknown): code is string {
   if (typeof code !== 'string' || !ACCOUNT_CODE_CHARACTERS.test(code)) return false
-  const { accountClass, inFramework } = accountNumber(code)
-  return inFramework || accountClass === 9
+  return classeDeCompte(accountClassIn(code)).dansLeCadreComptable || classDigit(code) === 9
 }

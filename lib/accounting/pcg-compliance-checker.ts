@@ -9,9 +9,13 @@
  * - Livre IV, Titre XII : Fonctionnement des comptes et schémas d'écriture (IR5)
  */
 
-import { accountNumber, PCG_CLASSES, pcgMinimalPlan } from '@kledg/law'
+import { PCG_CLASSES } from '@kledg/law/comptabilite'
+import { planDeComptes, texteApplicable } from '@kledg/law/Pcg_1121_1'
+import { terminaisonUnAHuit } from '@kledg/law/Pcg_1131_3'
+import { terminaisonNeuf } from '@kledg/law/Pcg_1131_4'
+import { date } from '@kledg/law/valeurs'
 import { PCG_ACCOUNTS, type PCGAccount } from './pcg-data'
-import { currentChartDay } from './pcg-labels'
+import { classDigit, currentChartDay, pcgCitation } from './pcg-labels'
 
 export interface ComplianceCheckResult {
   valid: boolean
@@ -27,17 +31,20 @@ export interface ComplianceCheckResult {
 /** Les classes de la liste de l'art. 1121-1 (`PCG_CLASSES` de @kledg/law). */
 const MAIN_CLASSES = [...PCG_CLASSES.keys()].map(String)
 
+/** The articles on the meaning of an account number (PCG art. 1111-1, 1131-2 to 1131-4), as the warnings cite them. */
+const ARTICLES = [pcgCitation('1111-1', 131), pcgCitation('1131-2', 149), pcgCitation('1131-3', 149), pcgCitation('1131-4', 150)].map((source) => source.label.replace(/^PCG, /, '')).join(', ')
+
 /**
  * Comptes exigés : les classes et les comptes du plan minimal de l'art.
  * 1121-1 (ceux de la liste qui ne sont pas en italique), tels que
- * `pcgMinimalPlan` de @kledg/law les donne pour un exercice ouvert ce jour
+ * `Pcg_1121_1.planDeComptes` de @kledg/law les donne pour un exercice ouvert ce jour
  * (`currentChartDay`).
  */
 const REQUIRED_MINIMAL_ACCOUNTS = (() => {
   const day = currentChartDay()
-  const plan = pcgMinimalPlan(day)
-  if (!plan.applicable) throw new Error(`No minimal plan of PCG art. 1121-1 on ${day}`)
-  return [...MAIN_CLASSES, ...plan.minimal.map((account) => account.number)]
+  if (texteApplicable({ dateAppreciationIn: date(day) }).texte.tag === 'AucunTexte') throw new Error(`No minimal plan of PCG art. 1121-1 on ${day}`)
+  const plan = planDeComptes({ dateAppreciationIn: date(day) })
+  return [...MAIN_CLASSES, ...plan.planMinimal.map(String)]
 })()
 
 /**
@@ -105,18 +112,25 @@ export function checkPCGAccountStructureCompliance(): ComplianceCheckResult {
   }
 
   // Vérifier que les comptes de classe 2 ont leurs comptes d'amortissement (28XX) et dépréciations (29XX)
-  // Class 2 (PCG art. 1111-1) as accountNumber of @kledg/law reads it
-  const isClass2 = (code: string) => /^[1-9]\d*$/.test(code) && accountNumber(code).accountClass === 2
+  // Class 2 (PCG art. 1111-1) as Pcg_1111_1.classeDeCompte of @kledg/law reads it
+  const isClass2 = (code: string) => /^[1-9]\d*$/.test(code) && classDigit(code) === 2
   const class2Accounts = PCG_ACCOUNTS.filter(acc => isClass2(acc.code) && acc.code.length >= 3)
-  // 28: depreciation of class 2 (PCG art. 1131-3, I); 29: its impairments (art. 1131-4, I), from accountNumber of @kledg/law
-  const groupOf = (code: string) => (code.length >= 2 && isClass2(code) ? accountNumber(code.slice(0, 2)).ending : null)
+  // 28: depreciation of class 2 (PCG art. 1131-3, I, Pcg_1131_3.terminaisonUnAHuit); 29: its impairments (art. 1131-4, I, Pcg_1131_4.terminaisonNeuf)
+  // LAW-IN-KLEDG: the meaning of the ending of a two-digit account of class 2, read in the two articles in turn, PCG art. 1131-3, 1131-4
+  const ending = (group: string): 'depreciation' | 'impairment' | null => {
+    const last = BigInt(Number(group[1]))
+    if (terminaisonUnAHuit({ classeIn: BigInt(2), deuxiemeChiffreIn: last, nombreDeChiffresIn: BigInt(2), terminaisonIn: last }).signification.tag === 'SensContraire') return 'depreciation'
+    if (terminaisonNeuf({ classeIn: BigInt(2), nombreDeChiffresIn: BigInt(2), terminaisonIn: last }).signification.tag === 'Depreciations') return 'impairment'
+    return null
+  }
+  const groupOf = (code: string) => (code.length >= 2 && isClass2(code) ? ending(code.slice(0, 2)) : null)
   const has28XX = PCG_ACCOUNTS.some(acc => groupOf(acc.code) === 'depreciation')
   const has29XX = PCG_ACCOUNTS.some(acc => groupOf(acc.code) === 'impairment')
   
-  // The groups of class 2 and the articles that give them their meaning, from accountNumber (28: art. 1131-3, I; 29: art. 1131-4, I)
-  const group = (ending: 'depreciation' | 'impairment') => {
-    const code = ['20', '21', '22', '23', '24', '25', '26', '27', '28', '29'].find((c) => accountNumber(c).ending === ending) ?? ''
-    return { code, articles: accountNumber(code).sources.map((source) => source.label.replace(/^PCG, /, '')).join(', ') }
+  // The groups of class 2 and the articles that give them their meaning (28: art. 1131-3, I; 29: art. 1131-4, I)
+  const group = (meaning: 'depreciation' | 'impairment') => {
+    const code = ['20', '21', '22', '23', '24', '25', '26', '27', '28', '29'].find((c) => ending(c) === meaning) ?? ''
+    return { code, articles: ARTICLES }
   }
   if (class2Accounts.length > 0 && !has28XX) {
     const depreciation = group('depreciation')

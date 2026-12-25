@@ -8,7 +8,8 @@ import {
   hasLimitedUsefulLife,
 } from '../../assets/depreciation'
 import type { DepreciationPlan } from '../../assets/depreciation'
-import { depreciableAmount } from '@kledg/law'
+import { montantAmortissable } from '@kledg/law/Pcg_214_4'
+import { cents, money } from '@kledg/law/valeurs'
 
 describe('Amortissements (PCG art. 214-1, 214-4, 214-13)', () => {
   describe('validateDepreciationPlan', () => {
@@ -63,8 +64,8 @@ describe('Amortissements (PCG art. 214-1, 214-4, 214-13)', () => {
     }
     expect(validateDepreciationPlan(plan).errors).toEqual(["La durée d'utilisation doit être positive (Art. 214-1)"])
     // The residual value reduces the depreciable amount only below the gross value
-    expect(depreciableAmount({ grossCents: 10_000_00, residualCents: 2_000_00, residualSignificantAndMeasurable: true }).amountCents).toBe(8_000_00)
-    expect(depreciableAmount({ grossCents: 40_000_000_000_00, residualCents: 1, residualSignificantAndMeasurable: true }).amountCents).toBe(3_999_999_999_999)
+    expect(cents(montantAmortissable({ valeurBruteIn: money(10_000_00), valeurResiduelleIn: money(2_000_00), residuelleSignificativeEtMesurableIn: true }).montant)).toBe(8_000_00)
+    expect(cents(montantAmortissable({ valeurBruteIn: money(40_000_000_000_00), valeurResiduelleIn: money(1), residuelleSignificativeEtMesurableIn: true }).montant)).toBe(3_999_999_999_999)
   })
 
   describe('hasLimitedUsefulLife', () => {

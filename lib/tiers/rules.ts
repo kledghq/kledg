@@ -7,12 +7,18 @@
  *   accounting software reads), stored in uppercase.
  * - Collective account: a customer posts to 41 (411 Clients), a supplier to
  *   40 (401 Fournisseurs, 404 for fixed asset suppliers), PCG art. 1121-1
- *   (listedAccountFor of @kledg/law).
+ *   (Pcg_1121_1.compteDuRole of @kledg/law).
  * - Default line account: expenses (class 6) or fixed assets (class 2) for a
  *   supplier, revenue (class 7) for a customer.
  */
 
-import { accountNumber, listedAccountFor, purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
+import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
+import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
+import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
+import { factureDeVente } from '@kledg/law/Pcg_1214_41'
+import { date, UNIT } from '@kledg/law/valeurs'
+import { accountClassIn, classDigit, roleAccount } from '@/lib/accounting/pcg-labels'
 
 export type TiersKindValue = 'CUSTOMER' | 'SUPPLIER'
 
@@ -43,8 +49,8 @@ export const TIERS_KIND_LABELS: Record<TiersKindValue, string> = { CUSTOMER: 'Cl
  * (PCG art. 1214-40).
  */
 export const DEFAULT_COLLECTIVE: Record<TiersKindValue, string> = {
-  CUSTOMER: salesInvoiceAccounts().customer.number,
-  SUPPLIER: purchaseInvoiceAccounts('goodsOrServices').supplier.number,
+  CUSTOMER: String(factureDeVente({}).compteClient),
+  SUPPLIER: String(factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteFournisseur),
 }
 
 /** The calendar day in France, the day the list of accounts is read on when no date is given. */
@@ -54,14 +60,17 @@ function parisToday(): string {
 
 /**
  * Two-digit account a collective account of the kind starts with, from the
- * list of accounts in force on `asOf` (listedAccountFor of @kledg/law, PCG
- * art. 1121-1, 932-1 before 2025): 41 Clients et comptes rattachés, 40
+ * list of accounts in force on `asOf` (Pcg_1121_1.compteDuRole of @kledg/law, PCG
+ * art. 1121-1, Pcg2019_932_1.compteDuRole before 2025): 41 Clients et comptes rattachés, 40
  * Fournisseurs et comptes rattachés (401, 404). Null when Kledg holds no
  * list for that day (before 2019).
  */
 export function collectivePrefixOf(kind: TiersKindValue, asOf: string = parisToday()): string | null {
-  const heading = listedAccountFor(kind === 'CUSTOMER' ? 'customers' : 'suppliers', asOf)
-  return heading.applicable ? heading.account.number : null
+  const day = date(asOf)
+  const heading = roleAccount(compteDuRole({ dateAppreciationIn: day, roleIn: kind === 'CUSTOMER' ? Role.Clients(UNIT) : Role.Fournisseurs(UNIT) }), () =>
+    Pcg2019_932_1.compteDuRole({ dateAppreciationIn: day, roleIn: kind === 'CUSTOMER' ? Pcg2019_932_1.Role.Clients(UNIT) : Pcg2019_932_1.Role.Fournisseurs(UNIT) }),
+  )
+  return heading ? heading.number : null
 }
 
 export function normalizeAuxiliaryNumber(value: string): string {
@@ -77,7 +86,8 @@ export function auxiliaryNumberError(value: string): string | null {
 
 /** Why an account code does not fit this kind of tiers, null when it does. */
 export function accountCodeError(kind: TiersKindValue, role: 'collective' | 'line', code: string, asOf?: string): string | null {
-  const number = /^[0-9][0-9A-Z]{1,19}$/.test(code) ? accountNumber(code) : null
+  // A class of the cadre comptable (PCG art. 1111-1, Pcg_1111_1.classeDeCompte)
+  const number = /^[0-9][0-9A-Z]{1,19}$/.test(code) ? { inFramework: classeDeCompte(accountClassIn(code)).dansLeCadreComptable, accountClass: classDigit(code) } : null
   if (!number?.inFramework) return `Le compte ${code} n'est pas un numéro de compte valide.`
   if (role === 'collective') {
     const prefix = collectivePrefixOf(kind, asOf)

@@ -28,7 +28,7 @@
  * (lib/vat-returns/periods.ts).
  */
 
-import { ca3Periodicity, simplifiedRegimeAdditionalPeriod, simplifiedRegimeFirstPeriod, simplifiedRegimeFiling, simplifiedRegimeInstalments, simplifiedRegimeLastPeriod, simplifiedVatRegimeConditions, simplifiedVatRegimeEnd, vatInstalmentsOfShiftedExercice, simplifiedReturnMayWorkingDayRank, accountsApprovalDeadline, accountsFiling, cfeDeclarationsDue, cfeInstalment, feesReturnDue, feesReturnThreshold, type ApprovalDeadlineForm, cvaeDeclarationDue, cvaeInstalments, cvaeLiability, cvaeRate, vatReturnDue, vatReturnDueDate, periodClosingDeadline, beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, paymentDeadline, euVatRefundClaim, type LawSource, nonResidentWithholdingPayment } from '@kledg/law'
+import { ca3Periodicity, simplifiedRegimeAdditionalPeriod, simplifiedRegimeFirstPeriod, simplifiedRegimeFiling, simplifiedRegimeInstalments, simplifiedRegimeLastPeriod, simplifiedVatRegimeConditions, simplifiedVatRegimeEnd, vatInstalmentsOfShiftedExercice, simplifiedReturnMayWorkingDayRank, accountsApprovalDeadline, accountsFiling, cfeDeclarationsDue, cfeInstalment, feesReturnDue, feesReturnThreshold, type ApprovalDeadlineForm, cvaeDeclarationDue, cvaeInstalments, cvaeLiability, cvaeRate, vatReturnDue, vatReturnDueDate, beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, paymentDeadline, euVatRefundClaim, type LawSource, nonResidentWithholdingPayment } from '@kledg/law'
 import * as Cgi117 from '@kledg/law/Cgi_117'
 import * as Cgi1668 from '@kledg/law/Cgi_1668'
 import * as Cgi201 from '@kledg/law/Cgi_201'
@@ -39,6 +39,7 @@ import * as Cgian3359 from '@kledg/law/Cgian3_359'
 import * as Cgian3360bis from '@kledg/law/Cgian3_360_bis'
 import { cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, textInForce, UNIT, date, integer, isoDate, optional } from '@kledg/law/valeurs'
 import { expirationDuDelai } from '@kledg/law/Procedure_civile_641'
+import { delaiDeCloture } from '@kledg/law/Pcg_1031_4'
 import { echeanceDsn } from '@kledg/law/Securite_sociale_r133_14'
 
 import { nthBusinessDayAfter, isBusinessDay } from './french-holidays'
@@ -2107,7 +2108,7 @@ function dsnEventDeadlines(input: DeadlineInput): Candidate[] {
 /**
  * One deadline per month of an open fiscal year not closed yet (lib/accounting/period-lock):
  * the closing procedure "est mise en œuvre au plus tard avant l'expiration de
- * la période suivante" (PCG art. 1031-4, periodClosingDeadline of
+ * la période suivante" (PCG art. 1031-4, Pcg_1031_4.delaiDeCloture of
  * @kledg/law), so by the last day of the next month. The last month of the
  * year closes with the year (lib/accounting/fiscal-year-closure): it has the
  * approval of the accounts instead. Kept as written.
@@ -2134,7 +2135,7 @@ function periodClosingDeadlines(input: DeadlineInput): Candidate[] {
       out.push({
         key: `${fy.fiscalYearId}:${monthEnd.slice(0, 7)}`,
         ruleId: 'cloture-periode',
-        legalDate: periodClosingDeadline({ nextPeriodEnd, closedOn: nextPeriodEnd }).lastDay,
+        legalDate: isoDate(delaiDeCloture({ finDeLaPeriodeSuivanteIn: date(nextPeriodEnd), dateDeClotureEffectiveIn: date(nextPeriodEnd) }).dernierJourPourCloturer),
         label: `Clôture de la période de ${MONTHS[m - 1]} ${y}`,
         note,
       })
