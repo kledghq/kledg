@@ -32,11 +32,11 @@
  */
 
 import * as Cgi_158 from '@kledg/law/Cgi_158'
-import { date } from '@kledg/law/valeurs'
+import * as Ccom_l232_13 from '@kledg/law/Ccom_l232_13'
+import { date, isoDate } from '@kledg/law/valeurs'
 import { textSource } from '@/lib/law/text-source'
 import { millesimeWarning, nearestHeldMillesime } from '@/lib/forms/millesime'
 import {
-  dividendPaymentDeadline,
   dividendWithholding,
   form2777DueDate,
   form2777Lines,
@@ -523,10 +523,11 @@ export function ifuDueDateOf(year: number): { dueDate: string; sources: LawSourc
   return law.applicable ? { dueDate: law.deadline, sources: law.sources } : null
 }
 
-/** Last day to pay the dividends voted on the accounts of an exercice closed on `closing` (C. com. L232-13, dividendPaymentDeadline); null before the first version held. */
+/** Last day to pay the dividends voted on the accounts of an exercice closed on `closing` (C. com. L232-13, Ccom_l232_13.miseEnPaiementDividendes); null before the first version held. */
 export function paymentDeadlineOf(closing: string): { deadline: string; sources: LawSource[] } | null {
-  const law = dividendPaymentDeadline({ asOf: closing })
-  return law.applicable ? { deadline: law.deadline, sources: law.sources } : null
+  const source = textSource('Code de commerce, art. L232-13, al. 2', Ccom_l232_13, closing)
+  if (!source) return null
+  return { deadline: isoDate(Ccom_l232_13.miseEnPaiementDividendes({ dateAppreciationIn: date(closing) }).dateLimite), sources: [source] }
 }
 
 /** What is left to pay to each beneficiary of a distribution: gross voted less gross paid. */

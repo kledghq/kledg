@@ -46,18 +46,21 @@
  *
  * The forms subject to the legal reserve, the legal reserve, the
  * distributable profit, the limit of al. 3 and the dividend checks are the
- * Catala rules of @kledg/law (`legalReserveRequired`, `legalReserve`,
- * `distributableProfit`, `distributionLimit`, `Ccom_l232_12.dividende`,
+ * Catala rules of @kledg/law (`Ccom_l232_10.societeSoumise`, `Ccom_l232_10.reserveLegale`,
+ * `Ccom_l232_11.beneficeDistribuable`, `Ccom_l232_11.limiteDeDistribution`, `Ccom_l232_12.dividende`,
  * `Ccom_l232_12.acompteSurDividendes`), read on the day of the allocation decision (`asOf`,
  * yyyy-mm-dd); a day before the first version they hold throws. The
  * remuneration simulator, a client component, imports this module by named
  * imports only.
  */
 
-import { COMPANY_LEGAL_FORMS, distributableProfit, distributionLimit, dividendsPayableAccounts, legalReserve, legalReserveRequired, resultAllocationAccounts, type CompanyLegalForm } from '@kledg/law'
+import { dividendsPayableAccounts, resultAllocationAccounts } from '@kledg/law'
+import * as CcomL23210 from '@kledg/law/Ccom_l232_10'
+import * as CcomL23211 from '@kledg/law/Ccom_l232_11'
 import { affectation, FormeDeLEntite } from '@kledg/law/Pcg_1211_12'
-import { money, UNIT, cents, date, textInForce } from '@kledg/law/valeurs'
+import { money, UNIT, cents, date, textInForce, type Unit } from '@kledg/law/valeurs'
 import * as CcomL23212 from '@kledg/law/Ccom_l232_12'
+import { isLegalType, type LegalType } from '@/lib/companies/legal-forms'
 
 export interface AllocationBalances {
   /** Result to allocate: credit balance of 120 minus debit balance of 129. */
@@ -143,10 +146,25 @@ export interface AllocationPlan {
  * not; a day before the first version of L. 232-10 throws.
  */
 export function legalReserveApplies(legalType: string | null | undefined, asOf: string): boolean {
-  if (!legalType || !(COMPANY_LEGAL_FORMS as readonly string[]).includes(legalType)) return false
-  const law = legalReserveRequired({ asOf, legalForm: legalType as CompanyLegalForm })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-10 on ${asOf}`)
-  return law.required
+  if (!legalType || !isLegalType(legalType)) return false
+  if (!textInForce(CcomL23210, asOf)) throw new RangeError(`No version of Code de commerce art. L232-10 on ${asOf}`)
+  return CcomL23210.societeSoumise({ dateAppreciationIn: date(asOf), formeIn: FORME_SOCIALE[legalType](UNIT) }).soumise
+}
+
+/** Kledg's legal types as the forms of C. com. L232-10 (Ccom_l232_10.FormeSociale). */
+const FORME_SOCIALE: Record<LegalType, (v: Unit) => CcomL23210.FormeSociale> = {
+  SARL: CcomL23210.FormeSociale.SocieteAResponsabiliteLimitee,
+  EURL: CcomL23210.FormeSociale.EntrepriseUnipersonnelleAResponsabiliteLimitee,
+  SELARL: CcomL23210.FormeSociale.SocieteDExerciceLiberalAResponsabiliteLimitee,
+  SA: CcomL23210.FormeSociale.SocieteAnonyme,
+  SAS: CcomL23210.FormeSociale.SocieteParActionsSimplifiee,
+  SASU: CcomL23210.FormeSociale.SocieteParActionsSimplifieeUnipersonnelle,
+  SELAS: CcomL23210.FormeSociale.SocieteDExerciceLiberalParActionsSimplifiee,
+  SCA: CcomL23210.FormeSociale.SocieteEnCommanditeParActions,
+  SNC: CcomL23210.FormeSociale.SocieteEnNomCollectif,
+  SCS: CcomL23210.FormeSociale.SocieteEnCommanditeSimple,
+  SCI: CcomL23210.FormeSociale.SocieteCivile,
+  EI: CcomL23210.FormeSociale.EntrepreneurIndividuel,
 }
 
 /** Accounts of the allocation entry (PCG art. 1211-10, 1211-11, 1211-12, 1214-45), from @kledg/law. */
@@ -191,29 +209,29 @@ export function allocationAccountLabels(): Record<string, string> {
  * 100,01 €, not 100,00 €).
  */
 export function legalReserveFor(balances: AllocationBalances, asOf: string): number {
-  const law = legalReserve({
-    asOf,
-    subject: true,
-    profitCents: balances.resultCents,
-    priorLossesCents: Math.max(0, balances.priorLossesCents),
-    legalReserveCents: balances.legalReserveCents,
-    shareCapitalCents: balances.capitalCents,
+  if (!textInForce(CcomL23210, asOf)) throw new RangeError(`No version of Code de commerce art. L232-10 on ${asOf}`)
+  const law = CcomL23210.reserveLegale({
+    dateAppreciationIn: date(asOf),
+    societeSoumiseIn: true,
+    beneficeIn: money(balances.resultCents, 'profitCents'),
+    pertesAnterieuresIn: money(Math.max(0, balances.priorLossesCents), 'priorLossesCents'),
+    reserveLegaleIn: money(balances.legalReserveCents, 'legalReserveCents'),
+    capitalSocialIn: money(balances.capitalCents, 'shareCapitalCents'),
   })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-10 on ${asOf}`)
-  return law.minimumAllocationCents
+  return cents(law.dotationMinimale)
 }
 
 /** Distributable profit of L. 232-11 al. 1, at least 0. */
 function distributableFor(balances: AllocationBalances, reserveAllocationsCents: number, asOf: string): number {
-  const law = distributableProfit({
-    asOf,
-    profitCents: balances.resultCents,
-    priorLossesCents: balances.priorLossesCents,
-    reserveAllocationsCents,
-    retainedEarningsCents: balances.retainedEarningsCents,
+  if (!textInForce(CcomL23211, asOf)) throw new RangeError(`No version of Code de commerce art. L232-11 on ${asOf}`)
+  const law = CcomL23211.beneficeDistribuable({
+    dateAppreciationIn: date(asOf),
+    beneficeIn: money(balances.resultCents, 'profitCents'),
+    pertesAnterieuresIn: money(balances.priorLossesCents, 'priorLossesCents'),
+    dotationsAuxReservesIn: money(reserveAllocationsCents, 'reserveAllocationsCents'),
+    reportBeneficiaireIn: money(balances.retainedEarningsCents, 'retainedEarningsCents'),
   })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-11 on ${asOf}`)
-  return law.distributableCents
+  return cents(law.beneficeDistribuable)
 }
 
 /**
@@ -224,15 +242,15 @@ function distributableFor(balances: AllocationBalances, reserveAllocationsCents:
  */
 export function maxDistributionFor(balances: AllocationBalances, asOf: string, newNonDistributableCents = 0): number | null {
   if (balances.equityCents === undefined) return null
-  const law = distributionLimit({
-    asOf,
-    equityCents: balances.equityCents,
-    shareCapitalCents: balances.capitalCents,
-    nonDistributableReservesCents: (balances.nonDistributableReservesCents ?? balances.legalReserveCents) + newNonDistributableCents,
-    distributionCents: 0,
+  if (!textInForce(CcomL23211, asOf)) throw new RangeError(`No version of Code de commerce art. L232-11 on ${asOf}`)
+  const law = CcomL23211.limiteDeDistribution({
+    dateAppreciationIn: date(asOf),
+    capitauxPropresIn: money(balances.equityCents, 'equityCents'),
+    capitalSocialIn: money(balances.capitalCents, 'shareCapitalCents'),
+    reservesNonDistribuablesIn: money((balances.nonDistributableReservesCents ?? balances.legalReserveCents) + newNonDistributableCents, 'nonDistributableReservesCents'),
+    distributionIn: money(0),
   })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-11 on ${asOf}`)
-  return law.maxDistributionCents
+  return cents(law.distributionMaximale)
 }
 
 const euros = (cents: number) =>

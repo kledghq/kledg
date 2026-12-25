@@ -22,7 +22,10 @@
  */
 
 import { readNearestMillesime } from '@/lib/forms/millesime'
-import { form2059FCapital, isSubsidiary } from '@kledg/law'
+import { form2059FCapital } from '@kledg/law'
+import * as Ccom_l233_1 from '@kledg/law/Ccom_l233_1'
+import { date, textInForce } from '@kledg/law/valeurs'
+import { bpRate } from '@/lib/law/numbers'
 import { centsToDecimal, formatCentsFr } from '@/lib/utils/money'
 
 /**
@@ -126,13 +129,12 @@ export function sharePercentHundredths(shares: number, total: number): number {
  * filed with (the year the liasse of the fiscal year is filed). `asOf`: the
  * day the composition is read on (the closing of the fiscal year), for the
  * holder of more than half of the capital (C. com. L233-1, @kledg/law
- * `isSubsidiary`); the last day of the year before the millésime when left out.
+ * `Ccom_l233_1.filiale`); the last day of the year before the millésime when left out.
  */
 export function buildCapitalComposition(company: CapitalCompanyInput, holders: ShareholderInput[], millesime: number, asOf: string = `${millesime - 1}-12-31`): CapitalComposition {
   const moreThanHalf = (hundredths: number) => {
-    const law = isSubsidiary({ asOf, capitalBasisPoints: hundredths })
-    if (!law.applicable) throw new Error(`No version of C. com. art. L233-1 held on ${asOf}`)
-    return law.subsidiary
+    if (!textInForce(Ccom_l233_1, asOf)) throw new Error(`No version of C. com. art. L233-1 held on ${asOf}`)
+    return Ccom_l233_1.filiale({ dateAppreciationIn: date(asOf), fractionDuCapitalIn: bpRate(hundredths, 'capitalBasisPoints') }).filiale
   }
   const total = company.totalShares && company.totalShares > 0 ? company.totalShares : null
   const nominal = company.nominalCents && company.nominalCents > 0 ? company.nominalCents : null

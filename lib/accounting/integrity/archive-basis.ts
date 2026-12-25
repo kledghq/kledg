@@ -4,9 +4,9 @@
  * cash-register.ts): an archive of a closed period serves the accounting
  * and FEC duties. Validation makes an entry final (PCG art. 1031-3,
  * `Pcg_1031_3.caractereDefinitif`); the books and their documents are kept ten years
- * (C. com. art. L123-22, `accountingRecordsRetention`) and, for tax, six
+ * (C. com. art. L123-22, `Ccom_l123_22.conservation`) and, for tax, six
  * years on a medium that keeps them unaltered (LPF art. L102 B,
- * `taxRecordsRetention`); the FEC is handed over at an audit (LPF art.
+ * `Lpf_l102_b.conservation` through taxRetentionOn); the FEC is handed over at an audit (LPF art.
  * L47 A, I, `Lpf_l47_a.remiseDesFichiers`); documents not kept are fined
  * (CGI art. 1734, `Cgi_1734.amendeRefusDeCommunication`), a FEC missing or
  * not compliant too (CGI art. 1729 D, `Cgi_1729_d.amende`). Sources come from @kledg/law on the day;
@@ -15,12 +15,14 @@
  * 0.45.0: validation is PCG art. 1031-3 there. Pure and client-safe.
  */
 
-import { accountingRecordsRetention, taxRecordsRetention, type LawSource } from '@kledg/law'
+import { type LawSource } from '@kledg/law'
+import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
 import * as Cgi1729d from '@kledg/law/Cgi_1729_d'
 import * as Cgi1734 from '@kledg/law/Cgi_1734'
 import * as LpfL47a from '@kledg/law/Lpf_l47_a'
 import { UNIT, cents, date, integer, money, textInForce, type Versioned } from '@kledg/law/valeurs'
 import { pcgCitation } from '@/lib/accounting/pcg-labels'
+import { taxRetentionOn } from '@/lib/accounting-procedures/law-missing'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 
@@ -33,8 +35,6 @@ const CITED = {
   fecFine: { label: 'CGI, art. 1729 D', url: `${LEGIFRANCE}LEGIARTI000033815103` },
 } satisfies Record<string, LawSource>
 
-const or = (law: { applicable: boolean; sources?: LawSource[] }, cited: LawSource): LawSource[] => (law.applicable && law.sources?.length ? law.sources : [cited])
-
 /** The article `label` in the version of `module` in force on `day` when the rule applies (`holds`), else the citation. */
 function inForce<Tag extends string>(module: Versioned<Tag>, label: string, day: string, holds: () => boolean, cited: LawSource): LawSource[] {
   const url = textInForce(module, day)?.text?.url
@@ -44,11 +44,12 @@ function inForce<Tag extends string>(module: Versioned<Tag>, label: string, day:
 /** The texts an archive of a period ending on `periodEnd` rests on, as @kledg/law gives them that day. */
 export function archiveLegalBasis(periodEnd: string): LawSource[] {
   const asOf = periodEnd
+  const taxRetention = taxRetentionOn(asOf)?.sources ?? []
   return [
     // PCG art. 1031-3 (Pcg_1031_3.caractereDefinitif): the PCG modules carry no versions, so a citation
     pcgCitation('1031-3', 129),
-    ...or(accountingRecordsRetention({ asOf }), CITED.retention),
-    ...or(taxRecordsRetention({ asOf }), CITED.taxRetention),
+    ...inForce(Ccom_l123_22, 'Code de commerce, art. L123-22, al. 2', asOf, () => true, CITED.retention),
+    ...(taxRetention.length ? taxRetention : [CITED.taxRetention]),
     ...inForce(LpfL47a, 'LPF, art. L47 A', asOf, () => LpfL47a.remiseDesFichiers({ dateAppreciationIn: date(asOf), comptabiliteInformatiseeIn: true }).fichierDesEcrituresAuDebutDuControle, CITED.fec),
     ...inForce(Cgi1734, 'CGI, art. 1734, premier alinéa', asOf, () => cents(Cgi1734.amendeRefusDeCommunication({ dateAppreciationIn: date(asOf), demandesNonSatisfaitesIn: integer(1), documentsNonTenusOuDetruitsIn: true }).amende) > 0, CITED.notKeptFine),
     ...inForce(Cgi1729d, 'CGI, art. 1729 D', asOf, () => cents(Cgi1729d.amende({ dateAppreciationIn: date(asOf), manquementIn: Cgi1729d.Manquement.DefautDePresentation(UNIT), rectificationIn: false, droitsIn: money(0) }).amende) > 0, CITED.fecFine),

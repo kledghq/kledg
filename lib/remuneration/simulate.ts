@@ -40,7 +40,8 @@
  * net income, from 0 to R, on a grid refined around the best point.
  */
 
-import { deductibleCsg, distributableProfit, highIncomeContributionScale, highIncomeDifferentialRules } from '@kledg/law'
+import { deductibleCsg, highIncomeContributionScale, highIncomeDifferentialRules } from '@kledg/law'
+import * as Ccom_l232_11 from '@kledg/law/Ccom_l232_11'
 import * as Cgi_158 from '@kledg/law/Cgi_158'
 import * as Cgi_200_a from '@kledg/law/Cgi_200_a'
 import { cents, date, money, percentOf } from '@kledg/law/valeurs'
@@ -291,7 +292,7 @@ export function simulateScenario(inputs: RemunerationInputs, costCents: number, 
   // Bénéfice distribuable of the year (C. com. art. L232-11), without the report à nouveau of earlier years.
   const decisionDay = `${context.year + 1}-06-30`
   const distributable = Math.max(
-    held(distributableProfit({ asOf: decisionDay, profitCents: profitAfterTax, priorLossesCents: inputs.priorLossesCents, reserveAllocationsCents: legalReserve, retainedEarningsCents: 0 }), 'le bénéfice distribuable (C. com., art. L232-11)', decisionDay).distributableCents,
+    cents(heldScope(Ccom_l232_11, 'le bénéfice distribuable (C. com., art. L232-11)', decisionDay, () => Ccom_l232_11.beneficeDistribuable({ dateAppreciationIn: date(decisionDay), beneficeIn: money(profitAfterTax), pertesAnterieuresIn: money(inputs.priorLossesCents), dotationsAuxReservesIn: money(legalReserve), reportBeneficiaireIn: money(0) })).beneficeDistribuable),
     0,
   )
   const dividends = Math.floor((distributable * inputs.distributionBp) / 10_000)

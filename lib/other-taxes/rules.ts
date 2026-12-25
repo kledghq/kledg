@@ -41,13 +41,12 @@ import {
   lowEmissionVehicle,
   printedAdvertisingReturn,
   printedAdvertisingTax,
-  COMPANY_LEGAL_FORMS,
-  type CompanyLegalForm,
   type InsuranceCategory,
   type LawSource,
   type PrintedAdvertisingVatRegime,
 } from '@kledg/law'
 import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
+import { isLegalType, type LegalType } from '@/lib/companies/legal-forms'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { PrintedAdvertisingOfYear } from '@/lib/vat-returns/annexes'
 import type { FleetQualification } from './kinds'
@@ -170,8 +169,8 @@ export interface OtherTaxesYear {
 const euros = (cents: number) => formatCentsFr(cents)
 const unique = (list: LawSource[]) => [...new Map(list.map((s) => [s.url + s.label, s])).values()]
 
-/** A legal type of the company that @kledg/law knows (COMPANY_LEGAL_FORMS); null when not set. */
-const legalFormOf = (legalType: string | null): CompanyLegalForm | null => ((COMPANY_LEGAL_FORMS as readonly string[]).includes(legalType ?? '') ? (legalType as CompanyLegalForm) : null)
+/** A legal type of the company Kledg knows (LEGAL_TYPES); null when not set. */
+const legalFormOf = (legalType: string | null): LegalType | null => (legalType !== null && isLegalType(legalType) ? legalType : null)
 
 /** Days of `year` within [from, to] (both included, to null: still running). */
 function daysIn(year: number, from: string, to: string | null): number {

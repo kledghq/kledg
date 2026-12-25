@@ -21,9 +21,9 @@
  */
 
 import { z } from 'zod'
-import { minimumShareCapital } from '@kledg/law'
+import * as Ccom_l224_2 from '@kledg/law/Ccom_l224_2'
 import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
-import { textInForce, date, isoDate as isoDay } from '@kledg/law/valeurs'
+import { textInForce, date, isoDate as isoDay, cents, money } from '@kledg/law/valeurs'
 import * as Cgi209 from '@kledg/law/Cgi_209'
 import { LEGAL_TYPES } from './legal-forms'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth, periodEnd } from '@/lib/utils/date'
@@ -236,15 +236,15 @@ export type CreateCompanyData = z.output<typeof CreateCompanySchema>
 
 /**
  * Why the share capital of a société anonyme or en commandite par actions is
- * too low on `asOf` (minimumShareCapital of @kledg/law, C. com. L224-2); null
+ * too low on `asOf` (Ccom_l224_2.capitalMinimal of @kledg/law, C. com. L224-2); null
  * for the other forms, an unknown capital, or a capital that reaches it.
  */
 export function shareCapitalError(legalType: string | null | undefined, capitalCents: number | null, asOf: string): string | null {
   if ((legalType !== 'SA' && legalType !== 'SCA') || capitalCents === null || !isRealIsoDate(asOf)) return null
-  const law = minimumShareCapital({ asOf, form: legalType, shareCapitalCents: capitalCents })
-  if (!law.applicable) return `Kledg ne connaît pas le capital minimal d'une ${legalType} (Code de commerce, art. L224-2) en vigueur le ${formatIsoDateFr(asOf)}.`
-  if (law.sufficient) return null
-  return `Le capital d'une ${legalType} est d'au moins ${(law.minimumCents / 100).toLocaleString('fr-FR')} € (Code de commerce, art. L224-2) : nombre de parts × valeur nominale donne ${(capitalCents / 100).toLocaleString('fr-FR')} €.`
+  if (!textInForce(Ccom_l224_2, asOf)) return `Kledg ne connaît pas le capital minimal d'une ${legalType} (Code de commerce, art. L224-2) en vigueur le ${formatIsoDateFr(asOf)}.`
+  const law = Ccom_l224_2.capitalMinimal({ dateAppreciationIn: date(asOf), societeDeRedacteursDePresseIn: false, capitalSocialIn: money(capitalCents, 'shareCapitalCents') })
+  if (law.capitalSuffisant) return null
+  return `Le capital d'une ${legalType} est d'au moins ${(cents(law.capitalMinimal) / 100).toLocaleString('fr-FR')} € (Code de commerce, art. L224-2) : nombre de parts × valeur nominale donne ${(capitalCents / 100).toLocaleString('fr-FR')} €.`
 }
 
 /** Share capital in cents (number of shares times nominal value), or null when either is missing. */
