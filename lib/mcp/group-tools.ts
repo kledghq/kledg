@@ -55,7 +55,8 @@ import {
 } from "@/lib/group/labels";
 import { participationThresholds } from "@/lib/group/periods";
 import { fromCents, toCents } from "@/lib/utils/money";
-import { bankBalances, dividendCostShareRates, groupDividendDeductionRate, groupRules, pcgAccount } from "@kledg/law";
+import { dividendCostShareRates, groupDividendDeductionRate, groupRules, pcgAccount } from "@kledg/law";
+import { soldesBancaires } from "@kledg/law/Pcg_1215_51";
 import { formatBp, formatPercent, inForce, lawToday } from "@/lib/utils/law-format";
 
 const input = z.object({
@@ -78,8 +79,8 @@ function account(number: string): string {
   return found.number;
 }
 
-/** Bank accounts (512, PCG art. 1215-51, bankBalances) and other financial bodies read as the books' cash. */
-const CASH_ACCOUNTS = () => `${bankBalances([]).account.number} and ${account("517")}`;
+/** Bank accounts (512, PCG art. 1215-51, Pcg_1215_51.soldesBancaires) and other financial bodies read as the books' cash. */
+const CASH_ACCOUNTS = () => `${String(soldesBancaires({ soldesIn: [] }).compte)} and ${account("517")}`;
 
 /** Holding, in basis points of the capital, that meets the tax group threshold of CGI art. 223 A (groupRules of @kledg/law). */
 function groupHoldingThresholdBp(asOf: string): number {

@@ -1,7 +1,8 @@
-import { bankBalances, isBankAccount, pcgAccount } from '@kledg/law'
+import { isBankAccount, pcgAccount } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 
 /** 512 Banques, the account whose subdivisions hold the bank accounts (PCG art. 1215-51). */
-export const BANK_ACCOUNT_ROOT = bankBalances([]).account.number
+export const BANK_ACCOUNT_ROOT = String(soldesBancaires({ soldesIn: [] }).compte)
 
 /** Whether an account is a subdivision of 512 opened for a bank account (5121, 512000...; not 512 itself), PCG art. 1215-51 (@kledg/law isBankAccount). */
 export const isBankLedgerAccount = (code: string): boolean => /^\d+$/.test(code) && isBankAccount(code).bankAccount

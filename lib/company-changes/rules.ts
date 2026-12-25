@@ -14,7 +14,7 @@
  * appelé, 1012 appelé non versé, 1013 appelé versé, 109 actionnaires
  * capital souscrit non appelé, 4562 apporteurs capital appelé non versé,
  * 1041 primes d'émission, 4567 associés capital à rembourser, 119 report à
- * nouveau débiteur; bank 512 by bankBalances, PCG art. 1215-51):
+ * nouveau débiteur; bank 512 by Pcg_1215_51.soldesBancaires, PCG art. 1215-51):
  * - a cash increase on the day it becomes definitive: debit 512 with what
  *   was paid (nominal paid up and premium), debit 109 with the nominal not
  *   called; credit 1013 the nominal paid, 1011 the nominal not called, 1041
@@ -26,7 +26,9 @@
  * reduced corporate tax rate (109 and 4562) carry the unpaid capital.
  */
 
-import { bankBalances, capitalReductionOpposition, cashIncreaseAllowed, cashSharesPayUp, changeFilingDeadline, changeNoticeContents, pcgAccount, seatTransferByPresident, type CashSharesPayUp, type Dated } from '@kledg/law'
+import { capitalReductionOpposition, cashIncreaseAllowed, cashSharesPayUp, changeFilingDeadline, changeNoticeContents, pcgAccount, seatTransferByPresident, type CashSharesPayUp, type Dated } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
+import { listed } from '@/lib/accounting/pcg-labels'
 import { eur, type Block } from '@/lib/approval/documents/model'
 import type { WrittenDecision } from '@/lib/registers/schemas'
 import { formatIsoDateFr } from '@/lib/utils/date'
@@ -406,7 +408,7 @@ function account(code: string, asOf: string): { code: string; label: string } {
 }
 
 function lines(asOf: string, parts: Array<[string, 'D' | 'C', number]>): EntryLine[] {
-  const bank = bankBalances([]).account
+  const bank = listed(soldesBancaires({ soldesIn: [] }).compte)
   return parts
     .filter(([, , cents]) => cents > 0)
     .map(([code, side, cents]) => {
