@@ -774,7 +774,7 @@ describe('DAS2 and CVAE (on demand)', () => {
     // With the liasse, without the 15 days of online filing (BOI-BIC-DECLA-30-20-10, § 230: only the 1330-CVAE and the DECLOYER get them)
     expect(das2).toMatchObject({ date: '2026-05-05', form: 'DAS2', label: 'Déclaration des honoraires versés en 2025' })
     expect(das2?.extendedDate).toBeUndefined()
-    expect(das2?.condition).toMatch(/2\s400\s€/) // feesReturnThreshold of @kledg/law
+    expect(das2?.condition).toMatch(/2\s400\s€/) // Cgi_240.seuilDoctrinal of @kledg/law
     // Non-calendar exercice: with the liasse, for the previous calendar year.
     expect(byId(run({ fiscalYears: [fy('2025-07-01', '2026-06-30')], settings: { das2: true } }), 'das2:2025')).toMatchObject({
       date: '2026-09-30',
@@ -804,7 +804,7 @@ describe('DAS2 and CVAE (on demand)', () => {
     expect(byId(run({ settings: { cvae: true } }), 'cvae:2025')).toMatchObject({ date: '2026-05-05', extendedDate: '2026-05-20', form: '1330-CVAE' })
   })
 
-  it('conditions the CVAE balance on the turnover under which the rate is nil (CGI art. 1586 quater, I, a; @kledg/law cvaeRate)', () => {
+  it('conditions the CVAE balance on the turnover under which the rate is nil (CGI art. 1586 quater, I, a; @kledg/law Cgi_1586_quater.tauxCvae)', () => {
     expect(byId(run({ settings: { cvaeDue: true } }), 'cvae-solde:2025')?.condition).toBe("Chiffre d'affaires supérieur à 500 000 € hors taxes.")
   })
 

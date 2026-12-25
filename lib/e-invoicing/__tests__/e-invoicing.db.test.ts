@@ -316,11 +316,11 @@ describe.skipIf(!available)('e-invoicing (PostgreSQL)', () => {
     expect(view.category).toBe('ge')
     expect(view.calendar).toMatchObject({ receptionFrom: '2026-09-01', issuanceFrom: '2026-09-01' })
     expect(view.obligations.find((o) => o.id === 'reception')?.inForce).toBe(true)
-    // The mentions in the words of 242 nonies A, I (reformMentions of @kledg/law), the periodicity from eReportingSchedule
+    // The mentions in the words of 242 nonies A, I (Cgian2_242_nonies_a.mentionsAjoutees, Decret_2022_1299_3.datesDApplication, Loi_2022_1157_26.calendrierDeLaReforme of @kledg/law), the periodicity from eReportingSchedule
     expect(view.mentions.map((m) => m.paragraph)).toEqual(['1°', '7° bis', '8° bis', '11° bis'])
     expect(view.mentions.find((m) => m.id === 'debitsOption')?.label).toBe("Option pour le paiement de la taxe d'après les débits")
     expect(view.reporting.schedule).toMatchObject({ transactions: 'decade', payments: 'month' })
-    // CGI ann. IV 41 septies C, D and G (eInvoiceFormats, eInvoiceData, eInvoiceStatuses of @kledg/law)
+    // CGI ann. IV 41 septies C, D and G (eInvoiceFormats, Cgian4_41_septies_d.listeDesDonnees, Cgian4_41_septies_g.statutsDeTraitement, Cgian4_41_septies_g.auteurDuStatut of @kledg/law)
     expect(view.formats.filter((f) => f.writtenByKledg).map((f) => f.id)).toEqual(['cii-en16931', 'ubl-en16931', 'mixed-cii-pdfa3'])
     expect(view.invoiceData).toMatchObject({ baseDataFrom: '2026-09-01', additionalDataFrom: '2027-09-01' })
     expect(view.statuses.filter((st) => st.mandatory).map((st) => st.status)).toEqual(['deposee', 'refusee', 'encaissee', 'rejetee'])

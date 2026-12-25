@@ -2,7 +2,7 @@
  * Late payment penalties and the fixed recovery indemnity (C. com.
  * L441-10, II; D441-5): the default rate per semester (ECB refinancing rate
  * of 1 January or 1 July plus 10 points), an agreed rate valid only from
- * three times the legal interest rate (latePaymentPenaltyRate of
+ * three times the legal interest rate (Ccom_l441_10.tauxPenalitesRetard of
  * @kledg/law), partial payments, and the reminder document. Fictitious data.
  */
 

@@ -210,7 +210,7 @@ const crossing = (t: EmployerHeadcount['thresholds'][number]) =>
 
 /**
  * The headcount of the pay of the year under CSS art. L130-1 (the average of the months of the year before, R130-1,
- * computed from the contracts) and each threshold of @kledg/law (headcountThresholds, employerThresholds) in force,
+ * computed from the contracts) and each threshold of @kledg/law in force (headcountThresholds, employerThresholds of lib/payroll/headcount.ts),
  * with the five consecutive years of L130-1, II.
  */
 export function HeadcountThresholds({ employer }: { employer: EmployerHeadcount }) {

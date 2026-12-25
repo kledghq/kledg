@@ -15,7 +15,7 @@ import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
 import { DECISION_LABELS, type WrittenDecision } from './schemas'
 
 export interface DecisionContext {
-  /** The company has one associé (soleAssociate of @kledg/law). */
+  /** The company has one associé (Ccom_l223_1.associeUnique, Ccom_l227_1.associeUnique of @kledg/law). */
   soleAssociate: boolean
   /** Names of the associés on the day (the associé unique first). */
   associates: string[]

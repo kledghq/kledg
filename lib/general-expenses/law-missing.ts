@@ -11,12 +11,12 @@
  * accounts (Pcg_1131_1.compteDivisionnaire).
  */
 
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
 import { listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
-const source = (label: string, id: string): LawSource => ({ label, url: `${LEGIFRANCE}${id}` })
+const source = (label: string, id: string): TextSource => ({ label, url: `${LEGIFRANCE}${id}` })
 
 export const CGI_ANN4_4K = source('CGI, annexe IV, art. 4 K', 'LEGIARTI000022243757')
 export const CGI_ANN2_36 = source('CGI, annexe II, art. 36', 'LEGIARTI000006293719')

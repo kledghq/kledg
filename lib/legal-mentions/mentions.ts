@@ -68,7 +68,7 @@ export interface MissingMention {
   label: string
   /** Which documents need it. */
   usedOn: 'all' | 'invoices'
-  source: LawSource
+  source: TextSource
 }
 
 export interface LegalMentions {
@@ -104,10 +104,9 @@ export interface LegalMentions {
   /** "Mentions légales incomplètes : ..." in French, null when complete. */
   warning: string | null
   complete: boolean
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
-type LawSource = TextSource
 type PaperMention = Ccom_r123_237.Mention['tag']
 
 const SIREN = /^\d{9}$/
@@ -201,7 +200,7 @@ export function legalMentions(input: LegalMentionsInput): LegalMentions {
   const vatNumber = trimmed(input.vatNumber)
 
   const missing: MissingMention[] = []
-  const miss = (field: MentionField, label: string, source: LawSource, usedOn: MissingMention['usedOn'] = 'all') => missing.push({ field, label, usedOn, source })
+  const miss = (field: MentionField, label: string, source: TextSource, usedOn: MissingMention['usedOn'] = 'all') => missing.push({ field, label, usedOn, source })
   if (!name) miss('name', 'la dénomination sociale', R123_238)
   if (!form.initials) miss('legalType', 'la forme juridique', R123_238)
   if (form.capitalRequired && !capital) miss('shareCapital', 'le montant du capital social', R123_238)
@@ -267,7 +266,7 @@ export function legalMentions(input: LegalMentionsInput): LegalMentions {
 function publisherNotice(
   asOf: string,
   v: { name: string; seat: string | null; phone: string | null; registration: string | null; capital: string | null; placeholder: (text: string | null, what: string) => string },
-): { text: string; sources: LawSource[] } | null {
+): { text: string; sources: TextSource[] } | null {
   const law = Loi_2004_575_1_1.mentionsDeLEditeur({
     dateAppreciationIn: date(asOf),
     personneMoraleIn: true,

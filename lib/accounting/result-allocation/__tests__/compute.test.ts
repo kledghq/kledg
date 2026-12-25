@@ -147,7 +147,7 @@ describe('planAllocation', () => {
  * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051322888) and
  * art. L. 232-11 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006229026).
  * compute.ts calls the Catala rules of @kledg/law (legalReserve,
- * distributableProfit, distributionLimit).
+ * Ccom_l232_11.beneficeDistribuable, Ccom_l232_11.limiteDeDistribution).
  */
 describe('statutory reserves, distribution from reserves and the equity floor (L. 232-10, L. 232-11)', () => {
 

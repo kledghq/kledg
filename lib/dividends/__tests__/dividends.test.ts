@@ -2,7 +2,7 @@
  * Dividend rules (lib/dividends/rules.ts, law-missing.ts) and their
  * deadlines in the calendar, the figures as @kledg/law 0.16.0 gives them:
  * - withholding on a payment: prélèvement forfaitaire non libératoire of
- *   12,8 % (dividendWithholding, CGI art. 117 quater, I) unless exempted
+ *   12,8 % (Cgi_1671_c.versement, Cgi_117_quater.prelevementRevenusDistribues, Cgi_242_quater.demandeDeDispense, CGI art. 117 quater, I) unless exempted
  *   (revenu fiscal de référence under 50 000 € or 75 000 €, request by
  *   30 November of the year before, art. 242 quater), prélèvements sociaux
  *   withheld by the paying company (investmentIncomeSocialLevies: 17,2 %

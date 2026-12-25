@@ -20,14 +20,13 @@
  *   1729 C). The président answers for them.
  * - A SAS or SASU that must appoint a commissaire aux comptes at the
  *   closing of its last exercice ended (lib/approval/auditor.ts,
- *   auditorRequired of @kledg/law: thresholds, group, request of a third
+ *   Ccom_l227_9_1.designation, Ccom_l821_43.designationGroupe, Ccom_l823_2_2.designationGroupe of @kledg/law: thresholds, group, request of a third
  *   of the capital) and records none on its approval.
  *
  * The rules are read on `asOf`, the day of the check. Pure: facts in,
  * checks out.
  */
 
-import type { LawSource } from '@kledg/law'
 import { comptesCourants } from '@kledg/law/Pcg_1214_45'
 import * as CcomL12324 from '@kledg/law/Ccom_l123_24'
 import * as CcomL22543 from '@kledg/law/Ccom_l225_43'
@@ -35,6 +34,7 @@ import * as CcomL22712 from '@kledg/law/Ccom_l227_12'
 import { UNIT, date, textInForce } from '@kledg/law/valeurs'
 import { formatCentsFr } from '@/lib/utils/money'
 import { partnerAdvancePresumedDistributed } from '@/lib/tax-audit/law-missing'
+import type { TextSource } from '@/lib/law/text-source'
 
 export interface CurrentAccountBalance {
   code: string
@@ -58,9 +58,9 @@ export interface CompanyCheckFacts {
   /** The fiscal year the balances are read on. */
   fiscalYear: { year: number } | null
   /** Fines and surcharges of the real-estate taxes that apply (lib/premises). */
-  realEstatePenalties?: Array<{ title: string; message: string; sources: LawSource[] }>
+  realEstatePenalties?: Array<{ title: string; message: string; sources: TextSource[] }>
   /** The commissaire aux comptes of the last exercice ended (lib/approval/auditor.ts), when the form has the rule. */
-  auditor?: { fiscalYearId: string; summary: string; warning: string | null; sources: LawSource[] } | null
+  auditor?: { fiscalYearId: string; summary: string; warning: string | null; sources: TextSource[] } | null
 }
 
 export type CompanyCheckId = 'bank-account' | 'partner-current-account-debit' | 'real-estate-penalty' | 'auditor-required'
@@ -72,14 +72,14 @@ export interface CompanyCheck {
   message: string
   /** Path relative to the company ("banking/connect"). */
   action: { label: string; path: string } | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const euros = (cents: number) => formatCentsFr(cents)
 const notHeld = (what: string, asOf: string) => `Kledg ne connaît pas ${what} en vigueur le ${asOf} : @kledg/law n’en tient pas de version à cette date.`
 
 /** Whether the SAS may let its président's current account go into debit (C. com. L227-12 with L225-43, `Ccom_l227_12.operationInterdite`). */
-function presidentOverdraftForbidden(asOf: string, naturalPerson: boolean): { forbidden: boolean; sources: LawSource[] } {
+function presidentOverdraftForbidden(asOf: string, naturalPerson: boolean): { forbidden: boolean; sources: TextSource[] } {
   const l22712 = textInForce(CcomL22712, asOf)
   if (!l22712) throw new Error(notHeld('l’article L227-12 du Code de commerce', asOf))
   const r = CcomL22712.operationInterdite({ dateAppreciationIn: date(asOf), personneMoraleIn: !naturalPerson, lienIn: CcomL22543.Lien.LuiMeme(UNIT), operationIn: CcomL22543.Operation.Decouvert(UNIT), operationCouranteBancaireIn: false })

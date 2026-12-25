@@ -253,7 +253,7 @@ function FilingCard({ companyId, view, canWrite, onSaved }: { companyId: string;
   // CA3: credit = refund on form 3519 + credit carried; CA12: excess balance = refund of cadre VII + credit carried
   const periodCreditCents = (result?.refundableEuros ?? 0) * 100
   const canRefund = periodCreditCents > 0
-  // The minimum of a request, read from the law by the computation (vatCreditRefundMinimum of @kledg/law, CGI ann. II
+  // The minimum of a request, read from the law by the computation (Cgian2_242_0_c.montantMinimal of @kledg/law, CGI ann. II
   // art. 242-0 C, by kind of return). Shown, not enforced.
   const minimumEuros = result?.refundMinimumEuros ?? null
   const refundMinimum = minimumEuros === null ? '' : ` La demande porte sur au moins ${minimumEuros}\u00a0€ (CGI, annexe II, art. 242-0 C)\u00a0: en dessous, Kledg l’enregistre et vous prévient.`

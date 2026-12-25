@@ -99,7 +99,7 @@ export function registerApprovalReadTools(server: McpServer, guard: CompanyGuard
                 }
               : null,
           },
-          // Commissaire aux comptes (auditorRequired of @kledg/law), amounts in euros
+          // Commissaire aux comptes (Ccom_l227_9_1.designation, Ccom_l821_43.designationGroupe, Ccom_l823_2_2.designationGroupe of @kledg/law), amounts in euros
           auditor: pack.auditor
             ? {
                 ...pack.auditor,
@@ -107,7 +107,7 @@ export function registerApprovalReadTools(server: McpServer, guard: CompanyGuard
                 figures: { balanceSheetTotal: fromCents(pack.auditor.figures.balanceSheetTotalCents), turnover: fromCents(pack.auditor.figures.turnoverCents), averageHeadcount: pack.auditor.figures.averageHeadcount },
               }
             : null,
-          // Documents de gestion prévisionnelle (provisionalDocuments of @kledg/law)
+          // Documents de gestion prévisionnelle (Ccom_r232_2.assujettissement, Ccom_l232_2.documents, Ccom_r232_3.delais of @kledg/law)
           provisionalDocuments: pack.provisionalDocuments,
           confidentiality: pack.confidentiality,
           documents: pack.documents.map((d) => ({ id: d.id, title: d.title, required: d.required, reason: d.reason, missing: d.missing })),

@@ -54,7 +54,7 @@
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
-import { currentAccountAccounts } from '@kledg/law'
+import { comptesCourants } from '@kledg/law/Pcg_1214_45'
 import * as F2057_2025 from '@kledg/law/F2050_2025_2057'
 import * as F2057_2026 from '@kledg/law/F2050_2026_2057'
 import * as F2057Form from '@kledg/law/F2050_2057'
@@ -65,7 +65,7 @@ import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers
 import { amount, cell, check, eurosAmount, eurosOf, accountStarts, lawEuros, lawModule, manual, sumCells, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 
 /** The partners' current account, 455 (PCG art. 1214-45). */
-const PARTNERS_ACCOUNT = currentAccountAccounts().partners.number
+const PARTNERS_ACCOUNT = String(comptesCourants({}).compteDesAssocies)
 
 // LAW-IN-KLEDG: the millésimes of the 2057-SD held (2025 and 2026), each to its module, for the scopes whose lines and renvois differ by millésime (F2050_2057 dispatches the états des créances et des dettes)
 const F2057 = { 2025: { lignesDuCompte: F2057_2025.lignesDuCompte, lignesDuTableau: F2057_2025.lignesDuTableau, renvoisDuTableau: F2057_2025.renvoisDuTableau }, 2026: { lignesDuCompte: F2057_2026.lignesDuCompte, lignesDuTableau: F2057_2026.lignesDuTableau, renvoisDuTableau: F2057_2026.renvoisDuTableau } }

@@ -36,7 +36,7 @@ import * as Travail_r6352_23 from '@kledg/law/Travail_r6352_23'
 import { cents, date, integer, isoDate, money, textInForce, type Versioned, decimal, UNIT } from '@kledg/law/valeurs'
 import * as Cgian2205 from '@kledg/law/Cgian2_205'
 import * as Cgian2206 from '@kledg/law/Cgian2_206'
-import { formatEuros, formatLawDay, inForce, lawToday } from '@/lib/utils/law-format'
+import { formatEuros, formatLawDay, lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null | undefined) => (cents === null || cents === undefined ? null : fromCents(cents))
 

@@ -5,7 +5,7 @@
  * yyyy-mm-dd.
  *
  * The declaration counts what was paid in the year (BOI-BIC-DECLA-30-70-20
- * § 160), gross with the VAT (§ 170; @kledg/law das2AmountToDeclare), by
+ * § 160), gross with the VAT (§ 170; @kledg/law Cgi_240.declarationHonoraires), by
  * category (§ 380). The books record invoices on the supplier's account
  * (401 with its auxiliary account) and payments on the same account, so:
  *

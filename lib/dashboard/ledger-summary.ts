@@ -71,7 +71,7 @@ const TURNOVER_TAX_ACCOUNT = (() => {
  * normal) defines it: ventes de marchandises (line FC) minus the cost of the
  * goods sold (line FS achats de marchandises, line FT variation de stock de
  * marchandises). The accounts of those postes are those the income statement
- * layout takes from @kledg/law (incomeStatementPlacement, PCG art. 821-2,
+ * layout takes from @kledg/law (Pcg_821_2.posteDuCompte, PCG art. 821-2,
  * through lawAccountCodes): 707 and 7097; 607 and 6037. 608 and 609, which
  * the table names on every purchase line, go as the layout puts them: 6087
  * and 6097 with the marchandises (Kledg choice, default-pcg-config-complete-2026).

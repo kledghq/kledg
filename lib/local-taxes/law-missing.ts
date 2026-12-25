@@ -6,25 +6,24 @@
  * engine and the page share them).
  */
 
-import { type LawSource } from '@kledg/law'
 import * as Cgi1679quinquies from '@kledg/law/Cgi_1679_quinquies'
 import * as Cgi1731b from '@kledg/law/Cgi_1731_b'
 import * as Cgian41990 from '@kledg/law/Cgian4_199_0'
 import { date, isoDate, money, textInForce } from '@kledg/law/valeurs'
-import { textSources } from '@/lib/law/text-source'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import type { Occupancy } from '@/lib/premises/law-missing'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const BOFIP = 'https://bofip.impots.gouv.fr/bofip/'
 
-export const BOI_CFE_PAYMENT: LawSource = { label: 'BOI-IF-CFE-40-10, § 110 (date limite de paiement du solde de CFE fixée au 15 décembre)', url: `${BOFIP}291-PGP.html/identifiant=BOI-IF-CFE-40-10-20240925` }
-export const BOI_REC_POSTPONEMENT: LawSource = { label: 'BOI-REC-PRO-20-10, § 30 (acompte de CFE payé au plus tard le 15 juin, reporté au premier jour ouvrable suivant)', url: `${BOFIP}2045-PGP.html/identifiant=BOI-REC-PRO-20-10-20190109` }
-export const CGI_ANN4_199_0: LawSource = { label: 'CGI, annexe IV, art. 199-0 (date limite de paiement prorogée au premier jour ouvrable suivant)', url: `${LEGIFRANCE}LEGIARTI000006301997` }
-export const BOI_CFE_DECLA: LawSource = { label: 'BOI-IF-CFE-30 (obligations déclaratives : déclaration initiale et modificative)', url: `${BOFIP}3957-PGP.html/identifiant=BOI-IF-CFE-30-20211201` }
-export const BOI_CFE_MINIMUM: LawSource = { label: 'BOI-IF-CFE-20-20-40-10, § 70 (redevable domicilié sans local : cotisation minimum au lieu de la domiciliation)', url: `${BOFIP}9617-PGP.html/identifiant=BOI-IF-CFE-20-20-40-10-20230628` }
-export const BOI_CVAE_DECLA: LawSource = { label: 'BOI-CVAE-DECLA-10, § 20 (dispense de 1330-CVAE : un seul établissement, cadre CVAE de la déclaration de résultat rempli)', url: `${BOFIP}1091-PGP.html/identifiant=BOI-CVAE-DECLA-10-20240424` }
-export const CGI_1636_B_SEPTIES: LawSource = { label: 'CGI, art. 1636 B septies, IV (taux de CFE plafonné)', url: `${LEGIFRANCE}LEGIARTI000051219312` }
-export const NOTICE_1330: LawSource = { label: 'Notice 1330-CVAE-SD (entreprises mono-établissement : cadre CVAE de la 2033-E ou de la 2059-E)', url: 'https://www.impots.gouv.fr/formulaire/1330-cvae-sd/declaration-de-la-valeur-ajoutee-et-des-effectifs-salaries' }
+export const BOI_CFE_PAYMENT: TextSource = { label: 'BOI-IF-CFE-40-10, § 110 (date limite de paiement du solde de CFE fixée au 15 décembre)', url: `${BOFIP}291-PGP.html/identifiant=BOI-IF-CFE-40-10-20240925` }
+export const BOI_REC_POSTPONEMENT: TextSource = { label: 'BOI-REC-PRO-20-10, § 30 (acompte de CFE payé au plus tard le 15 juin, reporté au premier jour ouvrable suivant)', url: `${BOFIP}2045-PGP.html/identifiant=BOI-REC-PRO-20-10-20190109` }
+export const CGI_ANN4_199_0: TextSource = { label: 'CGI, annexe IV, art. 199-0 (date limite de paiement prorogée au premier jour ouvrable suivant)', url: `${LEGIFRANCE}LEGIARTI000006301997` }
+export const BOI_CFE_DECLA: TextSource = { label: 'BOI-IF-CFE-30 (obligations déclaratives : déclaration initiale et modificative)', url: `${BOFIP}3957-PGP.html/identifiant=BOI-IF-CFE-30-20211201` }
+export const BOI_CFE_MINIMUM: TextSource = { label: 'BOI-IF-CFE-20-20-40-10, § 70 (redevable domicilié sans local : cotisation minimum au lieu de la domiciliation)', url: `${BOFIP}9617-PGP.html/identifiant=BOI-IF-CFE-20-20-40-10-20230628` }
+export const BOI_CVAE_DECLA: TextSource = { label: 'BOI-CVAE-DECLA-10, § 20 (dispense de 1330-CVAE : un seul établissement, cadre CVAE de la déclaration de résultat rempli)', url: `${BOFIP}1091-PGP.html/identifiant=BOI-CVAE-DECLA-10-20240424` }
+export const CGI_1636_B_SEPTIES: TextSource = { label: 'CGI, art. 1636 B septies, IV (taux de CFE plafonné)', url: `${LEGIFRANCE}LEGIARTI000051219312` }
+export const NOTICE_1330: TextSource = { label: 'Notice 1330-CVAE-SD (entreprises mono-établissement : cadre CVAE de la 2033-E ou de la 2059-E)', url: 'https://www.impots.gouv.fr/formulaire/1330-cvae-sd/declaration-de-la-valeur-ajoutee-et-des-effectifs-salaries' }
 
 export interface CfePaymentDay {
   /** The day the text or the doctrine gives. */
@@ -38,7 +37,7 @@ export interface CfePaymentDeadlines {
   instalment: CfePaymentDay | null
   /** The balance (or the whole CFE without acompte): payable from 1 December (Cgi_1679_quinquies.acompteCfe), paid by 15 December. */
   balance: CfePaymentDay & { payableFrom: string }
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**

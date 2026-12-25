@@ -285,7 +285,7 @@ describe('medium company (all articles)', () => {
   })
 })
 
-describe('table of subsidiaries and participations (C. com. L233-15, participationsDisclosure of @kledg/law)', () => {
+describe('table of subsidiaries and participations (C. com. L233-15, Ccom_l233_15.tableau, Ccom_l233_13.detenteur, Ccom_l233_6.priseDeParticipation of @kledg/law)', () => {
   const row = (ownershipBp: number) => ({ name: 'Filiale', siren: '444444444', ownershipBp, capitalCents: 500_000, equityCents: 900_000, bookValueGrossCents: 400_000, bookValueNetCents: 400_000, loansCents: 0, revenueCents: 2_000_000, resultCents: 100_000, dividendsCents: 0 })
 
   it('says the table is required by L233-15 when a holding exceeds its fraction', () => {

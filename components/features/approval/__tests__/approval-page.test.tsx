@@ -4,7 +4,7 @@
  * a SAS, a SASU or an EURL repeated the article that governs both the
  * decision and its register, "(C. com., art. L227-9, C. com., art. L227-9)");
  * the commissaire aux comptes and the documents de gestion prévisionnelle
- * the closing figures call for (auditorRequired, provisionalDocuments of
+ * the closing figures call for (Ccom_l227_9_1.designation, Ccom_l821_43.designationGroupe, Ccom_l823_2_2.designationGroupe, provisionalDocuments of
  * @kledg/law).
  */
 

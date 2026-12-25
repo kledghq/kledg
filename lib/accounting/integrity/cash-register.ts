@@ -21,18 +21,13 @@ import * as Cgi1770 from '@kledg/law/Cgi_1770_duodecies'
 import * as Cgi286 from '@kledg/law/Cgi_286'
 import * as CibsL21640 from '@kledg/law/Cibs_l216_40'
 import { cents, date, integer, int, textInForce } from '@kledg/law/valeurs'
-
-/** An article cited, with its page on Légifrance or BOFiP. */
-export interface LawSource {
-  label: string
-  url: string
-}
+import type { TextSource } from '@/lib/law/text-source'
 
 export type CashRegisterCondition = 'inalterability' | 'security' | 'conservation' | 'archiving'
 
 const CONDITION_IDS: Record<string, CashRegisterCondition> = { Inalterabilite: 'inalterability', Securisation: 'security', Conservation: 'conservation', Archivage: 'archiving' }
 
-const sourceOf = (label: string, text: { url: string | null; source: string } | null | undefined): LawSource[] => (text ? [{ label, url: text.url ?? text.source }] : [])
+const sourceOf = (label: string, text: { url: string | null; source: string } | null | undefined): TextSource[] => (text ? [{ label, url: text.url ?? text.source }] : [])
 
 /** Names of the four conditions the law lists (labels only). */
 const CONDITION_LABELS: Record<CashRegisterCondition, string> = {
@@ -50,7 +45,7 @@ export interface CashRegisterConditionView {
 export interface CashRegisterProof {
   certificateAccepted: boolean
   publisherAttestationAccepted: boolean
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** What the attestation of the company's cash-system publisher must hold (BOI-LETTRE-000242, @kledg/law), for the company to check it. */
@@ -64,8 +59,8 @@ export interface PublisherAttestationCheck {
   /** The attestation is valid only with part 2 completed and signed. */
   validOnlyWithPart2: boolean
   /** The penalty of a false attestation or of its use. */
-  falseAttestationPenalty: { prisonYears: number; fineCents: number; source: LawSource }
-  source: LawSource
+  falseAttestationPenalty: { prisonYears: number; fineCents: number; source: TextSource }
+  source: TextSource
 }
 
 export type CashRegisterStatus =
@@ -86,10 +81,10 @@ export type CashRegisterStatus =
       /** From 27 June 2026, archived data are given back in the format of the administration. */
       archivedDataInAdministrationFormat: boolean
       /** The fine per cash system without the proof, the days to comply; null when @kledg/law holds none. */
-      fine: { perSoftwareCents: number; complyWithinDays: number; newFineIfNotComplied: boolean; sources: LawSource[] } | null
+      fine: { perSoftwareCents: number; complyWithinDays: number; newFineIfNotComplied: boolean; sources: TextSource[] } | null
       /** The rule of 1 January next year when the proof or the exemption changes then. */
       upcoming: (CashRegisterProof & { asOf: string; exempt: boolean }) | null
-      sources: LawSource[]
+      sources: TextSource[]
     }
 
 interface CashSystemRule {
@@ -98,7 +93,7 @@ interface CashSystemRule {
   certificateAccepted: boolean
   publisherAttestationAccepted: boolean
   archivedDataInAdministrationFormat: boolean
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
@@ -144,7 +139,7 @@ function recorded(asOf: string, franchise: boolean): CashSystemRule | null {
 }
 
 /** The fine of CGI art. 1770 duodecies for one cash system without the proof, from `asOf`; null when no version is held. */
-function fineOf(asOf: string): { perSoftwareCents: number; complyWithinDays: number; newFineIfNotComplied: boolean; sources: LawSource[] } | null {
+function fineOf(asOf: string): { perSoftwareCents: number; complyWithinDays: number; newFineIfNotComplied: boolean; sources: TextSource[] } | null {
   const day = date(asOf)
   const text = textInForce(Cgi1770, day)
   if (!text) return null
@@ -167,10 +162,10 @@ interface AttestationPart { part: 1 | 2; filledBy: 'publisher' | 'user'; signedB
  * not its wording.
  */
 const CASH_REGISTER_ATTESTATION_MODEL: {
-  source: LawSource
+  source: TextSource
   inForceFrom: string
   validOnlyWithPart2: boolean
-  falseAttestationPenalty: { prisonYears: number; fineCents: number; source: LawSource }
+  falseAttestationPenalty: { prisonYears: number; fineCents: number; source: TextSource }
   parts: AttestationPart[]
 } = {
   source: { label: 'BOI-LETTRE-000242 (doctrine)', url: 'https://bofip.impots.gouv.fr/bofip/10692-PGP.html/identifiant=BOI-LETTRE-000242-20260325' },

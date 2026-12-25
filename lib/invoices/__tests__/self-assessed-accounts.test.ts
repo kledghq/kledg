@@ -1,5 +1,5 @@
 /**
- * Accounts of self-assessed VAT (PCG art. 1214-44 through vatAccountsFor of
+ * Accounts of self-assessed VAT (PCG art. 1214-44 through Pcg_1214_44.compteDeTaxe of
  * @kledg/law; GAPS 121 of kledg-law): 4452 for intra-Community VAT only,
  * sub-accounts of 4457 for the other self-assessments; the former
  * sub-accounts of 4452 are still read.

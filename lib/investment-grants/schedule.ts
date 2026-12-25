@@ -139,7 +139,7 @@ function depreciationOf(terms: GrantTerms, year: ScheduleYear, context: Schedule
 export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, context: ScheduleContext): number {
   const amount = terms.amountCents
   if (amount <= 0 || terms.grantedOn > year.endDate) return 0
-  // Not in the texts: PCG art. 312-1 spreads the grant and says nothing of the asset leaving the books (investmentGrantClosing
+  // Not in the texts: PCG art. 312-1 spreads the grant and says nothing of the asset leaving the books (Pcg_1211_13.solde
   // of @kledg/law: "The PCG says nothing of the balance"); taking the balance into the result then is the reading of the ANC's
   // IR3 commentary, not regulatory. The tax side has its rule (CGI art. 42 septies, 5th paragraph): taxCumulativeTransferCents
   if (context.asset?.disposed && (context.disposalYear == null || context.disposalYear <= year.year)) return amount

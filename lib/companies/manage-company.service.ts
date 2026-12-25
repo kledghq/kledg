@@ -217,7 +217,7 @@ export async function updateCompany(id: string, input: UpdateCompanyInput) {
   }
   const shareCapital = calculateShareCapital(input.totalShares, input.shareNominalValue)
   if (shareCapital !== undefined) {
-    // An SA or SCA keeps the minimum capital of C. com. L224-2 (minimumShareCapital of @kledg/law, today)
+    // An SA or SCA keeps the minimum capital of C. com. L224-2 (Ccom_l227_1.regleDesSocietesAnonymes, Ccom_l224_2.capitalMinimal of @kledg/law, today)
     const capitalError = shareCapitalError(input.legalType ?? current.legalType, toCents(shareCapital), new Date().toISOString().slice(0, 10))
     if (capitalError) throw new ValidationError(capitalError)
     data.shareCapital = shareCapital

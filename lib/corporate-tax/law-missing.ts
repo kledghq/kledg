@@ -6,7 +6,7 @@
  * this file only. Pure and client-safe.
  */
 
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 
 /**
  * Who may claim the 40 % allowance on dividends (CGI art. 158, 3, 2°): a
@@ -19,8 +19,8 @@ export function eligibleToDividendAllowance(beneficiary: { kind: string; residen
 }
 
 // The early refund of the carry-back claim (collective procedures only) is left to the user: the legal interest rate it would
-// need is legalInterestRate of @kledg/law. The limit rate of the interest on partners' current accounts (CGI art. 39, 1, 3°) is
-// partnerInterestLimitRate of @kledg/law, called in partner-interest.ts.
+// need is the taux de l'intérêt légal of the arrêtés of @kledg/law (lib/late-payments/legal-interest-rate.ts). The limit rate of the interest on partners' current accounts (CGI art. 39, 1, 3°) is
+// partnerInterestLimitRate of partner-interest-rate.ts (the `tauxMoyenPratique` of the avis on usury of @kledg/law), called in partner-interest.ts.
 
 /**
  * How the minoration of CIBS art. L. 421-111 (15 000 € on the cumulated
@@ -46,7 +46,7 @@ export function companyBorneMinorationSplit(input: { co2Cents: number; pollutant
  * Kledg holds one date of first registration and gives it for both.
  */
 // LAW-MISSING: the content of the état récapitulatif of the vehicle taxes (CIBS art. L421-164, LEGIARTI000051214908: "Un décret détermine ... les éléments"; previous wording LEGIARTI000044602853 lists them); no function of @kledg/law gives the columns. Provisional: the 2022-2025 list.
-export function vehicleStatementContent(): { columns: readonly string[]; sources: LawSource[] } {
+export function vehicleStatementContent(): { columns: readonly string[]; sources: TextSource[] } {
   return {
     columns: ['tariff-figures', 'first-registration', 'first-registration-in-france', 'condition-of-use', 'periods-of-use', 'exemption-ground', 'co2-tax', 'pollutant-tax'],
     sources: [

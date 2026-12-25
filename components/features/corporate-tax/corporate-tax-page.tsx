@@ -519,7 +519,7 @@ function PartnerInterestCard({ companyId, view, canWrite, onSaved }: { companyId
 function RelatedInterestCard({ companyId, view }: { companyId: string; view: CorporateTaxView }) {
   const limits = view.partnerInterest?.limits
   if (!limits || (limits.relatedLoans.length === 0 && limits.unansweredLenders.length === 0)) return null
-  // The line of the add-back, as liasseAdjustmentLine of @kledg/law gives it (the adjustment of the worksheet)
+  // The line of the add-back, as the F2033_<millésime>_2033_b and F2050_<millésime>_2058_a modules of @kledg/law give it (the adjustment of the worksheet)
   const adjustment = view.partnerInterest?.adjustments.find((a) => a.id === 'related-interest')
   const line = adjustment ? (view.regime === 'simplified' ? `2033-B-SD, ligne ${adjustment.form.simplified}${adjustment.memo?.simplified ? `, dont case ${adjustment.memo.simplified}` : ''}` : `2058-A-SD, ligne ${adjustment.form.normal}`) : null
   return (
@@ -1224,7 +1224,7 @@ function PageSkeleton() {
  * impots.gouv.fr.
  */
 
-/** The case of a claim on the 2573-SD (@kledg/law form2573Lines), in French. */
+/** The case of a claim on the 2573-SD (@kledg/law Remb2573_2026_demande.demande, Remb2573_2026_demande.cession, Remb2573_2026_demande.transferts), in French. */
 const CLAIM_CASE: Record<NonNullable<CorporateTaxView['refundClaims'][number]['form']>['case'], string> = {
   notRefundable: 'non remboursable à ce jour',
   nonReportableRefundable: 'créance non reportable, remboursable',

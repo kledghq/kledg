@@ -30,7 +30,7 @@ import { loadForeignCurrencyClosing, type ConversionReversalDue, type CurrencyCl
 import { linesSignature, type ClosingLine } from './foreign-currency'
 import { accrualReference, accrualSideOf, planAccruals, type AccrualItem, type AccrualSide, type AccrualSkip } from './accruals'
 import { todayParis } from '@/lib/accounting/entry-date'
-import { type LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
 import * as Ccom_r123_177 from '@kledg/law/Ccom_r123_177'
 import { date, isoDate, textInForce } from '@kledg/law/valeurs'
@@ -130,7 +130,7 @@ export interface AccrualsView {
   sides: AccrualSideView[]
   /** Accrual entries of earlier closings, validated and not yet reversed on the first day of this year. */
   reversalsDue: Array<AccrualEntryRef & { side: AccrualSide; year: number }>
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export interface YearEndInventory {
@@ -151,7 +151,7 @@ export interface YearEndInventory {
    * The inventory of this page is taken at the closing date and its data are kept until `keepUntil`
    * (Ccom_r123_177.inventaire of @kledg/law, C. com. R123-177, L123-22); null when the law holds no rule for that day.
    */
-  record: { atClosingDate: boolean; keepUntil: string; sources: LawSource[] } | null
+  record: { atClosingDate: boolean; keepUntil: string; sources: TextSource[] } | null
   totals: {
     /** Dotations still to book (cents). */
     dotationsCents: number

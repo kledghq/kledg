@@ -27,7 +27,7 @@
  * participations, 267, 268, 274, 276, have no schedule; every other
  * receivable, customers, State, associés, prepaid expenses, is due within
  * the year; the debts by the answer of the annexe or the loan register),
- * the partners' current account (455, currentAccountAccounts of @kledg/law)
+ * the partners' current account (455, `Pcg_1214_45.comptesCourants`)
  * and the accounts the law puts on line VG of the 2057-SD alone, the
  * overdrafts of 51 (`lignesDuTableau` of the 2057 module). The revaluation reserves are not
  * followed: to fill by hand.
@@ -44,7 +44,7 @@
  * of the income statement holds that poste.
  */
 
-import { currentAccountAccounts } from '@kledg/law'
+import { comptesCourants } from '@kledg/law/Pcg_1214_45'
 import * as F2033A2025 from '@kledg/law/F2033_2025_2033_a'
 import * as F2033A2026 from '@kledg/law/F2033_2026_2033_a'
 import * as F2050_2025 from '@kledg/law/F2050_2025_2050'
@@ -181,7 +181,7 @@ function financialWithinYear(box: string, label: string, receivables: ComputedMa
 
 /** Renvois (1) to (5) of the 2033-A-SD and box 018 of the 2033-B-SD (régime simplifié). */
 export function buildRenvois2033A(input: RenvoisInput, millesime: number): LiasseForm {
-  const partners = currentAccountAccounts().partners.number
+  const partners = String(comptesCourants({}).compteDesAssocies)
   const partnerAccounts = input.accounts.filter((a) => a.code.startsWith(partners) && balanceOf(a) > 0)
   const partnerDebitCents = partnerAccounts.reduce((s, a) => s + balanceOf(a), 0)
   const financial = financialWithinYear('193', "Dont immobilisations financières à moins d'un an", input.receivables)

@@ -102,7 +102,7 @@ function outstandingDays(loan: RegisterLoan, opening: string, closing: string): 
  * `booksAverageCents`: the average credit balance of the account of a loan
  * repayable on demand over the days it ran, by loan id, when read from the
  * books. `currentAccountRoot`: the root of the partners' current accounts
- * (455, currentAccountAccounts of @kledg/law).
+ * (455, Pcg_1214_45.comptesCourants of @kledg/law).
  */
 export function registerLoanSums(input: { loans: readonly RegisterLoan[]; opening: string; closing: string; duration: FiscalYearDuration; currentAccountRoot: string; booksAverageCents?: ReadonlyMap<string, number> }): RegisterLoanSums {
   const exerciceDays = days(input.opening, input.closing)

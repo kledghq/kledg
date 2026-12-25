@@ -24,7 +24,7 @@
  * - a call of the président: debit 4562 credit 109, and 1011 to 1012;
  * - its payment: debit 512 credit 4562, and 1012 to 1013;
  * - a reduction: debit 1013, credit 119 (losses) or 4567 (repayment).
- * The two accounts reducedRateCapitalConditions of @kledg/law reads for the
+ * The two accounts Cgi_219.detentionCapital of @kledg/law reads for the
  * reduced corporate tax rate (109 and 4562) carry the unpaid capital.
  */
 

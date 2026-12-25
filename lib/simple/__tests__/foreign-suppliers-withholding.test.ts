@@ -1,7 +1,7 @@
 /**
  * The warning simple mode gives on a payment to a foreign supplier it knows
  * (foreign-suppliers.ts): the withholding at source of CGI art. 182 B it
- * would bear without a treaty, from nonResidentFeeWithholding of
+ * would bear without a treaty, from Cgi_182_b.retenue, Cgi_1671_a.versement of
  * @kledg/law (a licence is a royalty, advertising a service; 10 % off the
  * base of a company of the Union; nothing under the threshold of 1671 A).
  */

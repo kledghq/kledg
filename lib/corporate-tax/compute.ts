@@ -478,7 +478,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   // In whole euros like the IS (CGI art. 1657, 1 bis)
   const socialCents = social.cents
 
-  // 5. Credits: the mécénat reduction within the IS (@kledg/law patronageReductionImputation, CGI art. 220 E), its excess
+  // 5. Credits: the mécénat reduction within the IS (@kledg/law Cgi_220_e.imputation, CGI art. 220 E), its excess
   // carried to the five exercices after; the others in full. Kledg keeps no excess of earlier exercices: none is imputed.
   // LAW-MISSING: the imputation of the refundable credits in full on the IS of the year, CGI art. 220 and the article of each credit (form 2572-SD, II-C)
   const nonRefundableCents = input.credits.filter((c) => c.nonRefundable).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)

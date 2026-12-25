@@ -4,7 +4,7 @@
  *
  * Assimilé salarié: each contribution of RULES.employee on its base (the
  * whole gross pay, T1 up to 1 PASS, T2 from 1 to 8 PASS, CSG and CRDS on the
- * base of @kledg/law's employeeCsgBase, CSS art. L136-2, I), at the rates of
+ * base of @kledg/law's Securite_sociale_l136_2.assietteContributionActivite, CSS art. L136-2, I), at the rates of
  * the context; the AGIRC-ARRCO, CEG, CET and APEC amounts are those of
  * complementaryPension. The lines that depend on the employer
  * follow the contribution context (rules.ts, rates of @kledg/law): FNAL,

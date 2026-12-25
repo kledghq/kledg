@@ -18,7 +18,7 @@ const LOAD_ERROR = 'La déclaration 2494-SD ne s’est pas chargée. Réessayez 
 const quarterLabel = (key: string) => `${key.slice(6)}${key.endsWith('1') ? 'er' : 'e'} trimestre ${key.slice(0, 4)}`
 
 /**
- * The 2494-SD of a quarter (lib/invoices/form-2494.service.ts, form2494 of
+ * The 2494-SD of a quarter (lib/invoices/form-2494.service.ts, Ras2494_2026_declaration.declaration of
  * @kledg/law): page 1, the lines of pages 3 and 4 by beneficiary, what to
  * check, the PDF and CSV. Payroll rights: it names the employees domiciled
  * abroad and their pay.
