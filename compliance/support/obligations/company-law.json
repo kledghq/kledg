@@ -252,7 +252,11 @@
       },
       "law": [
         "managementReport",
-        "companySize"
+        "Ccom_d123_200.texteApplicable",
+        "Ccom_l123_16.texteApplicable",
+        "Ccom_l123_16.categorieEntreprise",
+        "Ccom_d123_200.seuils",
+        "Ccom_l123_16_1.dansLesSeuils"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },
@@ -498,7 +502,9 @@
         "legalReserve",
         "legalReserveRequired",
         "legalReserveRates",
-        "resultAllocationAccounts"
+        "Pcg_1211_12.soldeDuResultat",
+        "Pcg_1211_10.reserve",
+        "Pcg_1214_45.dividendesAPayer"
       ]
     },
     {
@@ -541,7 +547,7 @@
         "distributableProfit",
         "distributionLimit",
         "dividendPaymentDeadline",
-        "dividendsPayableAccounts"
+        "Pcg_1214_45.dividendesAPayer"
       ]
     },
     {
@@ -609,7 +615,11 @@
         "note": "auditorObligation in lib/approval/auditor.ts calls auditorRequired on the closing figures of the books, the payroll average headcount and the control links of the share register: a card on the approval page (grounds, mandate of six or three exercices, end), a warning and the auditor-required company check when none is recorded."
       },
       "law": [
-        "companySize",
+        "Ccom_d123_200.texteApplicable",
+        "Ccom_l123_16.texteApplicable",
+        "Ccom_l123_16.categorieEntreprise",
+        "Ccom_d123_200.seuils",
+        "Ccom_l123_16_1.dansLesSeuils",
         "auditorRequired"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
