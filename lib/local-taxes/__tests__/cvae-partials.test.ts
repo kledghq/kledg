@@ -4,7 +4,7 @@
  *   art. 1679 septies; notice of the 1329-AC-SD 2026), from
  *   releveDAcompte of the Cvae1329ac modules;
  * - which declaration of results each relevé takes (the one required on the
- *   day of the payment), from Cgi_223.delaiDeclaration and cvaeInstalmentRules;
+ *   day of the payment), from Cgi_223.delaiDeclaration and Cgi_1679_septies.acomptesCvae;
  * - the liquidation through the instalments paid (1329-DEF, boxes I3, J3, M,
  *   N, O, lines 27 and 28);
  * - the line labels with their box letters;
@@ -13,9 +13,9 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { cvaeInstalmentRules } from '@kledg/law'
+import { acomptesCvae } from '@kledg/law/Cgi_1679_septies'
 import { delaiDeclaration } from '@kledg/law/Cgi_223'
-import { date, isoDate } from '@kledg/law/valeurs'
+import { date, isoDate, money } from '@kledg/law/valeurs'
 import { computeCvae, cvaeAcomptes, cvaeInstalmentReferences, firstInstalmentAdjustment, splitCvaeInstalmentsPaid } from '../cvae'
 import { cvaeBoxPlace, cvaeFormLine, cvaeFormLineLabel } from '../cvae-form-lines'
 import { cvaeFactsOf } from '../cvae-deadline-facts.service'
@@ -62,8 +62,8 @@ describe('second relevé 1329-AC: adjustment of the first instalment (boxes I, J
 
 describe('which declaration of results each relevé takes (CGI art. 1679 septies)', () => {
   it('takes the fiscal years closed in the year when their declaration is required before the payment', () => {
-    const rules = cvaeInstalmentRules({ year: 2026 })
-    expect(rules.applicable && [rules.firstDueOn, rules.secondDueOn]).toEqual(['2026-06-15', '2026-09-15'])
+    const rules = acomptesCvae({ dateAppreciationIn: date('2026-01-01'), cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) })
+    expect([isoDate(rules.datePremierAcompte), isoDate(rules.dateSecondAcompte)]).toEqual(['2026-06-15', '2026-09-15'])
     // Closed on 31 January 2026: declared by 30 April (CGI art. 223, 1), before both relevés
     expect(isoDate(delaiDeclaration({ dateAppreciationIn: date('2026-01-31') }).dateLimite)).toBe('2026-04-30')
     expect(cvaeInstalmentReferences(2026, period('2026-01-31'))).toEqual({ june: 'current', september: 'current', currentDeclarationDueOn: '2026-04-30' })
@@ -78,7 +78,7 @@ describe('which declaration of results each relevé takes (CGI art. 1679 septies
 })
 
 describe('liquidation 1329-DEF through the instalments paid', () => {
-  it('leaves the balance to pay (line 27) or the excess to refund (line 28) from cvaeSettlement', () => {
+  it('leaves the balance to pay (line 27) or the excess to refund (line 28) from the settlement of the law', () => {
     // 2026, no 1329-DEF held: 28 000 € of CVAE and 2 584 € of taxe additionnelle due, 30 000 € and 3 000 € paid: 2 416 € refunded
     const year = { year: 2026, turnoverCents: e(60_000_000), turnoverAnnualCents: e(60_000_000), valueAddedCents: e(10_000_000) }
     expect(computeCvae({ ...year, instalmentsPaid: { cvaeCents: e(30_000), additionalTaxCents: e(3_000), complementaryCents: 0 } }).settlement).toEqual({

@@ -27,7 +27,7 @@
  *
  * The form is due when the chiffre d'affaires of the year, ramené à douze
  * mois, exceeds the CVAE threshold of CGI art. 1586 ter (152 500 € HT,
- * cvaeLiability of @kledg/law; notice 2033-NOT-SD, "Les informations du
+ * Cgi_1586_ter.assujettissement of @kledg/law; notice 2033-NOT-SD, "Les informations du
  * formulaire n° 2033-E-SD doivent être fournies lorsque le chiffre
  * d'affaires [...] est supérieur à 152 500 € HT").
  *
@@ -45,12 +45,12 @@ import { cvaeYearStatus } from '@/lib/local-taxes/cvae'
 import { cvaeTurnoverFullYear } from '@/lib/local-taxes/period'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { formatCentsFr } from '@/lib/utils/money'
-import { cvaeLiability } from '@kledg/law'
+import * as Cgi1586ter from '@kledg/law/Cgi_1586_ter'
 import * as F2033E2025 from '@kledg/law/F2033_2025_2033_e'
 import * as F2033E2026 from '@kledg/law/F2033_2026_2033_e'
 import * as F2059E2025 from '@kledg/law/F2050_2025_2059_e'
 import * as F2059E2026 from '@kledg/law/F2050_2026_2059_e'
-import { date, decimal, decimalOf, integer, money } from '@kledg/law/valeurs'
+import { cents as centsOf, date, decimal, decimalOf, integer, money, textInForce } from '@kledg/law/valeurs'
 import { addIsoDays, addIsoMonths } from '@/lib/utils/date'
 import { amount, cell, count, accountStarts, eurosAmount, field, lawEuros, lawModule, manual, months, sumCells, text, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
 
@@ -543,8 +543,9 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
   const turnover = readOf(codes.sales).cents
   // Due above the CVAE threshold (CGI art. 1586 ter) of the year of the closing, on the turnover brought to a full year (art. 1586 quinquies, II, `cvaeFullYearTurnover`)
   const annual = abolished ? 0 : cvaeTurnoverFullYear(year, Math.max(turnover, 0), input.duration)
-  const cvaeLaw = abolished ? null : cvaeLiability({ year, turnoverCents: annual })
-  const required = !cvaeLaw?.applicable || cvaeLaw.liable
+  const yearStart = `${year}-01-01`
+  const cvaeLaw = abolished || !textInForce(Cgi1586ter, yearStart) ? null : Cgi1586ter.assujettissement({ dateAppreciationIn: date(yearStart), chiffreAffairesIn: money(annual, 'turnoverCents') })
+  const required = !cvaeLaw || cvaeLaw.soumise
   const fields = (prefix: string, list: LiasseCell[]): LiasseRow[] => list.map((c, i) => ({ ...field(`${prefix}-${i}`, c), total: c.label.startsWith('Total') || c === valueAdded }))
   return {
     id: input.form.id,
@@ -569,13 +570,13 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
       ...warnings,
       ...(t1 + t2 - t3 < 0 ? ['La valeur ajoutée calculée est négative : la valeur ajoutée assujettie à la CVAE se déclare alors pour 0.'] : []),
       ...(abolished ? [`La CVAE n’existe plus pour ${year} (CGI, art. 1586 ter et suivants) : le cadre V de la cotisation sur la valeur ajoutée est sans objet.`] : []),
-      ...(abolished || cvaeLaw?.applicable ? [] : [`Kledg ne connaît pas de seuil de CVAE (article 1586 ter du CGI) pour ${year} : le tableau est présenté comme exigé.`]),
+      ...(abolished || cvaeLaw ? [] : [`Kledg ne connaît pas de seuil de CVAE (article 1586 ter du CGI) pour ${year} : le tableau est présenté comme exigé.`]),
     ],
     required: required
       ? { value: true, reason: null }
       : {
           value: false,
-          reason: `Chiffre d'affaires ramené à douze mois de ${formatCentsFr(annual)}, inférieur ou égal à ${cvaeLaw.applicable ? formatCentsFr(cvaeLaw.thresholdCents) : ''} : les informations de ce tableau ne sont pas exigées (notice 2033-NOT-SD).`,
+          reason: `Chiffre d'affaires ramené à douze mois de ${formatCentsFr(annual)}, inférieur ou égal à ${cvaeLaw ? formatCentsFr(centsOf(cvaeLaw.seuil)) : ''} : les informations de ce tableau ne sont pas exigées (notice 2033-NOT-SD).`,
         },
   }
 }
