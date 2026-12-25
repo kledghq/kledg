@@ -6,7 +6,12 @@
  * engine and the page share them).
  */
 
-import { cfeInstalmentRules, cfeRollPaymentDeadline, paymentDeadline, type LawSource } from '@kledg/law'
+import { type LawSource } from '@kledg/law'
+import * as Cgi1679quinquies from '@kledg/law/Cgi_1679_quinquies'
+import * as Cgi1731b from '@kledg/law/Cgi_1731_b'
+import * as Cgian41990 from '@kledg/law/Cgian4_199_0'
+import { date, isoDate, money, textInForce } from '@kledg/law/valeurs'
+import { textSources } from '@/lib/law/text-source'
 import type { Occupancy } from '@/lib/premises/law-missing'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
@@ -29,33 +34,42 @@ export interface CfePaymentDay {
 }
 
 export interface CfePaymentDeadlines {
-  /** The acompte of 15 June (CGI art. 1679 quinquies, cfeInstalmentRules); null when the version gives no day. */
+  /** The acompte of 15 June (CGI art. 1679 quinquies, Cgi_1679_quinquies.acompteCfe); null when the version gives no day. */
   instalment: CfePaymentDay | null
-  /** The balance (or the whole CFE without acompte): payable from 1 December (cfeInstalmentRules), paid by 15 December. */
+  /** The balance (or the whole CFE without acompte): payable from 1 December (Cgi_1679_quinquies.acompteCfe), paid by 15 December. */
   balance: CfePaymentDay & { payableFrom: string }
   sources: LawSource[]
 }
 
 /**
  * The days the CFE of `year` is paid: the acompte on the day of CGI art.
- * 1679 quinquies (@kledg/law `cfeInstalmentRules`), the balance by the last
+ * 1679 quinquies (@kledg/law `Cgi_1679_quinquies.acompteCfe`), the balance by the last
  * day without the 5 % surcharge of CGI art. 1731 B, 1° (@kledg/law
- * `cfeRollPaymentDeadline`: 45 days after the roll is put into collection,
+ * `Cgi_1731_b.role`: 45 days after the roll is put into collection,
  * 15 December for the roll of 31 October), each moved to the next working
  * day when it falls on a weekend or a public holiday (CGI ann. IV art.
- * 199-0, @kledg/law `paymentDeadline`). Null before the first version of
+ * 199-0, @kledg/law `Cgian4_199_0.prorogation`). Null before the first version of
  * the articles held.
  */
 export function cfePaymentDeadlines(input: { year: number }): CfePaymentDeadlines | null {
-  const law = cfeInstalmentRules({ year: input.year })
-  const roll = cfeRollPaymentDeadline({ rollCollectionDate: provisionalCfeRollDate(input.year), currentYearTax: true })
-  if (!law.applicable || !roll.applicable) return null
-  const moved = paymentDeadline({ dueOn: roll.lastDayWithoutSurcharge })
-  const day = (legalDate: string): CfePaymentDay => ({ legalDate, dueOn: paymentDeadline({ dueOn: legalDate }).dueOn })
+  const yearStart = `${input.year}-01-01`
+  const rollDate = provisionalCfeRollDate(input.year)
+  if (!textInForce(Cgi1679quinquies, yearStart)) return null
+  const law = Cgi1679quinquies.acompteCfe({ dateAppreciationIn: date(yearStart), cotisationAnneePrecedenteIn: money(0) })
+  const roll = Cgi1731b.role({ dateAppreciationIn: date(rollDate), impotDeLAnneeEnCoursIn: true })
+  if (!roll.applicable) return null
+  const lastDay = isoDate(roll.dernierJourSansMajoration)
+  const day = (legalDate: string): CfePaymentDay => ({ legalDate, dueOn: isoDate(Cgian41990.prorogation({ dateLimiteIn: date(legalDate) }).dateLimiteProrogee) })
   return {
-    instalment: law.instalmentDueOn ? day(law.instalmentDueOn) : null,
-    balance: { ...day(roll.lastDayWithoutSurcharge), payableFrom: law.balancePayableFrom },
-    sources: [...law.sources, ...roll.sources, BOI_CFE_PAYMENT, ...moved.sources, BOI_REC_POSTPONEMENT],
+    instalment: law.dateLimiteConnue ? day(isoDate(law.dateLimiteAcompte)) : null,
+    balance: { ...day(lastDay), payableFrom: isoDate(law.dateExigibiliteSolde) },
+    sources: [
+      ...textSources(yearStart, [['CGI, art. 1679 quinquies', Cgi1679quinquies]]),
+      ...textSources(rollDate, [['CGI, art. 1731 B', Cgi1731b]]),
+      BOI_CFE_PAYMENT,
+      ...textSources(lastDay, [['CGI, annexe IV, art. 199-0', Cgian41990]]),
+      BOI_REC_POSTPONEMENT,
+    ],
   }
 }
 
@@ -67,7 +81,7 @@ export function cfePaymentDeadlines(input: { year: number }): CfePaymentDeadline
  * which gives the 15 December of the doctrine. Shown as an estimate until
  * the avis is entered on the Impôts locaux page.
  */
-// LAW-MISSING: the roll of the CFE of the year put into collection on 31 October, which gives the 15 December of the doctrine (BOI-IF-CFE-40-10 § 110; cfeRollPaymentDeadline and latePaymentSurcharge take the date of the roll, which Kledg does not know before the avis): provisional 31 October
+// LAW-MISSING: the roll of the CFE of the year put into collection on 31 October, which gives the 15 December of the doctrine (BOI-IF-CFE-40-10 § 110; Cgi_1731_b.role and latePaymentSurcharge take the date of the roll, which Kledg does not know before the avis): provisional 31 October
 export function provisionalCfeRollDate(year: number): string {
   return `${year}-10-31`
 }
@@ -113,7 +127,7 @@ export const CFE_MAX_RATE_OF_BASE = 1
  * year, CGI art. 1477, II, a); a premises taken or left in a commune where
  * the company keeps another changes the elements of that establishment
  * (1447-M-SD by the working day after 1 May of the next year of the rank
- * @kledg/law cfeDeclarationsDue gives, changesWorkingDayRank, CGI art.
+ * @kledg/law Cgi_1477.declarationsCfe gives, rangJourOuvre, CGI art.
  * 1477, I). Leaving the only premises of a commune is a cessation of
  * that establishment, with no declaration of CFE of its own.
  */

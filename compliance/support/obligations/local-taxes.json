@@ -27,12 +27,9 @@
         "note": "Simple case: no CFE the creation year; the next year the base is halved (CGI 1478) with the floor of half the minimum base; the expected base range from the turnover band (cfeMinimumBase) and the premises (domiciliation on the minimum base); the expected amount from last year's rate. The avis total and base stay typed (they depend on the commune's rate) and are checked against the expectation; the entry is drafted; the balance is due 15 December from cfeRollPaymentDeadline (CGI 1731 B), moved to the next working day (simple-case.test.ts, simple-case.db.test.ts). LAW-MISSING: the 31 October roll, the working-day shift (ann. IV 199-0), the domiciliation rule."
       },
       "law": [
-        "cfeYearSituation",
-        "cfeMinimumBase",
-        "cfeMinimumBaseTable",
-        "cfeBase",
-        "cfeInstalment",
-        "cfeInstalmentRules"
+        "Cgi_1478.situationAnnee",
+        "Cgi_1647_d.baseMinimum",
+        "Cgi_1679_quinquies.acompteCfe"
       ]
     },
     {
@@ -58,8 +55,7 @@
         "note": "Simple case: cfeInstalment (3 000 € threshold, 50 %, 15 June, moved off weekends); the deadline is dropped when last year's CFE could not reach 3 000 € (minimum base only with a band ceiling below it, or exempt); the instalment is drafted as an entry (simple-case.test.ts)."
       },
       "law": [
-        "cfeInstalment",
-        "cfeInstalmentRules"
+        "Cgi_1679_quinquies.acompteCfe"
       ]
     },
     {
@@ -84,7 +80,7 @@
         "note": "Simple case: due the year of creation and when premises are taken in a new commune, by 31 December (cfeDeclarationsDue); a PDF worksheet with the company, establishments and premises, the turnover over twelve months (recettesDeReference of the Cfe1447 modules), the band and the missing fields (simple-case.db.test.ts). Field list LAW-MISSING."
       },
       "law": [
-        "cfeDeclarationsDue",
+        "Cgi_1477.declarationsCfe",
         "Cfe1447c_2025_declaration.salariesDeLAnnee",
         "Cfe1447c_2026_declaration.salariesDeLAnnee"
       ]
@@ -110,7 +106,7 @@
         "note": "Simple case: triggered by premises taken or left beside others in the same commune (lib/premises), due the second working day after 1 May (cfeDeclarationsDue), with a worksheet; the old setting only for other changes (activity, exemption)."
       },
       "law": [
-        "cfeDeclarationsDue"
+        "Cgi_1477.declarationsCfe"
       ]
     },
     {
@@ -136,12 +132,11 @@
         "note": "Simple case: cvae obligation says what is filed and why: nothing up to 152 500 € of turnover; the CVAE frame of the 2033-E or 2059-E for a single establishment without employees; otherwise the 1330 (cvaeLiability); no CVAE payable up to 500 000 €; the value added and headcount are hinted on the 2033-E (simple-case.test.ts). Several establishments and employees spread over places are not in the simple case."
       },
       "law": [
-        "cvaeLiability",
-        "cvaeValueAdded",
-        "cvaeValueAddedCap",
-        "cvaeFullYearTurnover",
-        "cvaeDeclarationDue",
-        "cvaeEventDeclarationDue",
+        "Cgi_1586_ter.assujettissement",
+        "Cgi_1586_sexies.valeurAjouteeGenerale",
+        "Cgi_1586_sexies.plafondValeurAjoutee",
+        "Cgi_1586_quinquies.chiffreAffairesAnneePleine",
+        "Cgi_1586_octies.declarationValeurAjoutee",
         "Cvae1330_2025_declaration.chiffreDAffairesDeReference",
         "Cvae1330_2026_declaration.chiffreDAffairesDeReference"
       ]
@@ -170,13 +165,13 @@
         "note": "lib/local-taxes/cvae.ts calls releveDAcompte of the Cvae1329ac modules, cvaeInstalmentRules and corporateTaxReturnDue; lib/local-taxes/cvae-deadline-facts.service.ts calls cvaeLiability, cvaeRate and cvaeInstalments: the June and September instalments with boxes J and K on the Impôts locaux page, the deadlines from the liability read in the books, draft entries from lib/local-taxes/prepare-cvae-entry.service.ts, MCP get_local_taxes and prepare_cvae_entry. The box letters are Kledg's (LAW-MISSING)."
       },
       "law": [
-        "cvaeInstalments",
-        "cvaeSecondInstalmentAdjustment",
+        "Cgi_1679_septies.acomptesCvae",
+        "Cgi_1679_septies.ajustementSecondAcompte",
         "Cvae1329ac_2025_releve.releveDAcompte",
         "Cvae1329ac_2026_releve.releveDAcompte",
         "Cvae1329ac_2025_releve.lignesDuReleve",
         "Cvae1329ac_2026_releve.lignesDuReleve",
-        "cvaeChamberTax"
+        "Cgi_1600.taxeAdditionnelleCvae"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },
@@ -204,19 +199,18 @@
         "note": "lib/local-taxes/cvae.ts takes the settlement from cvaeSettlement (cap on the period turnover, rate on the twelve-month turnover, boxes rounded as the form) and the first-instalment adjustment from cvaeSecondInstalmentAdjustment; lib/local-taxes/cvae-form-lines.ts takes the 1329-DEF and 1329-AC boxes from the law; shown on the local-taxes page, its CSV/PDF worksheets and MCP. Supported for the published millésimes (2024 and 2025 filings), by the user's decision of 2026-12-19; the 1329-DEF 2026 millésime is added when impots.gouv.fr publishes it (filing due May 2027)."
       },
       "law": [
-        "cvae",
-        "cvaeRate",
-        "cvaeRateScale",
-        "cvaeDue",
+        "Cgi_1586_quater.cotisationCvae",
+        "Cgi_1586_quater.tauxCvae",
+        "Cgi_1586_septies.cotisationDue",
         "Cvae1329def_2024_declaration.liquidation",
         "Cvae1329def_2025_declaration.liquidation",
         "Cvae1329def_2024_declaration.lignesDeLaDeclaration",
         "Cvae1329def_2025_declaration.lignesDeLaDeclaration",
-        "cvaeComplementaryContribution",
-        "cvaeChamberTax",
-        "cvaeMinimumRules",
-        "cetCap",
-        "cvaeSettlement"
+        "Loi_2025_127_62.contributionComplementaire",
+        "Cgi_1600.taxeAdditionnelleCvae",
+        "Cgi_1647_b_sexies.plafonnement",
+        "Cgi_1724.arrondiEuro",
+        "Cgi_1586_sexies.plafondValeurAjoutee"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },
@@ -246,8 +240,9 @@
         "note": "Each owned premises held on 1 January shows its taxe foncière (propertyTaxLiability: debtor, accounts 63512/447) with a 15 October deadline marked estimated until the avis is entered; a late payment shows the 10 % surcharge (rollTaxLatePayment) and a dashboard warning. Tests real-estate.test.ts, premises.db.test.ts. LAW-MISSING: provisional roll date before the avis."
       },
       "law": [
-        "propertyTaxLiability",
-        "rollTaxLatePayment"
+        "Cgi_1400.redevable",
+        "Cgi_1415.faitsAuPremierJanvier",
+        "Cgi_1730.majoration"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/262"
     },
@@ -276,8 +271,8 @@
         "note": "housingOccupancyDeclaration: deadline 30 June when a dwelling was never declared or its occupation changed; after it, housingOccupancyFine (150 € per local) and a dashboard warning."
       },
       "law": [
-        "housingOccupancyDeclaration",
-        "housingOccupancyFine"
+        "Cgi_1418.declaration",
+        "Cgi_1770_terdecies.amende"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/262"
     },
@@ -307,7 +302,7 @@
         "note": "idfOfficeTax from the tariff district and surfaces per category, deadline 6705-B; under the thresholds exempt. 2027 shows a notice that the tariffs are not set (no amount)."
       },
       "law": [
-        "idfOfficeTax"
+        "Cgi_231_ter.taxe"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/262"
     },
@@ -389,7 +384,11 @@
         "note": "iferYear in lib/local-taxes/ifer.ts calls ifer and taxRoundedToEuro on the installations held on 1 January recorded on the Impôts locaux page (migration 20270331090000): tariff and amount per installation, total, the IFER part of the CFE avis, the 1447-M deadline (ifer-1447m in lib/deadlines/rules.ts), MCP get_ifer and save_ifer_installations. Gas, rail and telecom installations are not covered."
       },
       "law": [
-        "ifer"
+        "Cgi_1519_d.impositionEolienne",
+        "Cgi_1519_e.impositionThermique",
+        "Cgi_1519_f.impositionCentrale",
+        "Cgi_1519_g.impositionTransformateur",
+        "Cgi_1519_h.impositionStation"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/264"
     },
@@ -419,8 +418,8 @@
         "note": "A furnished dwelling not used as main residence shows the taxe d'habitation (secondHomeTaxScope) with a 15 December deadline and the 10 % surcharge if paid late."
       },
       "law": [
-        "secondHomeTaxScope",
-        "rollTaxLatePayment"
+        "Cgi_1407.assujettissement",
+        "Cgi_1730.majoration"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/262"
     },
@@ -450,8 +449,8 @@
         "note": "vacantDwellingTax: 17 % then 34 % of the rental value, deadline on the avis; from 2027 a visible notice says the law covers 2023 to 2026 only (CGI 1406 bis replacement not held)."
       },
       "law": [
-        "vacantDwellingTax",
-        "rollTaxLatePayment"
+        "Cgi_232.taxe",
+        "Cgi_1730.majoration"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/262"
     },
@@ -482,8 +481,8 @@
         "note": "propertyChangeDeclaration: deadline 90 days after completion while not filed; late filing shows propertyDeclarationFine and the day the exemption resumes."
       },
       "law": [
-        "propertyChangeDeclaration",
-        "propertyDeclarationFine"
+        "Cgi_1406.declaration",
+        "Cgi_1729_c.amende"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/262"
     },

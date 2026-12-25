@@ -24,7 +24,7 @@ import {
   type PeriodAutoLockMode,
   PERIOD_AUTO_LOCK_MAX_DELAY,
 } from '@/lib/deadlines/settings'
-import { cfeBareRental, cfeInstalment, cvaeLiability, feesReturnThreshold } from '@kledg/law'
+import { feesReturnThreshold } from '@kledg/law'
 import * as Cgi287 from '@kledg/law/Cgi_287'
 import * as Cgi293B from '@kledg/law/Cgi_293_b'
 import * as Cgian439 from '@kledg/law/Cgian4_39'
@@ -34,6 +34,9 @@ import * as CibsL2333 from '@kledg/law/Cibs_l233_3'
 import { absent, cents, date, integer, money, optional, textInForce, UNIT, type Money, type Option, isoDate } from '@kledg/law/valeurs'
 import { delaiDeCloture } from '@kledg/law/Pcg_1031_4'
 import * as Ccom_l232_22 from '@kledg/law/Ccom_l232_22'
+import * as Cgi1447 from '@kledg/law/Cgi_1447'
+import * as Cgi1586ter from '@kledg/law/Cgi_1586_ter'
+import * as Cgi1679quinquies from '@kledg/law/Cgi_1679_quinquies'
 import { formatEuros, formatLawDay, lawToday } from '@/lib/utils/law-format'
 import { instalmentFigures } from '@/components/features/corporate-tax/is-law-figures'
 import { ImportVatConditionsFields } from './import-vat-conditions'
@@ -73,25 +76,28 @@ function das2Hint(year: number): string {
 
 /** Hint of the CFE: the receipts threshold of bare lettings (CGI art. 1447, I) of the year. */
 function cfeHint(year: number): string {
-  const rule = cfeBareRental({ year, residential: false, receiptsCents: 0, months: 12 })
-  const threshold = rule.applicable ? `pour moins de ${formatEuros(rule.thresholdCents)} de recettes par an` : 'sous le seuil de recettes de la loi'
+  const asOf = `${year}-01-01`
+  const rule = textInForce(Cgi1447, asOf) ? Cgi1447.locationImmeublesNus({ dateAppreciationIn: date(asOf), usageHabitationIn: false, recettesIn: money(0), dureeMoisIn: integer(12) }) : null
+  const threshold = rule ? `pour moins de ${formatEuros(cents(rule.seuil))} de recettes par an` : 'sous le seuil de recettes de la loi'
   return `Désactivez si la société n'exerce pas d'activité professionnelle au sens de la CFE, par exemple une SCI qui loue des locaux nus à usage d'habitation, ou d'autres locaux nus ${threshold} (CGI, art. 1447, I).`
 }
 
 /** Label and hint of the CFE instalment (CGI art. 1679 quinquies) of the year. */
 function cfeInstalmentCopy(year: number): { label: string; hint: string } {
-  const rule = cfeInstalment({ year, previousYearCfeCents: 0 })
-  if (!rule.applicable) return { label: 'Acompte de CFE', hint: 'Kledg ne connaît pas la règle de l’acompte de CFE pour cette année.' }
+  const asOf = `${year}-01-01`
+  if (!textInForce(Cgi1679quinquies, asOf)) return { label: 'Acompte de CFE', hint: 'Kledg ne connaît pas la règle de l’acompte de CFE pour cette année.' }
+  const rule = Cgi1679quinquies.acompteCfe({ dateAppreciationIn: date(asOf), cotisationAnneePrecedenteIn: money(0) })
   return {
-    label: rule.dueOn ? `Acompte de CFE au ${dayAndMonth(rule.dueOn)}` : 'Acompte de CFE',
-    hint: `Dû quand la CFE de l'année précédente atteignait ${formatEuros(rule.thresholdCents)}.`,
+    label: rule.dateLimiteConnue ? `Acompte de CFE au ${dayAndMonth(isoDate(rule.dateLimiteAcompte))}` : 'Acompte de CFE',
+    hint: `Dû quand la CFE de l'année précédente atteignait ${formatEuros(cents(rule.seuil))}.`,
   }
 }
 
 /** Hint of the 1330-CVAE: the turnover threshold of the CVAE (CGI art. 1586 ter) of the year. */
 function cvaeHint(year: number): string {
-  const rule = cvaeLiability({ year, turnoverCents: 0 })
-  return rule.applicable ? `Obligatoire au-delà de ${formatEuros(rule.thresholdCents)} de chiffre d'affaires hors taxes.` : 'La CVAE n’est plus due pour cette année (loi n° 2025-127, art. 62).'
+  const asOf = `${year}-01-01`
+  const rule = textInForce(Cgi1586ter, asOf) ? Cgi1586ter.assujettissement({ dateAppreciationIn: date(asOf), chiffreAffairesIn: money(0) }) : null
+  return rule ? `Obligatoire au-delà de ${formatEuros(cents(rule.seuil))} de chiffre d'affaires hors taxes.` : 'La CVAE n’est plus due pour cette année (loi n° 2025-127, art. 62).'
 }
 
 /** Hint of the online filing of the accounts: the deadlines of C. com. L232-22, on an approval on 30 June. */

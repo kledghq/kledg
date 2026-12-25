@@ -32,7 +32,9 @@ import { expirationDuDelai } from '@kledg/law/Procedure_civile_641'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { cfeDeclarationsDue, cvaeDeclarationDue, cvaeInstalments } from '@kledg/law'
+import { declarationsCfe } from '@kledg/law/Cgi_1477'
+import { declarationValeurAjoutee } from '@kledg/law/Cgi_1586_octies'
+import { acomptesCvae } from '@kledg/law/Cgi_1679_septies'
 import { acomptesDetermines } from '@kledg/law/Cgian2_242_septies_a'
 import { echeanceDeclarative, Periode, Regime } from '@kledg/law/Cibs_a161_28'
 import { dernierePeriode, periodeAdditionnelle, premierePeriode } from '@kledg/law/Cibs_d162_2'
@@ -1232,7 +1234,7 @@ describe('figures of the summaries from @kledg/law', () => {
   it('quotes the end of the simplified regime, the CVAE days and the relevés 2501 from their functions (loi 2025-127 art. 38 and 62, CIBS A161-28, CGI 1679 septies, ann. III 369)', () => {
     // simplifiedVatRegimeEnd, vatReturnDueDate (second working day after 1 May 2027) and shiftedExerciceVatReturnDueDate
     expect(RULES['tva-ca12'].summary).toMatch(/pour un autre exercice, dans les trois mois de la clôture\. Le régime simplifié est supprimé au 1er janvier 2027\u00a0: la dernière CA12, celle de 2026, est due le 4 mai 2027\. .*qui comprend le 31 décembre 2026\./)
-    // cvaeInstalments (15 June, 15 September) and cvaeLiability, held up to 2029
+    // Cgi_1679_septies.acomptesCvae (15 June, 15 September) and Cgi_1586_ter.assujettissement, held up to 2029
     expect(RULES['cvae-acompte'].summary).toMatch(/au plus tard les 15 juin et 15 septembre .*Plus d'acompte à partir de 2030/)
     expect(RULES['cvae-solde'].summary).toMatch(/La dernière 1329-DEF est celle de 2029\./)
     expect(RULES.cvae.summary).toMatch(/supprimée à partir de 2030 .*celle de 2029, déposée en 2030\./)
@@ -1253,12 +1255,13 @@ describe('working day of May from the ranks of @kledg/law (CIBS art. A161-28; CG
 
   it('writes the ranks of the CA12, 1330-CVAE, 1329-DEF and 1447-M in the summaries', () => {
     const word = (n: number) => ({ 1: 'premier', 2: 'deuxième', 3: 'troisième' })[n]
+    const d = date('2026-01-01')
     const ranks = [
-      cvaeDeclarationDue({ year: 2026 }),
-      cvaeInstalments({ year: 2026, previousYearCvaeCents: 0, referenceCvaeCents: 0 }),
-      cfeDeclarationsDue({ year: 2026 }),
+      declarationValeurAjoutee({ dateAppreciationIn: d }).rangJourOuvre,
+      acomptesCvae({ dateAppreciationIn: d, cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) }).rangJourOuvre,
+      declarationsCfe({ dateAppreciationIn: d }).rangJourOuvre,
     ]
-    expect(ranks.map((r) => (r.applicable ? ('workingDayRank' in r ? r.workingDayRank : 'settlementWorkingDayRank' in r ? r.settlementWorkingDayRank : r.changesWorkingDayRank) : null))).toEqual([2, 2, 2])
+    expect(ranks.map(Number)).toEqual([2, 2, 2])
     expect(RULES['tva-ca12'].summary).toContain(`CA12 due le ${word(2)} jour ouvré qui suit le 1er mai`)
     expect(RULES.cvae.summary).toContain(`déposée le ${word(2)} jour ouvré qui suit le 1er mai`)
     expect(RULES['cvae-solde'].summary).toContain(`1329-DEF au plus tard le ${word(2)} jour ouvré`)

@@ -18,10 +18,10 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { businessPurchaseDuty, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, cfeInstalment, cfeInstalmentRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, cvaeChamberTax, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, cvaeDeclarationDue, cfeDeclarationsDue, cvaeLiability, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, c3sContribution, printedAdvertisingReturn, printedAdvertisingTax, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom, ifer, tgapCalendar, tgapInstalment } from '@kledg/law'
+import { businessPurchaseDuty, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, feesReturnThreshold, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, type LawSource, c3sContribution, printedAdvertisingReturn, printedAdvertisingTax, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom, tgapCalendar, tgapInstalment, otherTaxAccounts } from '@kledg/law'
 import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
 import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
-import { cents as centsOf, money, date, integer, isoDate, textInForce, cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, UNIT, type Versioned, absent, cents, decimal, optional, percentOf } from '@kledg/law/valeurs'
+import { cents as centsOf, money, date, integer, isoDate, textInForce, cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, UNIT, type Versioned, absent, cents, decimal, optional, percentOf, decimal as lawDecimal, decimalOf, int } from '@kledg/law/valeurs'
 import * as Arrete_2013_07_02_683422_1 from '@kledg/law/Arrete_2013_07_02_683422_1'
 import * as Securite_sociale_r133_14 from '@kledg/law/Securite_sociale_r133_14'
 import * as Securite_sociale_r243_6 from '@kledg/law/Securite_sociale_r243_6'
@@ -76,6 +76,24 @@ import * as Ccom_r232_3 from '@kledg/law/Ccom_r232_3'
 import * as Ccom_r232_6 from '@kledg/law/Ccom_r232_6'
 import * as Ccom_r232_7 from '@kledg/law/Ccom_r232_7'
 import * as Monetaire_et_financier_r561_55 from '@kledg/law/Monetaire_et_financier_r561_55'
+import * as Cgi1400 from '@kledg/law/Cgi_1400'
+import * as Cgi1406 from '@kledg/law/Cgi_1406'
+import * as Cgi1407 from '@kledg/law/Cgi_1407'
+import * as Cgi1415 from '@kledg/law/Cgi_1415'
+import * as Cgi1418 from '@kledg/law/Cgi_1418'
+import * as Cgi1477 from '@kledg/law/Cgi_1477'
+import * as Cgi1519d from '@kledg/law/Cgi_1519_d'
+import * as Cgi16350quinquies from '@kledg/law/Cgi_1635_0_quinquies'
+import * as Cgi1586octies from '@kledg/law/Cgi_1586_octies'
+import * as Cgi1586quater from '@kledg/law/Cgi_1586_quater'
+import * as Cgi1586septies from '@kledg/law/Cgi_1586_septies'
+import * as Cgi1586ter from '@kledg/law/Cgi_1586_ter'
+import * as Cgi1600 from '@kledg/law/Cgi_1600'
+import * as Cgi1679quinquies from '@kledg/law/Cgi_1679_quinquies'
+import * as Cgi1679septies from '@kledg/law/Cgi_1679_septies'
+import * as Cgi1729c from '@kledg/law/Cgi_1729_c'
+import * as Cgi1770terdecies from '@kledg/law/Cgi_1770_terdecies'
+import { idfOfficeLaw, realEstateTax3PercentLaw, rollPaymentLaw, vacantDwellingLaw } from '@/lib/premises/rules'
 import { pcgCitation } from '@/lib/accounting/pcg-labels'
 import { textSources } from '@/lib/law/text-source'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
@@ -107,9 +125,19 @@ function lawAmount(read: (year: number) => { applicable: boolean; thresholdCents
   }
   throw new Error(`No version of ${what} held by @kledg/law`)
 }
-const CVAE_DECLARATION_CENTS = lawAmount((year) => { const law = cvaeLiabilityRules({ year }); return law.applicable ? { applicable: true, thresholdCents: law.liableAboveTurnoverCents } : { applicable: false } }, 'CGI art. 1586 ter')
-const CVAE_INSTALMENT_CENTS = lawAmount((year) => cvaeInstalmentRules({ year }), 'CGI art. 1679 septies')
-const CFE_INSTALMENT_CENTS = lawAmount((year) => cfeInstalmentRules({ year }), 'CGI art. 1679 quinquies')
+/** A yearly rule of a module read on 1 January of `year`, or not applicable without a version that day. */
+function onJan1<T>(module: Versioned<string>, year: number, read: (day: ReturnType<typeof date>) => T): T | null {
+  const asOf = `${year}-01-01`
+  return textInForce(module, asOf) ? read(date(asOf)) : null
+}
+/** The CVAE instalments of `year` with nothing due the year before (CGI art. 1679 septies, `Cgi_1679_septies.acomptesCvae`): threshold, share, days. */
+const cvaeInstalmentsOf = (year: number) => onJan1(Cgi1679septies, year, (d) => Cgi1679septies.acomptesCvae({ dateAppreciationIn: d, cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) }))
+/** The CFE acompte of `year` on a CFE of the year before of `previousYearCfeCents` (CGI art. 1679 quinquies, `Cgi_1679_quinquies.acompteCfe`). */
+const cfeInstalmentOf = (year: number, previousYearCfeCents: number) => onJan1(Cgi1679quinquies, year, (d) => Cgi1679quinquies.acompteCfe({ dateAppreciationIn: d, cotisationAnneePrecedenteIn: money(previousYearCfeCents) }))
+const thresholdOf = (law: { seuil: ReturnType<typeof money> } | null) => (law ? { applicable: true, thresholdCents: cents(law.seuil) } : { applicable: false })
+const CVAE_DECLARATION_CENTS = lawAmount((year) => thresholdOf(onJan1(Cgi1586ter, year, (d) => Cgi1586ter.assujettissement({ dateAppreciationIn: d, chiffreAffairesIn: money(0) }))), 'CGI art. 1586 ter')
+const CVAE_INSTALMENT_CENTS = lawAmount((year) => thresholdOf(cvaeInstalmentsOf(year)), 'CGI art. 1679 septies')
+const CFE_INSTALMENT_CENTS = lawAmount((year) => thresholdOf(cfeInstalmentOf(year, 0)), 'CGI art. 1679 quinquies')
 /** A rank of a working day of May the latest year held gives (the last one for the CVAE, once abolished). */
 function lawRank(read: (year: number) => number | null, what: string): number {
   for (let year = summaryYear; year >= summaryYear - 10; year--) {
@@ -125,9 +153,9 @@ const CA12_MAY_RANK = lawRank((year) => {
   const d = date(asOf)
   return Number(CibsA16128.echeanceDeclarative({ dateAppreciationIn: d, regimeIn: CibsA16128.Regime.Simplifie(UNIT), periodeIn: CibsA16128.Periode.AnneeCivile(UNIT), finPeriodeIn: d, clotureExerciceIn: d, jourA161_29In: integer(15) }).rangJourOuvreDeMai)
 }, 'CIBS art. A161-28')
-const CVAE_1330_MAY_RANK = lawRank((year) => { const law = cvaeDeclarationDue({ year }); return law.applicable ? law.workingDayRank : null }, 'CGI art. 1586 octies')
-const CVAE_1329_DEF_MAY_RANK = lawRank((year) => { const law = cvaeInstalments({ year, previousYearCvaeCents: 0, referenceCvaeCents: 0 }); return law.applicable ? law.settlementWorkingDayRank : null }, 'CGI art. 1679 septies')
-const CFE_1447_M_MAY_RANK = lawRank((year) => { const law = cfeDeclarationsDue({ year }); return law.applicable ? law.changesWorkingDayRank : null }, 'CGI art. 1477')
+const CVAE_1330_MAY_RANK = lawRank((year) => onJan1(Cgi1586octies, year, (d) => int(Cgi1586octies.declarationValeurAjoutee({ dateAppreciationIn: d }).rangJourOuvre)), 'CGI art. 1586 octies')
+const CVAE_1329_DEF_MAY_RANK = lawRank((year) => { const law = cvaeInstalmentsOf(year); return law ? int(law.rangJourOuvre) : null }, 'CGI art. 1679 septies')
+const CFE_1447_M_MAY_RANK = lawRank((year) => onJan1(Cgi1477, year, (d) => int(Cgi1477.declarationsCfe({ dateAppreciationIn: d }).rangJourOuvre)), 'CGI art. 1477')
 /** The acomptes of the simplified regime of the last year that has them (CGI art. 287, 3): their shares and the threshold. */
 function vatInstalmentTerms(): { july: number; december: number; thresholdCents: number } {
   for (let year = summaryYear; year >= summaryYear - 10; year--) {
@@ -226,22 +254,27 @@ function simplifiedThresholds2026(sales: boolean): { previousYearCents: number; 
 const RSI_2026 = { sales: simplifiedThresholds2026(true), other: simplifiedThresholds2026(false) }
 /** CVAE figures the summaries quote: no CVAE under the turnover of the zero rate (art. 1586 quater), none due at or under the franchise of art. 1586 septies, the share of each instalment (art. 1679 septies). */
 const CVAE_ZERO_RATE_BELOW_CENTS = lawAmount((year) => {
-  const law = cvaeRate({ year, turnoverCents: 0 })
-  return law.applicable ? { applicable: true, thresholdCents: law.zeroRateBelowCents } : { applicable: false }
+  const law = onJan1(Cgi1586quater, year, (d) => Cgi1586quater.tauxCvae({ dateAppreciationIn: d, chiffreAffairesIn: money(0) }))
+  return law ? { applicable: true, thresholdCents: cents(law.seuilTauxNul) } : { applicable: false }
 }, 'CGI art. 1586 quater')
-/** Each CVAE instalment as a share of the CVAE of reference (CGI art. 1679 septies, cvaeInstalmentRules), as a French percentage. */
-const CVAE_INSTALMENT_SHARE = percent(heldValue(cvaeInstalmentRules({ year: 2026 }), 'CGI art. 1679 septies (2026)').sharePercent)
-/** The acompte of the CFE of the current year: its share of the CFE of the year before and its day (CGI art. 1679 quinquies, cfeInstalment). */
-const CFE_INSTALMENT = (() => {
-  const law = heldValue(cfeInstalment({ year: summaryYear, previousYearCfeCents: 100_000_000 }), 'CGI art. 1679 quinquies')
-  if (!law.dueOn) throw new Error('CGI art. 1679 quinquies gives no day for the acompte')
-  const dueOn = new Date(`${law.dueOn}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
-  return { share: percent((law.instalmentCents / 100_000_000) * 100), dueOn }
+/** Each CVAE instalment as a share of the CVAE of reference (CGI art. 1679 septies, `Cgi_1679_septies.acomptesCvae`), as a French percentage. */
+const CVAE_INSTALMENT_SHARE = (() => {
+  const law = cvaeInstalmentsOf(2026)
+  if (!law) throw new Error('No version of CGI art. 1679 septies (2026) held by @kledg/law')
+  return percent(percentOf(law.fractionAcompte))
 })()
-/** The franchise of CGI art. 1586 septies (cvaeMinimumRules): no CVAE at or under this amount. */
+/** The acompte of the CFE of the current year: its share of the CFE of the year before and its day (CGI art. 1679 quinquies, `Cgi_1679_quinquies.acompteCfe`). */
+const CFE_INSTALMENT = (() => {
+  const law = cfeInstalmentOf(summaryYear, 100_000_000)
+  if (!law) throw new Error('No version of CGI art. 1679 quinquies held by @kledg/law')
+  if (!law.dateLimiteConnue) throw new Error('CGI art. 1679 quinquies gives no day for the acompte')
+  const dueOn = new Date(`${isoDate(law.dateLimiteAcompte)}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+  return { share: percent((cents(law.acompte) / 100_000_000) * 100), dueOn }
+})()
+/** The franchise of CGI art. 1586 septies (`Cgi_1586_septies.cotisationDue`): no CVAE at or under this amount. */
 const CVAE_FRANCHISE_CENTS = lawAmount((year) => {
-  const law = cvaeMinimumRules({ year })
-  return law.applicable && law.franchiseProvided ? { applicable: true, thresholdCents: law.franchiseUpToCents } : { applicable: false }
+  const law = onJan1(Cgi1586septies, year, (d) => Cgi1586septies.cotisationDue({ dateAppreciationIn: d, chiffreAffairesIn: money(0), cotisationIn: money(0), valeurAjouteeIntegralementExonereeIn: false }))
+  return law && law.franchisePrevue ? { applicable: true, thresholdCents: cents(law.seuilFranchise) } : { applicable: false }
 }, 'CGI art. 1586 septies')
 /** No payment when the total of a relevé 1329-AC does not exceed this (seuilDispense of the Cvae1329ac modules, the last millésime held). */
 const CVAE_RELEVE_EXEMPT_CENTS = lawAmount((year) => {
@@ -270,7 +303,11 @@ const SA_MINIMUM_CAPITAL_CENTS = (() => {
   return centsOf(Ccom_l224_2.capitalMinimal({ dateAppreciationIn: date(asOf), societeDeRedacteursDePresseIn: false, capitalSocialIn: money(0) }).capitalMinimal)
 })()
 /** Taxe additionnelle of CGI art. 1600, III, 1 of a year, as a French percentage. */
-const chamberRate = (year: number) => percent(heldValue(cvaeChamberTax({ year, cvaeCents: 10_000 }), `CGI art. 1600 (${year})`).ratePercent)
+const chamberRate = (year: number) => {
+  const law = onJan1(Cgi1600, year, (d) => Cgi1600.taxeAdditionnelleCvae({ dateAppreciationIn: d, cotisationIn: money(10_000) }))
+  if (!law || !law.taxeExiste) throw new Error(`No version of CGI art. 1600 (${year}) held by @kledg/law`)
+  return percent(law.tauxFixe ? decimalOf(law.taux) : null)
+}
 function percent(value: number | null): string {
   if (value === null) throw new Error('@kledg/law gives no rate')
   return `${String(Math.round(value * 100) / 100).replace('.', ',')}\u00a0%`
@@ -306,11 +343,12 @@ const RSI_END = (() => {
   if (!lastCa12 || !shifted) throw new Error('No due day of the CA12 held by @kledg/law')
   return { lastDay, firstDayAfter: isoDate(end.premierJour), lastCa12: isoDate(lastCa12), shiftedMonths: monthsBetween('2026-03-31', isoDate(shifted)) }
 })()
-/** The two CVAE instalment days (CGI art. 1679 septies, cvaeInstalmentRules) and the last year of the CVAE (CGI art. 1586 ter, loi n° 2025-127, art. 62, cvaeLiabilityRules). */
+/** The two CVAE instalment days (CGI art. 1679 septies, `Cgi_1679_septies.acomptesCvae`) and the last year of the CVAE (CGI art. 1586 ter, loi n° 2025-127, art. 62, `Cgi_1586_ter.assujettissement`). */
 const CVAE_DAYS = (() => {
-  const law = heldValue(cvaeInstalmentRules({ year: 2026 }), 'CGI art. 1679 septies (2026)')
-  const liability = heldValue(cvaeLiabilityRules({ year: 2026 }), 'CGI art. 1586 ter (2026)')
-  return { first: dayMonth(law.firstDueOn), second: dayMonth(law.secondDueOn), lastYear: liability.lastYear }
+  const law = cvaeInstalmentsOf(2026)
+  const liability = onJan1(Cgi1586ter, 2026, (d) => Cgi1586ter.assujettissement({ dateAppreciationIn: d, chiffreAffairesIn: money(0) }))
+  if (!law || !liability) throw new Error('No version of CGI art. 1679 septies and 1586 ter (2026) held by @kledg/law')
+  return { first: dayMonth(isoDate(law.datePremierAcompte)), second: dayMonth(isoDate(law.dateSecondAcompte)), lastYear: int(liability.derniereAnnee) }
 })()
 /** Days within which the relevé 2501 is paid after its period, and the quarterly days (CGI ann. III art. 369, 1, Cgian3_369.dateLimiteVersement). */
 const PAYROLL_DUE = (() => {
@@ -623,24 +661,54 @@ const EU_REFUND = (() => {
  * 1729 C, 990 D): a rule without a version that day throws (heldValue).
  */
 const SUMMARY_YEAR = Number(SUMMARY_DAY.slice(0, 4))
-const ROLL_SURCHARGE = heldValue(rollTaxLatePayment({ tax: 'propertyTax', year: SUMMARY_YEAR, assessedOn: `${SUMMARY_YEAR}-08-31` }), 'CGI art. 1730')
-const OCCUPANCY_RULE = heldValue(housingOccupancyDeclaration({ year: SUMMARY_YEAR, ownsDwellings: true, declaredBefore: false, changedSinceLastDeclaration: true }), 'CGI art. 1418')
-const OCCUPANCY_FINE = heldValue(housingOccupancyFine({ asOf: SUMMARY_DAY, undeclaredPremises: 1 }), 'CGI art. 1770 terdecies')
-const CHANGE_RULE = heldValue(propertyChangeDeclaration({ completedOn: SUMMARY_DAY }), 'CGI art. 1406')
-const CHANGE_FINE = heldValue(propertyDeclarationFine({ asOf: SUMMARY_DAY, notFiledInTime: true }), 'CGI art. 1729 C')
-const CHANGE_OMISSION_FINE = heldValue(propertyDeclarationFine({ asOf: SUMMARY_DAY, omissions: 1 }), 'CGI art. 1729 C')
-const REAL_ESTATE_TAX = heldValue(realEstateTax3Percent({ year: SUMMARY_YEAR, ownsFrenchRealEstate: true, marketValueCents: 100_000_00, qualifyingSeat: false, frenchRealEstateAssetsCents: 100_000_00, frenchAssetsCents: 100_000_00 }), 'CGI art. 990 D')
-const TF_RULE = heldValue(propertyTaxLiability({ year: SUMMARY_YEAR, right: 'owner', heldFrom: `${SUMMARY_YEAR - 1}-01-01` }), 'CGI art. 1400')
-const TH_RULE = heldValue(secondHomeTaxScope({ year: SUMMARY_YEAR, furnishedDwellingNotMainResidence: true }), 'CGI art. 1407')
+/** A rule the summaries quote, or the error that @kledg/law holds no version of `what` that day. */
+function held<T>(law: T | null, what: string): T {
+  if (law === null) throw new Error(`No version of ${what} held by @kledg/law`)
+  return law
+}
+const ROLL_SURCHARGE = held(rollPaymentLaw('propertyTax', SUMMARY_YEAR, `${SUMMARY_YEAR}-08-31`), 'CGI art. 1730')
+const OCCUPANCY_RULE = { sources: textSources(`${SUMMARY_YEAR}-06-30`, [['CGI, art. 1418', Cgi1418], ['CGI, art. 1770 terdecies', Cgi1770terdecies]]) }
+heldText(Cgi1418, `${SUMMARY_YEAR}-06-30`, 'CGI art. 1418')
+const OCCUPANCY_FINE = (() => {
+  heldText(Cgi1770terdecies, SUMMARY_DAY, 'CGI art. 1770 terdecies')
+  const r = Cgi1770terdecies.amende({ dateAppreciationIn: date(SUMMARY_DAY), locauxNonDeclaresIn: integer(1), locauxAvecOmissionIn: integer(0), autreSanctionPlusEleveeIn: false })
+  return { finePerPremisesCents: cents(r.amendeParLocal), sources: textSources(SUMMARY_DAY, [['CGI, art. 1770 terdecies', Cgi1770terdecies]]) }
+})()
+/** The fine of CGI art. 1729 C on the day of the summaries. */
+const changeFineOn = (notFiledInTime: boolean, omissions: number) => {
+  heldText(Cgi1729c, SUMMARY_DAY, 'CGI art. 1729 C')
+  return { fineCents: cents(Cgi1729c.amende({ dateAppreciationIn: date(SUMMARY_DAY), defautDeProductionIn: notFiledInTime, omissionsIn: integer(omissions) }).amende), sources: textSources(SUMMARY_DAY, [['CGI, art. 1729 C', Cgi1729c]]) }
+}
+const CHANGE_RULE = (() => {
+  heldText(Cgi1406, SUMMARY_DAY, 'CGI art. 1406')
+  const dueDate = isoDate(Cgi1406.declaration({ dateAppreciationIn: date(SUMMARY_DAY), deposeeIn: false, dateDepotIn: date(SUMMARY_DAY) }).dateLimite)
+  return { dueDate, sources: [...textSources(SUMMARY_DAY, [['CGI, art. 1406', Cgi1406]]), ...textSources(dueDate, [['CGI, art. 1729 C', Cgi1729c]])] }
+})()
+const CHANGE_FINE = changeFineOn(true, 0)
+const CHANGE_OMISSION_FINE = changeFineOn(false, 1)
+const REAL_ESTATE_TAX = held(realEstateTax3PercentLaw(SUMMARY_YEAR, { marketValueCents: 100_000_00, frenchRealEstateAssetsCents: 100_000_00, frenchAssetsCents: 100_000_00, filesAnnualReturn: false }), 'CGI art. 990 D')
+const TF_RULE = (() => {
+  const jan1 = `${SUMMARY_YEAR}-01-01`
+  heldText(Cgi1400, jan1, 'CGI art. 1400')
+  heldText(Cgi1415, jan1, 'CGI art. 1415')
+  const accounts = otherTaxAccounts('propertyTax')
+  return { chargeAccount: accounts.charge, creditAccount: accounts.credit, sources: [...textSources(jan1, [['CGI, art. 1400', Cgi1400], ['CGI, art. 1415', Cgi1415]]), ...accounts.sources] }
+})()
+const TH_RULE = (() => {
+  const jan1 = `${SUMMARY_YEAR}-01-01`
+  heldText(Cgi1407, jan1, 'CGI art. 1407')
+  heldText(Cgi1415, jan1, 'CGI art. 1415')
+  return { sources: textSources(jan1, [['CGI, art. 1407', Cgi1407], ['CGI, art. 1415', Cgi1415]]) }
+})()
 /** The days between the roll and the last day to pay (CGI art. 1730, 2, a), on a roll of 31 October. */
-const ROLL_DAYS = isoDaysBetween(`${SUMMARY_YEAR}-10-31`, heldValue(rollTaxLatePayment({ tax: 'propertyTax', year: SUMMARY_YEAR, assessedOn: `${SUMMARY_YEAR}-10-31` }), 'CGI art. 1730').lastDayWithoutSurcharge)
+const ROLL_DAYS = isoDaysBetween(`${SUMMARY_YEAR}-10-31`, held(rollPaymentLaw('propertyTax', SUMMARY_YEAR, `${SUMMARY_YEAR}-10-31`), 'CGI art. 1730').lastDayWithoutSurcharge)
 /** The tax on vacant dwellings is held for 2023 to 2026 only: its rates and sources from the last year held. */
 function vacancyTerms(): { first: number; next: number; sources: LawSource[] } {
   for (let year = SUMMARY_YEAR; year >= 2023; year--) {
-    const ask = (first: boolean) => vacantDwellingTax({ year, instituted: true, vacantSince: `${year - 2}-01-01`, occupiedOver90ConsecutiveDays: false, heldSinceVacancyStart: true, firstYearOfImposition: first, rentalValueCents: 0 })
+    const ask = (first: boolean) => vacantDwellingLaw(year, { instituted: true, vacantSince: `${year - 2}-01-01`, heldSinceVacancyStart: true, firstYearOfImposition: first, rentalValueCents: 0 })
     const first = ask(true)
     const next = ask(false)
-    if (first.applicable && next.applicable) return { first: first.ratePercent, next: next.ratePercent, sources: first.sources }
+    if (first && next) return { first: first.ratePercent, next: next.ratePercent, sources: first.sources }
   }
   throw new Error('No version of CGI art. 232 held by @kledg/law')
 }
@@ -648,9 +716,9 @@ const VACANCY = vacancyTerms()
 /** The tax on offices in Île-de-France from 2025 (rules held from the version of 2 June 2024): the surface under which each category is exempt, and the sources. */
 function idfTerms(): { thresholds: Record<'offices' | 'shops' | 'storage' | 'parking', number>; sources: LawSource[] } {
   for (let year = SUMMARY_YEAR; year >= 2025; year--) {
-    const ask = (category: 'offices' | 'shops' | 'storage' | 'parking') => idfOfficeTax({ year, category, district: 1, surfaceSquareMeters: 0 })
+    const ask = (category: 'offices' | 'shops' | 'storage' | 'parking') => idfOfficeLaw(year, category, { district: 1, surfaceSquareMeters: 0 })
     const laws = { offices: ask('offices'), shops: ask('shops'), storage: ask('storage'), parking: ask('parking') }
-    if (laws.offices.applicable && laws.shops.applicable && laws.storage.applicable && laws.parking.applicable) {
+    if (laws.offices && laws.shops && laws.storage && laws.parking) {
       return { thresholds: { offices: laws.offices.exemptBelowSquareMeters, shops: laws.shops.exemptBelowSquareMeters, storage: laws.storage.exemptBelowSquareMeters, parking: laws.parking.exemptBelowSquareMeters }, sources: laws.offices.sources }
     }
   }
@@ -679,7 +747,17 @@ const CRYPTO_FINE = heldValue(cryptoAssetAccountsFine({ asOf: SUMMARY_DAY, undec
  * tariff of a wind turbine of the year, the number of instalments of the
  * TGAP on the day of the summaries.
  */
-const IFER_SUMMARY = heldValue(ifer({ year: SUMMARY_YEAR, installations: [{ kind: 'wind', powerKw: 1 }] }), 'CGI art. 1519 D')
+const IFER_SUMMARY = (() => {
+  const yearEnd = `${SUMMARY_YEAR}-12-31`
+  heldText(Cgi1519d, yearEnd, 'CGI art. 1519 D')
+  heldText(Cgi16350quinquies, yearEnd, 'CGI art. 1635-0 quinquies')
+  const r = Cgi1519d.impositionEolienne({ dateAppreciationIn: date(yearEnd), puissanceKwIn: lawDecimal(1) })
+  return {
+    declarationDueOn: isoDate(r.dateLimiteDeclaration),
+    lines: [{ tariffCents: Math.round(decimalOf(r.tarif) * 100), tariffYear: int(r.anneeDuTarif) }],
+    sources: textSources(yearEnd, [['CGI, art. 1635-0 quinquies', Cgi16350quinquies], ['CGI, art. 1519 D', Cgi1519d]]),
+  }
+})()
 const TGAP_CALENDAR = heldValue(tgapCalendar({ asOf: SUMMARY_DAY, vatRegime: 'normal' }), 'CGI art. 299 septies')
 const TGAP_COLLECTION = heldValue(tgapCalendar({ asOf: SUMMARY_DAY, vatRegime: 'none' }), 'CGI art. 299 septies')
 const TGAP_COLLECTION_DAY = TGAP_COLLECTION.dueOn ?? (() => { throw new Error('No day of the TGAP return to the collection office held by @kledg/law') })()

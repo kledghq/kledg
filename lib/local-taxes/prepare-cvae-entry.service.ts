@@ -23,10 +23,10 @@
  */
 
 import { z } from 'zod'
-import { cvaeInstalmentRules } from '@kledg/law'
 import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
-import { UNIT } from '@kledg/law/valeurs'
+import { UNIT, date, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
+import * as Cgi1679septies from '@kledg/law/Cgi_1679_septies'
 import { listed } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError } from '@/lib/accounting/errors'
@@ -73,7 +73,7 @@ interface Amounts {
   additionalTaxCents: number
   /** The excess of the liquidation (line 28), a receivable. */
   refund: { cvaeCents: number; additionalTaxCents: number } | null
-  /** The legal day of the relevé or of the declaration (cvaeInstalmentRules). */
+  /** The legal day of the relevé or of the declaration (Cgi_1679_septies.acomptesCvae). */
   legalDay: string | null
   deadlineId: string
   label: string
@@ -82,7 +82,8 @@ interface Amounts {
 /** What a relevé or the liquidation asks, from the view of the local taxes page. */
 function amountsOf(view: LocalTaxesView, kind: CvaeEntryKind): Amounts | string {
   const year = view.year
-  const rules = cvaeInstalmentRules({ year })
+  const yearStart = `${year}-01-01`
+  const rules = textInForce(Cgi1679septies, yearStart) ? Cgi1679septies.acomptesCvae({ dateAppreciationIn: date(yearStart), cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) }) : null
   const acomptes = view.cvae.acomptes
   if (kind !== 'liquidation') {
     if (acomptes.due === null) return `Kledg ne connaît pas encore la CVAE de ${year - 1} : il ne peut pas dire si les acomptes de ${year} sont dus.`
@@ -97,7 +98,7 @@ function amountsOf(view: LocalTaxesView, kind: CvaeEntryKind): Amounts | string 
       cvaeCents: releve.eachCents + complementary,
       additionalTaxCents: Math.max(releve.additionalTaxCents ?? 0, 0),
       refund: null,
-      legalDay: rules.applicable ? (first ? rules.firstDueOn : rules.secondDueOn) : null,
+      legalDay: rules ? isoDate(first ? rules.datePremierAcompte : rules.dateSecondAcompte) : null,
       deadlineId: `cvae-acompte:${year}:${first ? 1 : 2}`,
       label: `${first ? 'Premier' : 'Second'} acompte de CVAE ${year} (relevé 1329-AC)`,
     }
@@ -110,7 +111,7 @@ function amountsOf(view: LocalTaxesView, kind: CvaeEntryKind): Amounts | string 
     cvaeCents: refund ? 0 : s.cvae.balanceCents + s.complementary.balanceCents,
     additionalTaxCents: refund ? 0 : (s.additionalTax?.balanceCents ?? 0),
     refund,
-    legalDay: rules.applicable ? rules.settlementDueOn : null,
+    legalDay: rules ? isoDate(rules.dateLiquidation) : null,
     deadlineId: `cvae-solde:${year}`,
     label: `Liquidation de la CVAE ${year} (1329-DEF)`,
   }

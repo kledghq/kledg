@@ -2,10 +2,10 @@
  * Imposition forfaitaire sur les entreprises de réseaux (IFER) of a calendar
  * year (docs/impots-locaux.md): the installations the company held on
  * 1 January, recorded by the user (local_taxes.iferInstallations), computed
- * by `ifer` of @kledg/law (CGI art. 1519 D to 1519 H, tariffs revalued by
- * art. 1635-0 quinquies): per installation whether it is subject, the tariff
+ * by the module of @kledg/law of each kind (CGI art. 1519 D to 1519 H,
+ * tariffs revalued by art. 1635-0 quinquies): per installation whether it is subject, the tariff
  * and the amount, the total rounded to the euro (CGI art. 1724,
- * `taxRoundedToEuro`), the day of the 1447-M (declarationDueOn), and the
+ * `Cgi_1724.arrondiEuro`), the day of the 1447-M (declarationDueOn), and the
  * share of the CFE avis it takes: the IFER is paid with the CFE, on the same
  * avis. Nothing when the company holds none.
  *
@@ -13,10 +13,19 @@
  */
 
 import { z } from 'zod'
-import { ifer, taxRoundedToEuro, type IferInstallation, type LawSource } from '@kledg/law'
+import { type LawSource } from '@kledg/law'
+import * as Cgi1519d from '@kledg/law/Cgi_1519_d'
+import * as Cgi1519e from '@kledg/law/Cgi_1519_e'
+import * as Cgi1519f from '@kledg/law/Cgi_1519_f'
+import * as Cgi1519g from '@kledg/law/Cgi_1519_g'
+import * as Cgi1519h from '@kledg/law/Cgi_1519_h'
+import * as Cgi16350quinquies from '@kledg/law/Cgi_1635_0_quinquies'
+import * as Cgi1724 from '@kledg/law/Cgi_1724'
+import { UNIT, cents, date, decimal, decimalOf, int, integer, isoDate, money, textInForce, type CDate, type Decimal } from '@kledg/law/valeurs'
+import { textSource, type TextSource } from '@/lib/law/text-source'
 import { calendarDay } from '@/lib/api/zod-fields'
 import { formatCentsFr } from '@/lib/utils/money'
-import { IFER_KINDS, IFER_KIND_LABELS, type IferKind } from './ifer-kinds'
+import { IFER_KINDS, IFER_KIND_LABELS, type IferInstallation, type IferKind } from './ifer-kinds'
 
 export { IFER_KINDS, IFER_KIND_LABELS, type IferKind }
 
@@ -34,7 +43,7 @@ const plant = {
   concessionTerminatedLastYear: z.boolean().optional(),
 }
 
-/** An installation held on 1 January, as @kledg/law `IferInstallation` takes it, with an id and a label of the user. */
+/** An installation held on 1 January, as `IferInstallation`, with an id and a label of the user. */
 export const IferInstallationSchema = z.discriminatedUnion('kind', [
   z.object({ ...base, kind: z.literal('wind'), powerKw: power('kW') }),
   z.object({ ...base, kind: z.literal('thermal'), powerMw: power('MW'), selfConsumption: z.boolean().optional() }),
@@ -111,11 +120,74 @@ export interface IferYear {
 
 const unitOf = (kind: IferKind): IferLineView['tariffUnit'] => (kind === 'thermal' ? 'MW' : kind === 'transformer' || kind === 'radio-station' ? 'unit' : 'kW')
 
-/** The installation as @kledg/law takes it: the record without its id and label. */
-function lawInstallation(i: IferInstallationRecord): IferInstallation {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { id, label, ...rest } = i
-  return rest as IferInstallation
+/** Euros per unit with cents (a tariff), as cents. */
+const tariffCentsOf = (d: Decimal): number => Math.round(decimalOf(d) * 100)
+
+interface IferLaw {
+  subject: boolean
+  tariffYear: number
+  tariffCents: number
+  reducedTariff: boolean
+  amountCents: number
+  declarationDueOn: CDate
+  source: TextSource | null
+}
+
+const STATION_CATEGORIES = { station: Cgi1519h.Categorie.Station, 'emitter-without-agreement': Cgi1519h.Categorie.EmetteurSansAccord, audiovisual: Cgi1519h.Categorie.StationAudiovisuelle } as const
+
+/**
+ * One installation by the article of its kind, read on `asOf` (31 December of the year: each version published during the
+ * year holds that year's tariff); null when no version of the article holds that day.
+ */
+// LAW-IN-KLEDG: the IFER of a company as the sum of the article of each installation's kind (CGI art. 1519 D, E, F, G, H), the 1447-M day read from any of them
+function iferLaw(i: IferInstallation, asOf: string): IferLaw | null {
+  const d = date(asOf)
+  switch (i.kind) {
+    case 'wind': {
+      if (!textInForce(Cgi1519d, asOf)) return null
+      const r = Cgi1519d.impositionEolienne({ dateAppreciationIn: d, puissanceKwIn: decimal(i.powerKw) })
+      return { subject: r.assujetti, tariffYear: int(r.anneeDuTarif), tariffCents: tariffCentsOf(r.tarif), reducedTariff: false, amountCents: cents(r.montant), declarationDueOn: r.dateLimiteDeclaration, source: textSource('CGI, art. 1519 D', Cgi1519d, asOf) }
+    }
+    case 'thermal': {
+      if (!textInForce(Cgi1519e, asOf)) return null
+      const r = Cgi1519e.impositionThermique({ dateAppreciationIn: d, puissanceMwIn: decimal(i.powerMw), autoconsommationIn: i.selfConsumption ?? false })
+      return { subject: r.assujetti, tariffYear: int(r.anneeDuTarif), tariffCents: cents(r.tarif), reducedTariff: false, amountCents: cents(r.montant), declarationDueOn: r.dateLimiteDeclaration, source: textSource('CGI, art. 1519 E', Cgi1519e, asOf) }
+    }
+    case 'photovoltaic':
+    case 'hydraulic': {
+      if (!textInForce(Cgi1519f, asOf)) return null
+      const r = Cgi1519f.impositionCentrale({
+        dateAppreciationIn: d,
+        origineIn: (i.kind === 'photovoltaic' ? Cgi1519f.Origine.Photovoltaique : Cgi1519f.Origine.Hydraulique)(UNIT),
+        puissanceKwIn: decimal(i.powerKw),
+        dateMiseEnServiceIn: date(i.commissionedOn),
+        autoconsommationIn: i.selfConsumption ?? false,
+        concessionResilieeAnneePrecedenteIn: i.concessionTerminatedLastYear ?? false,
+      })
+      return { subject: r.assujetti, tariffYear: int(r.anneeDuTarif), tariffCents: tariffCentsOf(r.tarif), reducedTariff: r.tarifReduit, amountCents: cents(r.montant), declarationDueOn: r.dateLimiteDeclaration, source: textSource('CGI, art. 1519 F', Cgi1519f, asOf) }
+    }
+    case 'transformer': {
+      if (!textInForce(Cgi1519g, asOf)) return null
+      const r = Cgi1519g.impositionTransformateur({ dateAppreciationIn: d, reseauPublicIn: i.publicNetwork, tensionAmontKvIn: decimal(i.upstreamVoltageKv) })
+      return { subject: r.assujetti, tariffYear: int(r.anneeDuTarif), tariffCents: cents(r.montant), reducedTariff: false, amountCents: cents(r.montant), declarationDueOn: r.dateLimiteDeclaration, source: textSource('CGI, art. 1519 G', Cgi1519g, asOf) }
+    }
+    case 'radio-station': {
+      if (!textInForce(Cgi1519h, asOf)) return null
+      const r = Cgi1519h.impositionStation({
+        dateAppreciationIn: d,
+        categorieIn: STATION_CATEGORIES[i.category](UNIT),
+        nouvelleIn: i.newStation ?? false,
+        rangAnneeImpositionIn: integer(i.taxYearRank ?? 1, 'taxYearRank'),
+        zoneBlancheIn: i.whiteZone ?? false,
+        zoneSansHautDebitIn: i.noHighSpeedZone ?? false,
+        montagne2017_2020In: i.mountain2017To2020 ?? false,
+        amenagementNumeriqueIn: i.digitalPlanning ?? false,
+        radioLocaleIn: i.localRadio ?? false,
+        nombreUtilisateursIn: integer(i.users ?? 1, 'users'),
+      })
+      return { subject: r.assujetti, tariffYear: int(r.anneeDuTarif), tariffCents: cents(r.tarifStation), reducedTariff: false, amountCents: cents(r.montant), declarationDueOn: r.dateLimiteDeclaration, source: textSource('CGI, art. 1519 H', Cgi1519h, asOf) }
+    }
+  }
 }
 
 /** The IFER of `year` for the installations held on 1 January, with the IFER part of the CFE avis when entered. */
@@ -123,27 +195,32 @@ export function iferYear(input: { year: number; installations: IferInstallationR
   const { year, installations } = input
   const empty: IferYear = { year, installations, computed: null, cfeAvis: null, notices: [], sources: [] }
   if (installations.length === 0) return empty
-  const law = ifer({ year, installations: installations.map(lawInstallation) })
-  if (!law.applicable) return { ...empty, notices: [`L’IFER de ${year} n’est pas calculée : la loi ne fournit les tarifs qu’à partir de 2017 (CGI, art. 1519 D à 1519 H). Reportez-vous à votre avis de CFE.`] }
-  const lines = law.lines.map((l, index): IferLineView => {
+  const yearEnd = `${year}-12-31`
+  const laws = installations.map((i) => iferLaw(i, yearEnd))
+  if (!textInForce(Cgi16350quinquies, yearEnd) || laws.some((l) => l === null)) return { ...empty, notices: [`L’IFER de ${year} n’est pas calculée : la loi ne fournit les tarifs qu’à partir de 2017 (CGI, art. 1519 D à 1519 H). Reportez-vous à votre avis de CFE.`] }
+  const held = laws as IferLaw[]
+  const lines = held.map((l, index): IferLineView => {
     const i = installations[index]
     return { id: i.id, label: i.label || IFER_KIND_LABELS[i.kind], kind: i.kind, subject: l.subject, tariffYear: l.tariffYear, tariffCents: l.tariffCents, tariffUnit: unitOf(i.kind), reducedTariff: l.reducedTariff, amountCents: l.amountCents }
   })
-  const rounded = taxRoundedToEuro({ asOf: `${year}-12-31`, amountCents: law.totalCents })
+  const totalCents = lines.reduce((s, l) => s + l.amountCents, 0)
+  const declarationDueOn = isoDate(held[held.length - 1].declarationDueOn)
+  const sources = [textSource('CGI, art. 1635-0 quinquies', Cgi16350quinquies, yearEnd), ...held.map((l) => l.source)].filter((s, k, a): s is TextSource => s !== null && a.findIndex((x) => x?.url === s.url) === k)
+  const rounded = textInForce(Cgi1724, yearEnd) ? cents(Cgi1724.arrondiEuro({ dateAppreciationIn: date(yearEnd), montantIn: money(totalCents, 'totalCents') }).montantArrondi) : null
   const notices: string[] = []
   const older = [...new Set(lines.filter((l) => l.tariffYear !== year).map((l) => l.tariffYear))]
   if (older.length > 0) notices.push(`Le tarif ${year} n’est pas encore publié pour une partie des installations : Kledg applique celui de ${older.join(', ')} (CGI, art. 1635-0 quinquies, revalorisation annuelle).`)
   const subject = lines.some((l) => l.subject)
-  const iferCents = rounded.applicable ? rounded.amountCents : law.totalCents
+  const iferCents = rounded ?? totalCents
   const cfeAvis = subject && input.cfeAvisCents !== null ? { totalCents: input.cfeAvisCents, iferCents, otherCents: input.cfeAvisCents - iferCents } : null
   if (cfeAvis && cfeAvis.otherCents < 0) notices.push('L’IFER calculée dépasse le total de l’avis de CFE saisi : vérifiez les installations et l’avis.')
   return {
     year,
     installations,
-    computed: { lines, totalCents: law.totalCents, dueCents: rounded.applicable ? rounded.amountCents : null, declarationDueOn: law.declarationDueOn, subject },
+    computed: { lines, totalCents, dueCents: rounded, declarationDueOn, subject },
     cfeAvis,
     notices,
-    sources: law.sources,
+    sources,
   }
 }
 

@@ -7,7 +7,7 @@
  * reference of the CFE the declaration prepares (the local taxes view of
  * the next year): the receipts brought to twelve months and the exemption
  * of the cotisation minimum are `recettesDeReference` of the Cfe1447 modules, the band
- * and its limits `cfeMinimumBase`, the due days `cfeDeclarationsDue`. The
+ * and its limits `cfeMinimumBase`, the due days `Cgi_1477.declarationsCfe`. The
  * cadres of the form go to `casesDeLaDeclaration` of the same modules: the origin (A3), the creation date, the employees (B1,
  * the mandat social of the président is not one; payroll): on the 1447-C
  * those of the calendar year, prorated by time worked (salariesDeLAnnee,
@@ -36,12 +36,13 @@
 
 import { renderToStream } from '@react-pdf/renderer'
 import { z } from 'zod'
-import { cfeDeclarationsDue, type LawSource } from '@kledg/law'
+import { type LawSource } from '@kledg/law'
+import * as Cgi1477 from '@kledg/law/Cgi_1477'
 import * as Cfe1447c2025 from '@kledg/law/Cfe1447c_2025_declaration'
 import * as Cfe1447c2026 from '@kledg/law/Cfe1447c_2026_declaration'
 import * as Cfe1447m2025 from '@kledg/law/Cfe1447m_2025_declaration'
 import * as Cfe1447m2026 from '@kledg/law/Cfe1447m_2026_declaration'
-import { UNIT, absent, cents, date, decimal, integer, money, present } from '@kledg/law/valeurs'
+import { UNIT, absent, cents, date, decimal, integer, isoDate, money, present, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { PDF_CONTENT_TYPE, type GeneratedFile } from '@/lib/api/download'
@@ -385,8 +386,10 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
   // 1447-M, motif "variation des effectifs": the headcount at the end of the year against the end of the year before
   const [employeesBefore, ofWhich] = await Promise.all([form === 'M' ? headcountOn(companyId, `${year - 1}-12-31`) : employees, apprenticesAndDisabled(companyId, year, employees)])
   const minimum = view.cfe.minimum
-  const due = form === 'C' ? cfeDeclarationsDue({ year }) : cfeDeclarationsDue({ year: year + 1 })
-  const dueOn = events[0]?.dueOn ?? (due.applicable ? (form === 'C' ? due.creationDueOn : due.changesDueOn) : null)
+  // CGI art. 1477: the 1447-C of a creation filed in the year, the 1447-M of changes filed the next year
+  const filedIn = `${form === 'C' ? year : year + 1}-01-01`
+  const due = textInForce(Cgi1477, filedIn) ? Cgi1477.declarationsCfe({ dateAppreciationIn: date(filedIn) }) : null
+  const dueOn = events[0]?.dueOn ?? (due ? isoDate(form === 'C' ? due.dateLimiteDeclarationProvisoire : due.dateLimiteDeclaration) : null)
 
   // The establishments the declaration describes: at the end of the year (CGI art. 1478, II: the base of the two years after
   // a creation is the premises at 31 December of the first year), those of the events first

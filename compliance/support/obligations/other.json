@@ -284,21 +284,10 @@
         "note": "Simple case: the vehicle register computes the CO2 and pollutant taxes per vehicle and day of use with @kledg/law; the yearly statement (each vehicle, days of use, CO2 or fiscal power, both taxes) exports as PDF and CSV through the route, export_report and the vehicle page; the président's own car reimbursed with mileage allowances uses companyBorneVehicleShare and companyBorneVehicleMinoration from the kilometres of the validated expense reports; the 3310-A and CA12 lines and the January deadline (CIBS A421-49) are done (reimbursed-vehicles tests, annexes.test.ts). LAW-MISSING: the minoration split between the two taxes, the statement's columns after 2025-03-01 (CIBS L421-164 leaves them to a decree)."
       },
       "law": [
-        "vehicleCo2TariffWltp",
-        "vehicleCo2TariffNedc",
-        "vehicleCo2TariffPower",
-        "vehiclePollutantTariff",
-        "vehicleTaxAmount",
-        "vehicleTaxWeightedTariff",
-        "vehicleTaxExemption",
-        "vehicleTaxFilingPeriod",
-        "vehicleE85Allowance",
         "A3310_2026_taxes.ligneDeTaxeSurLesVehicules",
         "Ca12_2026_cadre_iv.ligneDeTaxeSurLesVehicules",
         "A3310_2025_taxes.ligneDeTaxeSurLesVehicules",
         "Ca12_2025_cadre_iv.ligneDeTaxeSurLesVehicules",
-        "companyBorneVehicleShare",
-        "companyBorneVehicleMinoration",
         "Lpf_l169.droitDeReprise",
         "Lpf_l169_a.droitDeReprise",
         "Lpf_l174.droitDeReprise",
@@ -307,7 +296,19 @@
         "Lpf_l186.droitDeReprise",
         "Lpf_l66.taxationDOffice",
         "Lpf_l67.miseEnDemeure",
-        "Lpf_l68.miseEnDemeure"
+        "Lpf_l68.miseEnDemeure",
+        "Cibs_l421_120.tarifWltp",
+        "Cibs_l421_121.tarifNedc",
+        "Cibs_l421_122.tarifPuissance",
+        "Cibs_l421_135.tarifPolluants",
+        "Cibs_l421_108.montantTaxe",
+        "Cibs_l421_107.tarifMoyen",
+        "Cibs_l421_127.exoneration",
+        "Cibs_l421_139.exoneration",
+        "Cibs_d421_48.periodeDeclarative",
+        "Cibs_l421_125.abattementE85",
+        "Cibs_l421_110.pourcentage",
+        "Cibs_l421_111.minoration"
       ]
     },
     {
@@ -337,7 +338,10 @@
         "note": "realEstateTax3Percent from the balance-sheet total of the last closed exercice and associés above 1 %; exempt for premises used for its own business; 15 May deadline; notice when no exercice is closed."
       },
       "law": [
-        "realEstateTax3Percent"
+        "Cgi_990_d.taxe",
+        "Cgi_990_e.exoneration",
+        "Cgi_990_f.declaration",
+        "Cgi_990_g.deductibilite"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/262"
     },
@@ -663,9 +667,9 @@
       },
       "law": [
         "fleetIncentiveTax",
-        "fleetIncentiveTaxLiability",
+        "lowEmissionVehicle",
         "A3310_2026_taxes.totalDeLAnnexe",
-        "lowEmissionVehicle"
+        "Cibs_l421_94.taxeFlotte"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },
@@ -1004,7 +1008,7 @@
       "law": [
         "Cgi_1731.majoration",
         "Cgi_1731_b.majorationCfe",
-        "rollTaxLatePayment",
+        "Cgi_1730.majoration",
         "Cgi_1727.interetDeRetard",
         "Lpf_l62.regularisation",
         "Lpf_l247.remise",

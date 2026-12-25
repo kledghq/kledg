@@ -18,7 +18,9 @@
  * amount, Kledg checks it. Pure.
  */
 
-import { cfeInstalment, cfeInstalmentRules, cfeMinimumBase } from '@kledg/law'
+import * as Cgi1647d from '@kledg/law/Cgi_1647_d'
+import * as Cgi1679quinquies from '@kledg/law/Cgi_1679_quinquies'
+import { cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { CfeMinimum, CfeYearSituation } from './cfe'
 import type { CfeEstablishment, CfePremises } from './establishments'
@@ -76,7 +78,7 @@ export function cfeBasis(situation: CfeYearSituation, establishments: CfeEstabli
 
 /**
  * The expectation and the checks of the CFE of `year`. `baseShare` is the
- * share of the base of the year (@kledg/law `cfeYearSituation`: 1, or 0,5
+ * share of the base of the year (@kledg/law `Cgi_1478.situationAnnee`: 1, or 0,5
  * the year after the creation).
  */
 export function checkCfe(input: {
@@ -135,8 +137,10 @@ export function checkCfe(input: {
       checks.push({ level: 'warning', message: `Le montant de l’avis (${euros(avis.totalCents)}) dépasse sa base (${euros(avis.baseCents)}) : vérifiez les deux montants saisis.` })
     }
     if (avis.acompteCents !== null && previous) {
-      const law = cfeInstalment({ year, previousYearCfeCents: Math.max(previous.totalCents, 0) })
-      if (law.applicable && law.instalmentCents !== avis.acompteCents) {
+      const yearStart = `${year}-01-01`
+      const acompte = textInForce(Cgi1679quinquies, yearStart) ? Cgi1679quinquies.acompteCfe({ dateAppreciationIn: date(yearStart), cotisationAnneePrecedenteIn: money(Math.max(previous.totalCents, 0), 'previousYearCfeCents') }) : null
+      const law = acompte ? { due: acompte.acompteDu, instalmentCents: cents(acompte.acompte), thresholdCents: cents(acompte.seuil) } : null
+      if (law && law.instalmentCents !== avis.acompteCents) {
         checks.push({
           level: 'warning',
           message: law.due
@@ -162,9 +166,10 @@ export function checkCfe(input: {
  * under it (law-missing.ts, CFE_MAX_RATE_OF_BASE).
  */
 export function minimumBaseReachesInstalment(nextYear: number, ceilingCents: number): boolean | null {
-  const rules = cfeInstalmentRules({ year: nextYear })
-  if (!rules.applicable) return null
-  return ceilingCents * CFE_MAX_RATE_OF_BASE >= rules.thresholdCents
+  const yearStart = `${nextYear}-01-01`
+  if (!textInForce(Cgi1679quinquies, yearStart)) return null
+  const rules = Cgi1679quinquies.acompteCfe({ dateAppreciationIn: date(yearStart), cotisationAnneePrecedenteIn: money(0) })
+  return ceilingCents * CFE_MAX_RATE_OF_BASE >= cents(rules.seuil)
 }
 
 /**
@@ -195,9 +200,10 @@ export function cfeInstalmentNotDueYears(input: {
     const calendar = input.exercices.some((fy) => fy.startDate === `${reference}-01-01` && fy.endDate === `${reference}-12-31`)
     if (!beforeCreation && !calendar) continue
     const turnover = beforeCreation ? 0 : Math.max(input.salesCentsByYear[reference] ?? 0, 0)
-    const law = cfeMinimumBase({ asOf: `${taxed}-12-31`, turnoverCents: turnover, months: 12 })
-    if (!law.applicable) continue
-    const reaches = law.exemptionProvided && law.exempt ? false : minimumBaseReachesInstalment(y, law.ceilingCents)
+    const asOf = `${taxed}-12-31`
+    if (!textInForce(Cgi1647d, asOf)) continue
+    const law = Cgi1647d.baseMinimum({ dateAppreciationIn: date(asOf), chiffreAffairesIn: money(turnover, 'turnoverCents'), dureeMoisIn: integer(12) })
+    const reaches = law.exonerationPrevue && law.exonere ? false : minimumBaseReachesInstalment(y, cents(law.baseMinimumPlafond))
     if (reaches === false) out.push(y)
   }
   return out

@@ -8,10 +8,10 @@
 
 import { renderToStream } from '@react-pdf/renderer'
 import { z } from 'zod'
-import { cvaeLiability } from '@kledg/law'
+import * as Cgi1586ter from '@kledg/law/Cgi_1586_ter'
 import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
 import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
-import { cents, money } from '@kledg/law/valeurs'
+import { cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { PDF_CONTENT_TYPE, type GeneratedFile } from '@/lib/api/download'
 import { LocalTaxesPDF } from '@/lib/pdf/templates/local-taxes-pdf'
@@ -48,9 +48,10 @@ export function cvaeStatusText(view: LocalTaxesView): string {
   const c = view.cvae.computation
   if (!c) return 'Aucun exercice clos cette année : rien à calculer'
   if (!c.declarationRequired) {
-    // CGI art. 1586 ter (@kledg/law `cvaeLiability`): the threshold of the 1330-CVAE
-    const liability = cvaeLiability({ year: view.year, turnoverCents: 0 })
-    return liability.applicable ? `Chiffre d’affaires jusqu’à ${formatCentsFr(liability.thresholdCents).replace(/,00\s€$/, '\u00a0€')}\u00a0: ni déclaration ni CVAE` : 'Pas de déclaration 1330-CVAE\u00a0: ni déclaration ni CVAE'
+    // CGI art. 1586 ter (@kledg/law `Cgi_1586_ter.assujettissement`): the threshold of the 1330-CVAE
+    const yearStart = `${view.year}-01-01`
+    const liability = textInForce(Cgi1586ter, yearStart) ? Cgi1586ter.assujettissement({ dateAppreciationIn: date(yearStart), chiffreAffairesIn: money(0) }) : null
+    return liability ? `Chiffre d’affaires jusqu’à ${formatCentsFr(cents(liability.seuil)).replace(/,00\s€$/, '\u00a0€')}\u00a0: ni déclaration ni CVAE` : 'Pas de déclaration 1330-CVAE\u00a0: ni déclaration ni CVAE'
   }
   if (!c.taxable) return `Déclaration 1330-CVAE seulement : pas de CVAE jusqu’à ${formatCentsFr(c.zeroRateBelowCents ?? 0).replace(/,00\s€$/, '\u00a0€')} de chiffre d’affaires`
   return c.franchise ? 'CVAE de 63 € ou moins : non due' : `CVAE due au taux de ${c.rateLabel}`
@@ -123,7 +124,7 @@ function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
   // The liquidation through the instalments paid (1329-DEF, boxes I to O, lines 27 and 28)
   if (c && view.cvae.status === 'in-force' && (c.cvaeCents > 0 || c.settlement.instalmentsPaidCents > 0)) {
     const s = c.settlement
-    const origin = s.fromForm ? '' : 'Liquidation de la loi (cvaeSettlement) sur les montants dus et versés'
+    const origin = s.fromForm ? '' : 'Liquidation de la loi (CGI, art. 1586 ter à 1586 septies et 1679 septies) sur les montants dus et versés'
     rows.push(
       ['Liquidation 1329-DEF, acomptes versés (case M)', amount(s.instalmentsPaidCents), cvae.instalmentsPaid ? (cvae.instalmentsPaid.from === 'books' ? 'Paiements trouvés en comptabilité' : 'Montants indiqués dans les échéances') : 'Aucun acompte trouvé'],
       ['Liquidation 1329-DEF, solde de CVAE (case I3)', amount(s.cvae.balanceCents), origin],

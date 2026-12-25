@@ -68,7 +68,34 @@
  * art. L. 421-135 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053545036.
  */
 
-import { companyBorneVehicleMinorationAmount, fleetIncentiveTaxLiability, vehicleCo2TariffNedc, vehicleCo2TariffPower, vehicleCo2TariffWltp, vehicleE85Allowance, vehiclePollutantTariff, vehicleTaxAmount, vehicleTaxExemption, vehicleTaxFilingPeriod, vehicleTaxWeightedTariff, type CibsFilingRegime, type PollutantCategory, type VehicleExemptionGround } from '@kledg/law'
+import * as CibsD16127 from '@kledg/law/Cibs_d161_27'
+import * as CibsD42148 from '@kledg/law/Cibs_d421_48'
+import * as CibsL42194 from '@kledg/law/Cibs_l421_94'
+import * as CibsL421107 from '@kledg/law/Cibs_l421_107'
+import * as CibsL421108 from '@kledg/law/Cibs_l421_108'
+import * as CibsL421111 from '@kledg/law/Cibs_l421_111'
+import * as CibsL421120 from '@kledg/law/Cibs_l421_120'
+import * as CibsL421121 from '@kledg/law/Cibs_l421_121'
+import * as CibsL421122 from '@kledg/law/Cibs_l421_122'
+import * as CibsL421123 from '@kledg/law/Cibs_l421_123'
+import * as CibsL421124 from '@kledg/law/Cibs_l421_124'
+import * as CibsL421125 from '@kledg/law/Cibs_l421_125'
+import * as CibsL421126 from '@kledg/law/Cibs_l421_126'
+import * as CibsL421127 from '@kledg/law/Cibs_l421_127'
+import * as CibsL421128 from '@kledg/law/Cibs_l421_128'
+import * as CibsL421129 from '@kledg/law/Cibs_l421_129'
+import * as CibsL421130 from '@kledg/law/Cibs_l421_130'
+import * as CibsL421131 from '@kledg/law/Cibs_l421_131'
+import * as CibsL421132 from '@kledg/law/Cibs_l421_132'
+import * as CibsL421135 from '@kledg/law/Cibs_l421_135'
+import * as CibsL421136 from '@kledg/law/Cibs_l421_136'
+import * as CibsL421138 from '@kledg/law/Cibs_l421_138'
+import * as CibsL421139 from '@kledg/law/Cibs_l421_139'
+import * as CibsL421140 from '@kledg/law/Cibs_l421_140'
+import * as CibsL421141 from '@kledg/law/Cibs_l421_141'
+import * as CibsL421142 from '@kledg/law/Cibs_l421_142'
+import * as CibsL421143 from '@kledg/law/Cibs_l421_143'
+import * as CibsL421144 from '@kledg/law/Cibs_l421_144'
 import { LawNotHeldError } from './rules'
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
 import { formatEuros } from '@/lib/utils/law-format'
@@ -77,7 +104,7 @@ import * as A3310_2025 from '@kledg/law/A3310_2025_taxes'
 import * as A3310_2026 from '@kledg/law/A3310_2026_taxes'
 import * as Ca12IV_2025 from '@kledg/law/Ca12_2025_cadre_iv'
 import * as Ca12IV_2026 from '@kledg/law/Ca12_2026_cadre_iv'
-import { UNIT } from '@kledg/law/valeurs'
+import { UNIT, cents, date, decimal, decimalOf, int, integer, money, textInForce, type CDate } from '@kledg/law/valeurs'
 
 /** The line a tax on tourist vehicles goes on (`ligneDeTaxeSurLesVehicules`), without its "Ligne" prefix. */
 type VehicleTaxLineOf = (tax: 'co2' | 'pollutants') => string
@@ -97,7 +124,38 @@ const VEHICLE_TAX_LINES: Record<'3310-A' | '3517-S', Record<number, VehicleTaxLi
 /** Scale of the CO2 tax (CIBS art. L. 421-119-1). */
 export type Co2Scale = 'wltp' | 'nedc' | 'power'
 export const CO2_SCALES = ['wltp', 'nedc', 'power'] as const satisfies readonly Co2Scale[]
+/** Category of pollutant emissions (CIBS art. L421-134): electric or hydrogen only; spark ignition Euro 5 or 6; the others. */
+export type PollutantCategory = 'E' | '1' | 'most-polluting'
 export const POLLUTANT_CATEGORIES = ['E', '1', 'most-polluting'] as const satisfies readonly PollutantCategory[]
+const POLLUTANT_CASES = { E: CibsL421135.CategoriePolluants.CategorieE, '1': CibsL421135.CategoriePolluants.Categorie1, 'most-polluting': CibsL421135.CategoriePolluants.PlusPolluants } as const
+
+/** Ground of exemption of a tax, as the articles name it. */
+type VehicleExemptionGround = VehicleExemption | 'electric-hydrogen'
+
+// LAW-IN-KLEDG: the article that exempts each ground from each tax (CIBS L421-123 to L421-132 for the CO2 tax, L421-136 to L421-144 for the pollutant tax; no ground 'electric-hydrogen' for the pollutant tax since 2024, category E being taxed at 0 €)
+const EXEMPTIONS: Record<'co2' | 'pollutants', Partial<Record<VehicleExemptionGround, (d: CDate) => { held: boolean; exempt: () => boolean }>>> = {
+  co2: {
+    wheelchair: (d) => ({ held: !!textInForce(CibsL421123, d), exempt: () => CibsL421123.exoneration({ dateAppreciationIn: d, accessibleEnFauteuilRoulantIn: true }).exonere }),
+    'electric-hydrogen': (d) => ({ held: !!textInForce(CibsL421124, d), exempt: () => CibsL421124.exoneration({ dateAppreciationIn: d, electriciteHydrogeneExclusivementIn: true }).exonere }),
+    'vat-exempt-activity': (d) => ({ held: !!textInForce(CibsL421126, d), exempt: () => CibsL421126.exoneration({ dateAppreciationIn: d, operationsExonereesDeTvaIn: true }).exonere }),
+    'sole-proprietor': (d) => ({ held: !!textInForce(CibsL421127, d), exempt: () => CibsL421127.exoneration({ dateAppreciationIn: d, personnePhysiqueEnNomPropreIn: true }).exonere }),
+    rental: (d) => ({ held: !!textInForce(CibsL421128, d), exempt: () => CibsL421128.exoneration({ dateAppreciationIn: d, locationOuRemplacementIn: true }).exonere }),
+    'short-rental': (d) => ({ held: !!textInForce(CibsL421129, d), exempt: () => CibsL421129.exoneration({ dateAppreciationIn: d, locationCourteIn: true }).exonere }),
+    'public-transport': (d) => ({ held: !!textInForce(CibsL421130, d), exempt: () => CibsL421130.exoneration({ dateAppreciationIn: d, transportPublicIn: true }).exonere }),
+    agricultural: (d) => ({ held: !!textInForce(CibsL421131, d), exempt: () => CibsL421131.exoneration({ dateAppreciationIn: d, agricoleOuForestierIn: true }).exonere }),
+    'driving-school-or-competition': (d) => ({ held: !!textInForce(CibsL421132, d), exempt: () => CibsL421132.exoneration({ dateAppreciationIn: d, conduiteOuCompetitionIn: true }).exonere }),
+  },
+  pollutants: {
+    wheelchair: (d) => ({ held: !!textInForce(CibsL421136, d), exempt: () => CibsL421136.exoneration({ dateAppreciationIn: d, accessibleEnFauteuilRoulantIn: true }).exonere }),
+    'vat-exempt-activity': (d) => ({ held: !!textInForce(CibsL421138, d), exempt: () => CibsL421138.exoneration({ dateAppreciationIn: d, operationsExonereesDeTvaIn: true }).exonere }),
+    'sole-proprietor': (d) => ({ held: !!textInForce(CibsL421139, d), exempt: () => CibsL421139.exoneration({ dateAppreciationIn: d, personnePhysiqueEnNomPropreIn: true }).exonere }),
+    rental: (d) => ({ held: !!textInForce(CibsL421140, d), exempt: () => CibsL421140.exoneration({ dateAppreciationIn: d, locationOuRemplacementIn: true }).exonere }),
+    'short-rental': (d) => ({ held: !!textInForce(CibsL421141, d), exempt: () => CibsL421141.exoneration({ dateAppreciationIn: d, locationCourteIn: true }).exonere }),
+    'public-transport': (d) => ({ held: !!textInForce(CibsL421142, d), exempt: () => CibsL421142.exoneration({ dateAppreciationIn: d, transportPublicIn: true }).exonere }),
+    agricultural: (d) => ({ held: !!textInForce(CibsL421143, d), exempt: () => CibsL421143.exoneration({ dateAppreciationIn: d, agricoleOuForestierIn: true }).exonere }),
+    'driving-school-or-competition': (d) => ({ held: !!textInForce(CibsL421144, d), exempt: () => CibsL421144.exoneration({ dateAppreciationIn: d, conduiteOuCompetitionIn: true }).exonere }),
+  },
+}
 
 /** Exemptions of both taxes a vehicle may hold for its whole period of use. */
 export type VehicleExemption = 'wheelchair' | 'vat-exempt-activity' | 'rental' | 'short-rental' | 'public-transport' | 'agricultural' | 'driving-school-or-competition' | 'sole-proprietor'
@@ -163,36 +221,40 @@ function periodsOf(from: string, to: string, tariffOn: (day: string) => number):
 /**
  * The tax of the year (CIBS art. L. 421-107): the yearly tariff, or the
  * average of the tariffs weighted by their days when several follow each
- * other (art. L. 421-108, `vehicleTaxWeightedTariff`), in proportion of the
- * days of use (`vehicleTaxAmount`). Null when @kledg/law holds no text for
+ * other (art. L. 421-108, `Cibs_l421_108.tarifMoyen`), in proportion of the
+ * days of use (`Cibs_l421_107.montantTaxe`). Null when @kledg/law holds no text for
  * the year.
  */
 function amountOf(periods: VehicleTaxPeriod[], asOf: string): { amountCents: number; daysUsed: number; daysInYear: number } | null {
-  const weighted = vehicleTaxWeightedTariff({ asOf, periods: periods.map(({ from, to, yearlyTariffCents }) => ({ from, to, yearlyTariffCents })) })
-  if (!weighted.applicable) return null
-  const amount = vehicleTaxAmount({ asOf, daysUsed: weighted.daysUsed, yearlyTariffCents: weighted.yearlyTariffCents })
-  if (!amount.applicable) return null
-  return { amountCents: amount.amountCents, daysUsed: weighted.daysUsed, daysInYear: amount.daysInYear }
+  if (!textInForce(CibsL421108, asOf) || !textInForce(CibsL421107, asOf)) return null
+  const d = date(asOf)
+  const weighted = CibsL421108.tarifMoyen({ dateAppreciationIn: d, periodesIn: periods.map(({ from, to, yearlyTariffCents }) => ({ premierJour: date(from), dernierJour: date(to), tarif: money(yearlyTariffCents, 'yearlyTariffCents') })) })
+  const amount = CibsL421107.montantTaxe({ dateAppreciationIn: d, joursAffectationIn: weighted.joursAffectation, tarifAnnuelIn: weighted.tarifAnnuel })
+  return { amountCents: cents(amount.montant), daysUsed: int(weighted.joursAffectation), daysInYear: int(amount.joursAnnee) }
 }
 
-/** Whether a ground exempts the vehicle from a tax on `asOf` (CIBS art. L. 421-123 to L. 421-132, L. 421-136 to L. 421-144, `vehicleTaxExemption`); null when @kledg/law holds no text for it. */
+/** Whether a ground exempts the vehicle from a tax on `asOf` (CIBS art. L. 421-123 to L. 421-132, L. 421-136 to L. 421-144, the `exoneration` of each article); null when @kledg/law holds no text for it. */
 function exempts(asOf: string, tax: 'co2' | 'pollutants', ground: VehicleExemptionGround): boolean | null {
-  const rule = vehicleTaxExemption({ asOf, tax, ground })
-  return rule.applicable ? rule.exempt : null
+  const rule = EXEMPTIONS[tax][ground]?.(date(asOf))
+  return rule?.held ? rule.exempt() : null
 }
 
 /** Yearly CO2 tariff of the vehicle on a day; null when no text is held or the figure of its scale is missing. */
 function co2TariffOn(input: VehicleTaxInput, day: string): { tariffCents: number; e85: boolean } | null {
-  const allowance = vehicleE85Allowance({ asOf: day, e85: input.e85 === true, emissions: input.co2GramsPerKm ?? 0, horsepower: input.fiscalHorsepower ?? 0 })
-  if (!allowance.applicable) return null
+  if (!textInForce(CibsL421125, day)) return null
+  const d = date(day)
+  const allowance = CibsL421125.abattementE85({ dateAppreciationIn: d, superethanolE85In: input.e85 === true, emissionsIn: decimal(input.co2GramsPerKm ?? 0), puissanceIn: integer(input.fiscalHorsepower ?? 0, 'horsepower') })
   if (input.scale === 'power') {
     if (input.fiscalHorsepower === null || input.fiscalHorsepower === undefined) return null
-    const rule = vehicleCo2TariffPower({ asOf: day, horsepower: allowance.horsepower })
-    return rule.applicable ? { tariffCents: rule.tariffCents, e85: allowance.horsepower !== input.fiscalHorsepower } : null
+    if (!textInForce(CibsL421122, day)) return null
+    const rule = CibsL421122.tarifPuissance({ dateAppreciationIn: d, puissanceIn: allowance.puissanceRetenue })
+    return { tariffCents: cents(rule.tarif), e85: int(allowance.puissanceRetenue) !== input.fiscalHorsepower }
   }
   if (input.co2GramsPerKm === null || input.co2GramsPerKm === undefined) return null
-  const rule = input.scale === 'wltp' ? vehicleCo2TariffWltp({ asOf: day, emissions: allowance.emissions }) : vehicleCo2TariffNedc({ asOf: day, emissions: allowance.emissions })
-  return rule.applicable ? { tariffCents: rule.tariffCents, e85: allowance.emissions !== input.co2GramsPerKm } : null
+  const scale = input.scale === 'wltp' ? CibsL421120 : CibsL421121
+  if (!textInForce(scale, day)) return null
+  const rule = input.scale === 'wltp' ? CibsL421120.tarifWltp({ dateAppreciationIn: d, emissionsIn: allowance.emissionsRetenues }) : CibsL421121.tarifNedc({ dateAppreciationIn: d, emissionsIn: allowance.emissionsRetenues })
+  return { tariffCents: cents(rule.tarif), e85: decimalOf(allowance.emissionsRetenues) !== input.co2GramsPerKm }
 }
 
 /** Null when the period is not within one calendar year, is empty, falls before the texts Kledg holds, or the figure of the scale is missing. */
@@ -220,8 +282,9 @@ export function vehicleTaxes(input: VehicleTaxInput): VehicleTaxes | null {
   })
   const pollutantPeriods = periodsOf(input.usedFrom, input.usedTo, (day) => {
     if (pollutantsExemption) return 0
-    const rule = vehiclePollutantTariff({ asOf: day, category: input.pollutantCategory })
-    return rule.applicable && rule.tariffProvided ? rule.tariffCents : 0
+    if (!textInForce(CibsL421135, day)) return 0
+    const rule = CibsL421135.tarifPolluants({ dateAppreciationIn: date(day), categorieIn: POLLUTANT_CASES[input.pollutantCategory](UNIT) })
+    return rule.tarifPrevu ? cents(rule.tarif) : 0
   })
   if (missing) return null
   const co2Amount = amountOf(co2Periods, yearEnd)
@@ -264,14 +327,16 @@ function vehicleTaxLines(form: '3310-A' | '3517-S', millesime: number): string {
 }
 
 /** The régime déclaratif of CIBS art. D. 161-26 of each VAT regime of the register: a company that files no VAT return is at the annual one. */
-const FILING_REGIMES = { normal: 'monthly', simplified: 'simplified', none: 'annual' } as const satisfies Record<VehicleTaxVatRegime, CibsFilingRegime>
+const FILING_REGIMES = { normal: CibsD16127.Regime.Mensuel, simplified: CibsD16127.Regime.Simplifie, none: CibsD16127.Regime.Annuel } as const satisfies Record<VehicleTaxVatRegime, unknown>
+// LAW-IN-KLEDG: the return that carries the vehicle taxes of each regime (notices 3310-A-SD, lines 117 and 118, and 3517-S-NOT-SD, lines 70B and 70C): the annex 3310-A of the CA3, the CA12, none for the annual regime
+const FILING_FORMS = { normal: '3310-A', simplified: '3517-S', none: null } as const satisfies Record<VehicleTaxVatRegime, '3310-A' | '3517-S' | null>
 
 /** "avril 2027" of a month (yyyy-mm). */
 const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 
 /**
  * Where and when the taxes of a calendar year are declared and paid, from
- * @kledg/law `vehicleTaxFilingPeriod` (CIBS art. D. 421-48, D. 161-27): the
+ * @kledg/law `Cibs_d421_48.periodeDeclarative` (CIBS art. D. 421-48, D. 161-27): the
  * calendar year for a company at the monthly or quarterly VAT regime, on
  * annex 3310-A (lines 117 and 118) of the return filed in January of the
  * next year, the one of December or of the fourth quarter (CIBS art.
@@ -284,8 +349,9 @@ const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocale
 export function vehicleTaxDeclaration(year: number, regime: VehicleTaxVatRegime): { month: string | null; label: string } {
   const next = year + 1
   const periodEnd = `${year}-12-31`
-  const filing = vehicleTaxFilingPeriod({ asOf: periodEnd, regime: FILING_REGIMES[regime] })
-  if (!filing.applicable) return { month: null, label: new LawNotHeldError('la période de déclaration des taxes sur les véhicules (CIBS, art. D. 421-48)', periodEnd).message }
+  const period = textInForce(CibsD42148, periodEnd) ? CibsD42148.periodeDeclarative({ dateAppreciationIn: date(periodEnd), regimeIn: FILING_REGIMES[regime](UNIT) }).periode : null
+  const filing = { form: FILING_FORMS[regime] }
+  if (period?.tag !== 'Present') return { month: null, label: new LawNotHeldError('la période de déclaration des taxes sur les véhicules (CIBS, art. D. 421-48)', periodEnd).message }
   if (filing.form === '3517-S') {
     return { month: null, label: `Avec la déclaration annuelle de TVA 3517-S (CA12), ${vehicleTaxLines('3517-S', next)}, de l’exercice au cours duquel l’année ${year} s’achève.` }
   }
@@ -298,16 +364,16 @@ export function vehicleTaxDeclaration(year: number, regime: VehicleTaxVatRegime)
   return { month, label: `${when}, sur la déclaration du régime annuel, par une entreprise qui ne déclare pas de TVA (CIBS, art. D. 161-27 et A. 421-49).` }
 }
 
-/** The 15 000 € minoration of CIBS art. L421-111 on `asOf` (`companyBorneVehicleMinorationAmount`); null before the text Kledg holds. */
+/** The 15 000 € minoration of CIBS art. L421-111 on `asOf` (`Cibs_l421_111.parametresMinoration`); null before the text Kledg holds. */
 function minorationCentsOn(asOf: string): number | null {
-  const law = companyBorneVehicleMinorationAmount({ asOf })
-  return law.applicable ? law.minorationCents : null
+  return textInForce(CibsL421111, asOf) ? cents(CibsL421111.parametresMinoration({ dateAppreciationIn: date(asOf) }).montant) : null
 }
 
-/** Vehicles from which the incentive tax of CIBS art. L421-94, 1° bis is due on `asOf` (`fleetIncentiveTaxLiability`, 100); null when no wording has that tax. */
+/** Vehicles from which the incentive tax of CIBS art. L421-94, 1° bis is due on `asOf` (`Cibs_l421_94.taxeFlotte`, 100); null when no wording has that tax. */
 function fleetThresholdOn(asOf: string): number | null {
-  const law = fleetIncentiveTaxLiability({ asOf, vehicles: 1 })
-  return law.applicable && law.thresholdVehicles > 0 ? law.thresholdVehicles : null
+  if (!textInForce(CibsL42194, asOf)) return null
+  const threshold = int(CibsL42194.taxeFlotte({ dateAppreciationIn: date(asOf), vehiculesIn: integer(1) }).seuilVehicules)
+  return threshold > 0 ? threshold : null
 }
 
 /**

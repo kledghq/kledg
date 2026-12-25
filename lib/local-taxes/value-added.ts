@@ -1,7 +1,7 @@
 /**
  * The value added of the CVAE (CGI art. 1586 sexies, I, general regime)
  * from the soldes intermédiaires de gestion of the books
- * (lib/reports/financial-indicators/sig.ts), summed by cvaeValueAdded of
+ * (lib/reports/financial-indicators/sig.ts), summed by Cgi_1586_sexies.valeurAjouteeGenerale of
  * @kledg/law. Which accounts go in which item is Kledg's: the law takes
  * the items of the article. Pure, amounts in cents.
  *
@@ -24,7 +24,8 @@
  */
 
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
-import { cvaeValueAdded } from '@kledg/law'
+import * as Cgi1586sexies from '@kledg/law/Cgi_1586_sexies'
+import { cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { computeSig, sigTotals } from '@/lib/reports/financial-indicators/sig'
 
 export interface ValueAddedFromBooks {
@@ -36,7 +37,7 @@ export interface ValueAddedFromBooks {
   otherProductsCents: number
   chargeTransfersCents: number
   otherChargesCents: number
-  /** Value added of art. 1586 sexies, I, 4 before the cap (cvaeValueAdded): SIG value added + 74 + 75 + 791 - 65. */
+  /** Value added of art. 1586 sexies, I, 4 before the cap (Cgi_1586_sexies.valeurAjouteeGenerale): SIG value added + 74 + 75 + 791 - 65. */
   valueAddedCents: number
 }
 
@@ -46,19 +47,28 @@ export function valueAddedFromBooks(accounts: readonly AccountTotals[], year: nu
   const t = sigTotals(accounts)
   // Purchases with the stock variations of 603: a net credit (stock built up beyond the purchases) is a positive stock change
   const purchases = t.coutMarchandises + t.consommationsTiers
-  const law = cvaeValueAdded({
-    year,
-    salesCents: sig.chiffreAffairesCents,
-    stockChangeCents: t.productionStockee + Math.max(0, -purchases),
-    capitalisedProductionCents: t.productionImmobilisee,
-    operatingGrantsCents: t.subventionsExploitation,
-    otherOperatingIncomeCents: t.autresProduits,
-    chargeTransfersCents: t.transfertsExploitation,
-    purchasesCents: Math.max(0, purchases),
-    otherOperatingChargesCents: t.autresCharges,
+  const asOf = `${year}-01-01`
+  if (!textInForce(Cgi1586sexies, asOf)) throw new RangeError(`Kledg ne connaît pas la valeur ajoutée de la CVAE pour ${year}.`)
+  const law = Cgi1586sexies.valeurAjouteeGenerale({
+    dateAppreciationIn: date(asOf),
+    ventesIn: money(sig.chiffreAffairesCents, 'salesCents'),
+    redevancesIn: money(0),
+    plusValuesCourantesIn: money(0),
+    refacturationsDeFraisIn: money(0),
+    autresProduitsDeGestionCouranteIn: money(t.autresProduits, 'otherOperatingIncomeCents'),
+    productionImmobiliseeRetenueIn: money(t.productionImmobilisee, 'capitalisedProductionCents'),
+    subventionsDExploitationIn: money(t.subventionsExploitation, 'operatingGrantsCents'),
+    variationDesStocksIn: money(t.productionStockee + Math.max(0, -purchases), 'stockChangeCents'),
+    transfertsDeChargesDeductiblesIn: money(t.transfertsExploitation, 'chargeTransfersCents'),
+    rentreesSurCreancesAmortiesIn: money(0),
+    achatsNetsIn: money(Math.max(0, purchases), 'purchasesCents'),
+    servicesExterieursRetenusIn: money(0),
+    taxesSurLeChiffreDAffairesEtAssimileesIn: money(0),
+    autresChargesDeGestionCouranteIn: money(t.autresCharges, 'otherOperatingChargesCents'),
+    dotationsBiensDonnesEnLocationIn: money(0),
+    moinsValuesCourantesIn: money(0),
   })
-  if (!law.applicable) throw new RangeError(`Kledg ne connaît pas la valeur ajoutée de la CVAE pour ${year}.`)
-  const valueAddedCents = law.valueAddedCents
+  const valueAddedCents = cents(law.valeurAjoutee)
   return {
     turnoverCents: sig.chiffreAffairesCents,
     sigValueAddedCents: sig.valeurAjouteeCents,

@@ -1,6 +1,6 @@
 /**
  * The IFER of a year (lib/local-taxes/ifer.ts) on the results of @kledg/law
- * `ifer` (CGI art. 1519 D to 1519 H, 1635-0 quinquies): a wind farm of
+ * Cgi_1519_d to Cgi_1519_h (CGI art. 1519 D to 1519 H, 1635-0 quinquies): a wind farm of
  * 30 000 MW whose IFER goes beyond 2^31 cents, plants under and above
  * 100 kW, a thermal plant, a transformer and a radio station; the total
  * rounded to the euro (CGI art. 1724), the 1447-M day, the IFER part of the
@@ -8,7 +8,9 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { ifer, taxRoundedToEuro } from '@kledg/law'
+import * as Cgi1519d from '@kledg/law/Cgi_1519_d'
+import * as Cgi1724 from '@kledg/law/Cgi_1724'
+import { cents, date, decimal } from '@kledg/law/valeurs'
 import { IferBodySchema, iferDeadlines, iferInstallationsOf, iferYear, type IferInstallationRecord } from '../ifer'
 
 const FARM: IferInstallationRecord[] = [
@@ -46,14 +48,12 @@ describe('iferYear', () => {
 
   it('rounds the total to the euro (CGI art. 1724)', () => {
     const installations: IferInstallationRecord[] = [{ id: 'w', kind: 'wind', powerKw: 150.5 }]
-    const law = ifer({ year: 2026, installations: [{ kind: 'wind', powerKw: 150.5 }] })
-    if (!law.applicable) throw new Error('not held')
-    const rounded = taxRoundedToEuro({ asOf: '2026-12-31', amountCents: law.totalCents })
-    if (!rounded.applicable) throw new Error('not held')
+    const law = Cgi1519d.impositionEolienne({ dateAppreciationIn: date('2026-12-31'), puissanceKwIn: decimal(150.5) })
+    const rounded = cents(Cgi1724.arrondiEuro({ dateAppreciationIn: date('2026-12-31'), montantIn: law.montant }).montantArrondi)
     const v = iferYear({ year: 2026, installations, cfeAvisCents: null })
-    expect(v.computed?.totalCents).toBe(law.totalCents)
-    expect(v.computed?.dueCents).toBe(rounded.amountCents)
-    expect(rounded.amountCents % 100).toBe(0)
+    expect(v.computed?.totalCents).toBe(cents(law.montant))
+    expect(v.computed?.dueCents).toBe(rounded)
+    expect(rounded % 100).toBe(0)
   })
 
   it('shows the IFER part of the CFE avis', () => {

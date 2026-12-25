@@ -14,7 +14,7 @@
  *   minimum when the turnover of the reference period (the year N-2, CGI
  *   art. 1467 A), brought to twelve months, is 5 000 € or less. The band,
  *   its limits and the exemption are the Catala rule of @kledg/law
- *   (`cfeMinimumBase`); the base itself is voted by the commune and stays
+ *   (`Cgi_1647_d.baseMinimum`); the base itself is voted by the commune and stays
  *   unknown to Kledg.
  * - Acompte of 50 % of the CFE of the year before when that CFE reached
  *   3 000 €, payable on 31 May and paid by 15 June; the balance is payable
@@ -25,9 +25,12 @@
  * Server side only (imports @kledg/law).
  */
 
-import { cfeInstalment, cfeMinimumBase, cfeYearSituation as lawCfeYearSituation } from '@kledg/law'
 import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
-import { UNIT } from '@kledg/law/valeurs'
+import { UNIT, cents, date, decimalOf, int, integer, isoDate, money, textInForce } from '@kledg/law/valeurs'
+import * as Cgi1478 from '@kledg/law/Cgi_1478'
+import * as Cgi1647d from '@kledg/law/Cgi_1647_d'
+import * as Cgi1679quinquies from '@kledg/law/Cgi_1679_quinquies'
+import { textSource } from '@/lib/law/text-source'
 import { listed } from '@/lib/accounting/pcg-labels'
 
 // PCG art. 1214-44 and the list of accounts: the CET (CFE) is charged to 63511, credited to 447.
@@ -46,32 +49,44 @@ export type CfeYearSituation =
   /** The foundation date is not known. */
   | 'unknown'
 
-/** The situation of `year` for a company founded in `foundationYear` (CGI art. 1478, II, @kledg/law `cfeYearSituation`); 'unknown' without the foundation year or a rule for the year. */
-export function cfeYearSituation(year: number, foundationYear: number | null): CfeYearSituation {
-  if (foundationYear === null) return 'unknown'
-  const law = lawCfeYearSituation({ year, creationYear: foundationYear })
-  if (!law.applicable) return 'unknown'
-  if (law.situation === 'before-creation' || law.situation === 'creation-year') return 'creation-year'
-  return law.situation === 'first-taxed-year' ? 'half-base' : 'normal'
+/** CGI art. 1478, II (@kledg/law `Cgi_1478.situationAnnee`) for `year` and a company founded in `foundationYear`; null without a version for the year. */
+function yearSituationLaw(year: number, foundationYear: number) {
+  const yearStart = `${year}-01-01`
+  return textInForce(Cgi1478, yearStart) ? Cgi1478.situationAnnee({ dateAppreciationIn: date(yearStart), anneeCreationIn: integer(foundationYear, 'creationYear') }) : null
 }
 
-/** The share of the base of `year` (CGI art. 1478, II, @kledg/law `cfeYearSituation`): 0 the year of creation, 0,5 the year after, else 1. */
+/** The situation of `year` for a company founded in `foundationYear` (CGI art. 1478, II, @kledg/law `Cgi_1478.situationAnnee`); 'unknown' without the foundation year or a rule for the year. */
+export function cfeYearSituation(year: number, foundationYear: number | null): CfeYearSituation {
+  if (foundationYear === null) return 'unknown'
+  const law = yearSituationLaw(year, foundationYear)
+  if (!law) return 'unknown'
+  if (law.situation.tag === 'AvantCreation' || law.situation.tag === 'AnneeDeCreation') return 'creation-year'
+  return law.situation.tag === 'PremiereAnneeImposition' ? 'half-base' : 'normal'
+}
+
+/** The share of the base of `year` (CGI art. 1478, II, @kledg/law `Cgi_1478.situationAnnee`): 0 the year of creation, 0,5 the year after, else 1. */
 export function cfeBaseShare(year: number, foundationYear: number | null): number {
   if (foundationYear === null) return 1
-  const law = lawCfeYearSituation({ year, creationYear: foundationYear })
-  return law.applicable ? (law.due ? law.baseShare : 0) : 1
+  const law = yearSituationLaw(year, foundationYear)
+  return law ? (law.cotisationDue ? decimalOf(law.partDeLaBase) : 0) : 1
+}
+
+/** The acompte of the CFE of `year` (CGI art. 1679 quinquies, @kledg/law `Cgi_1679_quinquies.acompteCfe`) from the CFE of the year before; null without a version for the year. */
+function instalmentLaw(year: number, previousTotalCents: number) {
+  const yearStart = `${year}-01-01`
+  return textInForce(Cgi1679quinquies, yearStart) ? Cgi1679quinquies.acompteCfe({ dateAppreciationIn: date(yearStart), cotisationAnneePrecedenteIn: money(Math.max(previousTotalCents, 0), 'previousYearCfeCents') }) : null
 }
 
 /**
  * The acompte of the CFE of `year`: 50 % of the CFE of the year before when
  * it reached 3 000 €, 0 below, "arrondi à l'euro le plus proche ; la
  * fraction d'euro égale à 0,50 est comptée pour 1" (CGI art. 1679
- * quinquies, @kledg/law `cfeInstalment`). Null when no version of the
+ * quinquies, @kledg/law `Cgi_1679_quinquies.acompteCfe`). Null when no version of the
  * article is held for the year.
  */
 export function cfeAcompteOf(year: number, previousTotalCents: number): number | null {
-  const law = cfeInstalment({ year, previousYearCfeCents: Math.max(previousTotalCents, 0) })
-  return law.applicable ? law.instalmentCents : null
+  const law = instalmentLaw(year, previousTotalCents)
+  return law ? cents(law.acompte) : null
 }
 
 export interface CfeAvis {
@@ -116,23 +131,23 @@ export function cfeSchedule(year: number, avis: CfeAvis | null, previous: CfeAvi
 }
 
 /**
- * The day the acompte of the CFE of `year` is due (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`), from the
+ * The day the acompte of the CFE of `year` is due (CGI art. 1679 quinquies, @kledg/law `Cgi_1679_quinquies.acompteCfe`), from the
  * CFE of the year before; null when the article gives no day for the year.
  */
 export function cfeAcompteDueOn(year: number, previousTotalCents: number): string | null {
-  const law = cfeInstalment({ year, previousYearCfeCents: Math.max(previousTotalCents, 0) })
-  return law.applicable ? law.dueOn : null
+  const law = instalmentLaw(year, previousTotalCents)
+  return law?.dateLimiteConnue ? isoDate(law.dateLimiteAcompte) : null
 }
 
 /**
  * The day the acompte of the CFE of `year` becomes due (CGI art. 1679
- * quinquies, @kledg/law `cfeInstalment`, payableFrom): CGI art. 1731 B, 2°
+ * quinquies, @kledg/law `Cgi_1679_quinquies.acompteCfe`, dateExigibiliteAcompte): CGI art. 1731 B, 2°
  * counts its last day without surcharge from it. Null when the article gives
  * no version for the year.
  */
 export function cfeAcompteDueSince(year: number): string | null {
-  const law = cfeInstalment({ year, previousYearCfeCents: 0 })
-  return law.applicable ? law.payableFrom : null
+  const law = instalmentLaw(year, 0)
+  return law ? isoDate(law.dateExigibiliteAcompte) : null
 }
 
 /** "15 juin" from 2026-06-15. */
@@ -140,12 +155,12 @@ const dayMonth = (iso: string) => new Date(`${iso}T00:00:00.000Z`).toLocaleDateS
 
 /**
  * Labels of the two payments of the CFE of `year` for the exports: the acompte on the day of CGI art. 1679
- * quinquies (@kledg/law `cfeInstalment`), the balance on the day of the CFE deadline of the year (deadlines
+ * quinquies (@kledg/law `Cgi_1679_quinquies.acompteCfe`), the balance on the day of the CFE deadline of the year (deadlines
  * engine). Without a day, the label names the payment only.
  */
 export function cfePaymentLabels(year: number, deadlines: ReadonlyArray<{ id: string; legalDate: string }>): { acompte: string; balance: string } {
-  const instalment = cfeInstalment({ year, previousYearCfeCents: 0 })
-  const acompteDay = instalment.applicable ? instalment.dueOn : null
+  const instalment = instalmentLaw(year, 0)
+  const acompteDay = instalment?.dateLimiteConnue ? isoDate(instalment.dateLimiteAcompte) : null
   const balanceDay = deadlines.find((d) => d.id === `cfe:${year}`)?.legalDate ?? null
   return { acompte: acompteDay ? `Acompte du ${dayMonth(acompteDay)}` : 'Acompte', balance: balanceDay ? `Solde du ${dayMonth(balanceDay)}` : 'Solde' }
 }
@@ -212,14 +227,16 @@ export interface CfeMinimum {
 export function cfeMinimum(year: number, referenceTurnoverCents: number | null, months = 12): CfeMinimum | null {
   if (referenceTurnoverCents === null || months <= 0) return null
   // A negative turnover (credit notes above the sales) falls in the first band, as zero does.
-  const base = cfeMinimumBase({ asOf: `${year}-12-31`, turnoverCents: Math.max(referenceTurnoverCents, 0), months })
-  if (!base.applicable) return null
+  const asOf = `${year}-12-31`
+  const source = textSource('CGI, art. 1647 D, I', Cgi1647d, asOf)
+  if (!source) return null
+  const base = Cgi1647d.baseMinimum({ dateAppreciationIn: date(asOf), chiffreAffairesIn: money(Math.max(referenceTurnoverCents, 0), 'turnoverCents'), dureeMoisIn: integer(months, 'months') })
   return {
-    turnoverTwelveMonthsCents: base.turnoverTwelveMonthsCents,
-    exempt: base.exemptionProvided && base.exempt,
-    band: base.band,
-    baseFloorCents: base.floorCents,
-    baseCeilingCents: base.ceilingCents,
-    source: base.sources[0],
+    turnoverTwelveMonthsCents: cents(base.chiffreAffairesSurDouzeMois),
+    exempt: base.exonerationPrevue && base.exonere,
+    band: int(base.tranche),
+    baseFloorCents: cents(base.baseMinimumPlancher),
+    baseCeilingCents: cents(base.baseMinimumPlafond),
+    source,
   }
 }

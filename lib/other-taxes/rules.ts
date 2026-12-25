@@ -18,7 +18,7 @@
  *   supplier established abroad, on the 2787 by the 15th of the next month,
  *   unless the insurer, its representative or an intermediary pays it.
  * - Incentive tax on the acquisition of low-emission vehicles
- *   (fleetIncentiveTaxLiability, fleetIncentiveTax, CIBS art. L421-94, 1°
+ *   (Cibs_l421_94.taxeFlotte, fleetIncentiveTax, CIBS art. L421-94, 1°
  *   bis and L421-132-2 to L421-132-6): fleets of 100 vehicles or more, from
  *   the vehicle register, declared with the vehicle taxes in January; a car
  *   of the register is low-emission as lowEmissionVehicle says (CIBS art.
@@ -35,7 +35,6 @@ import {
   cryptoAssetAccountsDeclaration,
   cryptoAssetAccountsFine,
   fleetIncentiveTax,
-  fleetIncentiveTaxLiability,
   insurancePremiumTax,
   lowEmissionVehicle,
   printedAdvertisingReturn,
@@ -44,6 +43,9 @@ import {
   type LawSource,
   type PrintedAdvertisingVatRegime,
 } from '@kledg/law'
+import * as CibsL42194 from '@kledg/law/Cibs_l421_94'
+import { date, int, integer, textInForce } from '@kledg/law/valeurs'
+import { textSources } from '@/lib/law/text-source'
 import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
 import { isLegalType, type LegalType } from '@/lib/companies/legal-forms'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -404,8 +406,9 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
   }
   if (used.length > 0) {
     const asOf = `${fleetYear}-12-31`
-    const threshold = fleetIncentiveTaxLiability({ asOf, vehicles: used.length })
-    if (threshold.applicable && threshold.liable) {
+    const taxeFlotte = textInForce(CibsL42194, asOf) ? CibsL42194.taxeFlotte({ dateAppreciationIn: date(asOf), vehiculesIn: integer(used.length, 'vehicles') }) : null
+    if (taxeFlotte?.soumise) {
+      const threshold = { thresholdVehicles: int(taxeFlotte.seuilVehicules), sources: textSources(asOf, [['CIBS, art. L421-94', CibsL42194]]) }
       const daysInYear = daysIn(fleetYear, `${fleetYear}-01-01`, `${fleetYear}-12-31`)
       type Counted = (typeof fleet)[number]
       const size = (list: Counted[]) => list.reduce((s, x) => s + daysIn(fleetYear, x.v.usedFrom, x.v.usedTo), 0) / daysInYear

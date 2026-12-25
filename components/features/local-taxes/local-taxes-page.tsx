@@ -532,7 +532,7 @@ function CvaeSettlementLines({ view }: { view: LocalTaxesView }) {
       {s.refundCents > 0 ? (
         <Line label={`Excédent de versement (${place('1329-DEF', 'Z')})`} value={<Amount value={euros(s.refundCents)} />} hint="Restitué dans les soixante jours, déduction faite des autres impôts directs dus (CGI, art. 1679 septies)." strong />
       ) : (
-        <Line label={`Solde à payer avec la déclaration (${place('1329-DEF', 'Y')})`} value={<Amount value={euros(s.toPayCents)} />} hint={s.fromForm ? 'Montant de la déclaration 1329-DEF de l’année.' : 'Liquidation de la loi (cvaeSettlement de @kledg/law, CGI art. 1586 ter à 1586 septies et 1679 septies)\u00a0: chaque impôt dû moins ses acomptes versés, comme sur la déclaration 1329-DEF.'} strong />
+        <Line label={`Solde à payer avec la déclaration (${place('1329-DEF', 'Y')})`} value={<Amount value={euros(s.toPayCents)} />} hint={s.fromForm ? 'Montant de la déclaration 1329-DEF de l’année.' : 'Liquidation de la loi (CGI, art. 1586 ter à 1586 septies et 1679 septies)\u00a0: chaque impôt dû moins ses acomptes versés, comme sur la déclaration 1329-DEF.'} strong />
       )}
     </div>
   )
