@@ -6,7 +6,7 @@
  * none when the month's withholding for the supplier does not exceed 8 €
  * (CGI art. 1671 A). Scope, base, rate, amount, threshold and due date
  * come from @kledg/law (Cgi_182_b.retenue, Cgi_182_a_bis.retenue,
- * Cgi_1671_a.versement through withholdingPaymentOf). Pure.
+ * Cgi_1671_a.retenueEtVersement through withholdingPaymentOf). Pure.
  *
  * What Kledg decides, and the user may correct on the supplier's record
  * (Tiers.nonResidentWithholding):
@@ -43,7 +43,7 @@ import * as Cgi_1671_a from '@kledg/law/Cgi_1671_a'
 import * as Cgi_182_a_bis from '@kledg/law/Cgi_182_a_bis'
 import * as Cgi_182_b from '@kledg/law/Cgi_182_b'
 import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
-import { UNIT, cents, date, isoDate, money, textInForce } from '@kledg/law/valeurs'
+import { UNIT, cents, date, isoDate, money, optional, textInForce } from '@kledg/law/valeurs'
 import { pcgCitation, subdivisionIn } from '@/lib/accounting/pcg-labels'
 import { percentOf4 } from '@/lib/law/numbers'
 import { textSources, type TextSource } from '@/lib/law/text-source'
@@ -78,12 +78,11 @@ export interface WithholdingPayment {
  * 1671 A is not held that day (no threshold known).
  */
 export function withholdingPaymentOf(asOf: string, inScope: boolean, monthWithholdingCents: number, feeWithholding = false): WithholdingPayment {
-  // LAW-IN-KLEDG: the operation and payment of the withholdings on non-residents, CGI art. 182 A, 182 A bis, 182 A ter and 182 B with the 8 € threshold, due date and transfer of art. 1671 A
-  if (!textInForce(Cgi_1671_a, asOf)) return { withheld: inScope, dueDate: null, byTransfer: false, sources: [] }
-  const r = Cgi_1671_a.versement({ dateAppreciationIn: date(asOf), retenuesDuMoisIn: money(monthWithholdingCents, 'monthWithholdingCents'), retenueDeLArticle182BIn: feeWithholding })
+  const r = Cgi_1671_a.retenueEtVersement({ dateAppreciationIn: date(asOf), dansLeChampIn: inScope, retenuesDuMoisIn: money(monthWithholdingCents, 'monthWithholdingCents'), retenueDeLArticle182BIn: feeWithholding })
+  // 1671 A not held that day: no threshold known, Kledg withholds what is in scope
   if (!r.applicable) return { withheld: inScope, dueDate: null, byTransfer: false, sources: [] }
-  const withheld = inScope && r.operee
-  return { withheld, dueDate: withheld ? isoDate(r.dateLimite) : null, byTransfer: r.parVirement, sources: textSources(asOf, [['CGI, art. 1671 A', Cgi_1671_a]]) }
+  const due = optional(r.dateLimite)
+  return { withheld: r.operee, dueDate: r.operee && due ? isoDate(due) : null, byTransfer: r.parVirement, sources: textSources(asOf, [['CGI, art. 1671 A', Cgi_1671_a]]) }
 }
 
 /**

@@ -1,10 +1,10 @@
 /**
- * The law of the dividends a company pays, where it takes several modules
- * of @kledg/law together: the prélèvement forfaitaire of a natural person
- * domiciled in France with its exemption and its payment, the prélèvements
- * sociaux withheld at source, the obligation of the IFU and the forms held
- * by millésime. A single scope is called where it is used (rules.ts,
- * load-dividends.service.ts, the page). Pure and client-safe.
+ * The law of the dividends a company pays, from the compiled modules of
+ * @kledg/law: the prélèvement forfaitaire of a natural person domiciled in
+ * France with its exemption and its payment (Cgi_117_quater), the
+ * prélèvements sociaux withheld at source (Securite_sociale_l136_7), the
+ * obligation of the IFU (Cgi_242_ter) and the forms held by millésime.
+ * Pure and client-safe.
  */
 
 import * as Cgi117Quater from '@kledg/law/Cgi_117_quater'
@@ -17,7 +17,7 @@ import * as Cgian349I from '@kledg/law/Cgian3_49_i'
 import * as Ordonnance965019 from '@kledg/law/Ordonnance_96_50_19'
 import * as CssL1367 from '@kledg/law/Securite_sociale_l136_7'
 import * as CssL1368 from '@kledg/law/Securite_sociale_l136_8'
-import { UNIT, cents, date, decimalOf, int, integer, isoDate, money, textInForce } from '@kledg/law/valeurs'
+import { UNIT, absent, cents, date, decimalOf, int, integer, isoDate, money, present, textInForce } from '@kledg/law/valeurs'
 import { textSources, type TextSource } from '@/lib/law/text-source'
 import { formulaire as form2777 } from '@kledg/law/Rcm2777_2026_declaration'
 import { formulaire as form2561 } from '@kledg/law/Ifu2561_2026_feuillet'
@@ -65,13 +65,9 @@ export interface DividendWithholding {
  * the request was in time. Null when a text is not held that day.
  */
 export function dividendWithholdingOf(input: { asOf: string; referenceIncomeCents: number; jointTaxation: boolean; exemptionRequestedOn?: string | null; grossCents: number }): DividendWithholding | null {
-  // LAW-IN-KLEDG: the prélèvement forfaitaire on dividends, CGI art. 117 quater with the exemption request of art. 242 quater and the payment of art. 1671 C
-  const deadline = exemptionDeadlineOf(input.asOf, input.exemptionRequestedOn ?? null)
-  if (!deadline || !textInForce(Cgi117Quater, input.asOf) || !textInForce(Cgi1671C, input.asOf)) return null
-  const day = date(input.asOf)
-  if (!Cgi1671C.versement({ dateAppreciationIn: day }).applicable) return null
-  const r = Cgi117Quater.prelevementRevenusDistribues({
-    dateAppreciationIn: day,
+  const requested = input.exemptionRequestedOn ?? null
+  const r = Cgi117Quater.prelevementDuPaiement({
+    dateAppreciationIn: date(input.asOf),
     domicilieEnFranceIn: true,
     payeurEtabliEnFranceIn: true,
     comprisDansUnBeneficeProfessionnelIn: false,
@@ -79,18 +75,19 @@ export function dividendWithholdingOf(input: { asOf: string; referenceIncomeCent
     exonere163QuinquiesIn: false,
     revenuFiscalDeReferenceIn: money(input.referenceIncomeCents, 'referenceIncomeCents'),
     impositionCommuneIn: input.jointTaxation,
-    dispenseDemandeeIn: deadline.inTime,
+    dateDemandeDispenseIn: requested === null ? absent : present(date(requested)),
     montantBrutIn: money(input.grossCents, 'grossCents'),
   })
+  if (!r.applicable) return null
   return {
     exemptionThresholdCents: cents(r.seuilDispense),
     exemptionAllowed: r.dispensePossible,
-    exemptionRequestDeadline: deadline.deadline,
+    exemptionRequestDeadline: isoDate(r.dateLimiteDemande),
     exempted: r.dispense,
     withheldByPayer: r.opereParLePayeur,
     rate: decimalOf(r.taux),
     withholdingCents: cents(r.prelevement),
-    sources: [...textSources(input.asOf, [['CGI, art. 117 quater', Cgi117Quater]]), ...deadline.sources, ...textSources(input.asOf, [['CGI, art. 1671 C', Cgi1671C]])],
+    sources: textSources(input.asOf, [['CGI, art. 117 quater', Cgi117Quater], ['CGI, art. 242 quater', Cgi242Quater], ['CGI, art. 1671 C', Cgi1671C]]),
   }
 }
 
@@ -114,11 +111,8 @@ export interface DividendSocialLevies {
  * the cent (half up). Null when a text is not held that day.
  */
 export function dividendSocialLeviesOf(asOf: string, grossCents: number): DividendSocialLevies | null {
-  // LAW-IN-KLEDG: the prélèvements sociaux on dividends, CSS art. L136-7 (withheld by the payer) with the CSG of L136-8, the CRDS of ordonnance n° 96-50 art. 19 and the prélèvement de solidarité of CGI art. 235 ter
-  if (![CssL1367, CssL1368, Ordonnance965019, Cgi235Ter].every((m) => textInForce(m, asOf))) return null
-  const day = date(asOf)
-  const scope = CssL1367.contributionALaSource({
-    dateAppreciationIn: day,
+  const r = CssL1367.prelevementsSociauxALaSource({
+    dateAppreciationIn: date(asOf),
     natureIn: CssL1367.NatureDuRevenu.RevenusDistribues(UNIT),
     domicilieEnFranceIn: true,
     payeurEtabliEnFranceIn: true,
@@ -126,24 +120,19 @@ export function dividendSocialLeviesOf(asOf: string, grossCents: number): Divide
     dejaSoumisCommeRevenusDActiviteIn: false,
     regimeDeSecuriteSocialeEtrangerIn: false,
     justifieAupresDuPayeurIn: false,
+    montantBrutIn: money(grossCents, 'grossCents'),
   })
-  const base = scope.assujetti ? grossCents : 0
-  const csgBase = scope.preleveeParLePayeur ? base : 0
-  const csgRate = CssL1368.tauxContribution({ dateAppreciationIn: day, natureIn: CssL1368.NatureRevenu.ProduitPlacement(UNIT) }).taux
-  // The CSG to the nearest cent, half up
-  const csgCents = Number((BigInt(csgBase) * csgRate.num * BigInt(2) + csgRate.den) / (BigInt(2) * csgRate.den))
-  const crds = Ordonnance965019.contributionRemboursementDetteSociale({ dateAppreciationIn: day, assietteIn: money(csgBase, 'csgBaseCents') })
-  const solidarity = Cgi235Ter.prelevementDeSolidarite({ dateAppreciationIn: day, revenusIn: Cgi235Ter.Revenus.ProduitsDePlacement(UNIT), assietteIn: money(base, 'baseCents') })
-  const rates = { csg: decimalOf(csgRate), crds: decimalOf(crds.taux), solidarity: decimalOf(solidarity.taux) }
+  if (!r.applicable) return null
+  const rates = { csg: decimalOf(r.tauxCsg), crds: decimalOf(r.tauxCrds), solidarity: decimalOf(r.tauxSolidarite) }
   return {
     csgRate: rates.csg,
-    csgCents,
+    csgCents: cents(r.csg),
     crdsRate: rates.crds,
-    crdsCents: cents(crds.contribution),
+    crdsCents: cents(r.crds),
     solidarityRate: rates.solidarity,
-    solidarityCents: cents(solidarity.prelevement),
+    solidarityCents: cents(r.solidarite),
     totalRate: Math.round((rates.csg + rates.crds + rates.solidarity) * 10_000) / 10_000,
-    totalCents: csgCents + cents(crds.contribution) + cents(solidarity.prelevement),
+    totalCents: cents(r.total),
     sources: textSources(asOf, [
       ['CSS, art. L136-7', CssL1367],
       ['CSS, art. L136-8', CssL1368],
@@ -155,19 +144,15 @@ export function dividendSocialLeviesOf(asOf: string, grossCents: number): Divide
 
 /** The IFU of the investment income paid in `year`: whether it is due, filed online, a copy to each beneficiary, and its last day. Null when a text is not held. */
 export function ifuObligationOf(year: number): { required: boolean; electronicFiling: boolean; beneficiaryCopy: boolean; deadline: string; sources: TextSource[] } | null {
-  // LAW-IN-KLEDG: the IFU, CGI art. 242 ter with its filing day (CGI ann. III art. 49 D) and the copy to the beneficiary (art. 49 I), read on 1 January of the next year
+  const r = Cgi242Ter.declarationDeLAnnee({ anneeIn: integer(year, 'year'), revenusDeCapitauxMobiliersPayesIn: true, uniquementProduitsExoneres157In: false, uniquementDistributionsIntraGroupeIn: false })
+  if (!r.applicable) return null
   const asOf = `${year}-12-31`
   const filingDay = `${String(year + 1).padStart(4, '0')}-01-01`
-  if (!textInForce(Cgi242Ter, asOf) || !textInForce(Cgian349D, filingDay) || !textInForce(Cgian349I, filingDay)) return null
-  const r = Cgi242Ter.declarationIFU({ dateAppreciationIn: date(asOf), revenusDeCapitauxMobiliersPayesIn: true, uniquementProduitsExoneres157In: false, uniquementDistributionsIntraGroupeIn: false })
-  const filing = Cgian349D.depot({ dateAppreciationIn: date(filingDay), anneeDesPaiementsIn: integer(year, 'year') })
-  const copy = Cgian349I.remiseAuClient({ dateAppreciationIn: date(filingDay) })
-  if (!r.applicable || !filing.applicable || !copy.applicable) return null
   return {
     required: r.declarationRequise,
     electronicFiling: r.procedeInformatiqueObligatoire,
-    beneficiaryCopy: r.copieAuBeneficiaire && copy.etatRemisAuClient,
-    deadline: isoDate(filing.dateLimite),
+    beneficiaryCopy: r.copieAuBeneficiaire,
+    deadline: isoDate(r.dateLimite),
     sources: [...textSources(asOf, [['CGI, art. 242 ter', Cgi242Ter]]), ...textSources(filingDay, [['CGI, ann. III, art. 49 D', Cgian349D], ['CGI, ann. III, art. 49 I', Cgian349I]])],
   }
 }
