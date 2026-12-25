@@ -20,7 +20,9 @@ const state = await vi.hoisted(async () => {
 vi.mock('@/lib/session', () => ({ getCurrentUser: async () => state.user }))
 vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
 
-import { disabledEmploymentContribution, minimumWage } from '@kledg/law'
+import { contribution as disabledEmploymentContribution } from '@kledg/law/Travail_d5212_20'
+import { cents, date, decimal, money } from '@kledg/law/valeurs'
+import { minimumWage } from '@/lib/payroll/minimum-wage'
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
 import { seedMembership } from '@/lib/__tests__/helpers/membership'
 import { seedBooks, type Books } from '@/lib/invoices/__tests__/helpers/books'
@@ -90,10 +92,21 @@ describe.skipIf(!available)('annual payroll obligations (PostgreSQL)', () => {
     ])
     const oeth = of(view, 'oeth')
     expect(oeth.applies).toBe(true)
-    const wage = minimumWage({ asOf: '2026-12-31' })
-    const expected = disabledEmploymentContribution({ asOf: '2026-12-31', headcount: 25, beneficiariesUnder50: 0, hourlyMinimumWageCents: wage.applicable ? wage.hourlyCents : 0 })
-    expect(expected.applicable && expected.dueCents).toBeGreaterThan(0)
-    expect(oeth.amountCents).toBe(expected.applicable ? expected.dueCents : null)
+    // No beneficiary and no deduction: the contribution of D5212-20 is due whole.
+    const wage = minimumWage('2026-12-31')
+    const expected = cents(
+      disabledEmploymentContribution({
+        dateAppreciationIn: date('2026-12-31'),
+        effectifAssujettissementIn: decimal(25),
+        beneficiairesEmployesIn: decimal(0),
+        smicHoraireIn: money(wage?.hourlyCents ?? 0),
+        aucunBeneficiaireEmployeTroisAnsIn: false,
+        aucunAccordL5212_8TroisAnsIn: false,
+        contratsQuatreAnsIn: money(0),
+      }).contribution,
+    )
+    expect(expected).toBeGreaterThan(0)
+    expect(oeth.amountCents).toBe(expected)
     expect(oeth.deadlines[0].label).toContain('DSN d’avril 2027')
     // 25 employees: under the thresholds of 50 and 250
     expect(of(view, 'peec').applies).toBe(false)

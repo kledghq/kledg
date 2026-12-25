@@ -499,7 +499,7 @@
       "law": [
         "apprenticeshipTax",
         "apprenticeshipTaxMonthlyExemption",
-        "apprenticeshipSurcharge",
+        "Travail_l6242_1.contribution",
         "trainingContribution",
         "fixedTermTrainingContribution"
       ]
@@ -575,10 +575,16 @@
         "note": "oeth in lib/payroll/annual/obligations.ts calls disabledEmploymentObligation and disabledEmploymentContribution on the CSS L130-1 average headcount: the yearly card of the payroll page shows whether the DOETH is due (20 employees), the contribution and its DSN deadline."
       },
       "law": [
-        "disabledEmploymentObligation",
-        "disabledEmploymentContribution",
-        "yearlyObligationThreshold",
-        "disabledEmploymentDeclarationPeriod"
+        "Travail_l5212_1.assujettissement",
+        "Travail_l5212_2.taux",
+        "Travail_d5212_2.nombreObligatoire",
+        "Travail_d5212_3.effectifBeneficiaires",
+        "Travail_d5212_20.contribution",
+        "Travail_d5212_22.deductionContrats",
+        "Travail_d5212_23.deductionDepenses",
+        "Travail_d5212_24.deductionEmplois",
+        "Travail_l5212_1.seuilEffectif",
+        "Travail_d5212_8.periodeDeDeclaration"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/259"
     },
@@ -608,9 +614,9 @@
         "note": "participation in lib/payroll/annual/obligations.ts calls participationRequired (50 employees over five years) and participationReserve from the profit, equity and value added of the books."
       },
       "law": [
-        "participationRequired",
-        "participationReserve",
-        "yearlyObligationThreshold"
+        "Travail_l3322_2.obligation",
+        "Travail_l3324_1.reserveSpeciale",
+        "Travail_l3322_2.seuilEffectif"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/259"
     },
@@ -1047,9 +1053,9 @@
         "note": "peec calls constructionEffort and constructionEffortContribution: the investment due, the 2485-SD deadline (30 April of the second year), dropped once the investment covers it."
       },
       "law": [
-        "constructionEffort",
-        "constructionEffortContribution",
-        "yearlyObligationThreshold"
+        "Construction_et_de_l_habitation_l313_1.obligation",
+        "Construction_et_de_l_habitation_l313_4.cotisation",
+        "Construction_et_de_l_habitation_l313_1.seuilEffectif"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/259"
     },
@@ -1110,8 +1116,8 @@
         "note": "csa calls apprenticeshipSurcharge with employerThresholds (250 employees, work-study quota entered in the yearly facts)."
       },
       "law": [
-        "apprenticeshipSurcharge",
-        "yearlyObligationThreshold"
+        "Travail_l6242_1.contribution",
+        "Travail_l6242_1.seuilTauxMajore"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/259"
     },
@@ -1230,8 +1236,8 @@
         "note": "foreignWorkers calls foreignWorkerTax and foreignWorkerTaxFiling: the tax per foreign worker entered in the yearly facts, filed with the VAT return (3310-A or CA12) or by 25 February outside those regimes."
       },
       "law": [
-        "foreignWorkerTax",
-        "foreignWorkerTaxFiling"
+        "Entree_et_du_sejour_des_etrangers_et_du_droit_d_asile_l436_10.taxe",
+        "Entree_et_du_sejour_des_etrangers_et_du_droit_d_asile_d436_2.declaration"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
     },
@@ -1260,8 +1266,8 @@
         "note": "c2p calls riskExposure on the exposures entered in the yearly facts, declared in the December DSN."
       },
       "law": [
-        "riskExposure",
-        "riskExposureDeclaration"
+        "Travail_d4163_2.exposition",
+        "Travail_r4163_8.declaration"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
     },
@@ -1289,7 +1295,7 @@
         "note": "paidLeaveFund calls paidLeaveFundMembership (BTP and other funds) on the yearly card."
       },
       "law": [
-        "paidLeaveFundMembership"
+        "Travail_d3141_12.caisse"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/264"
     },
@@ -2011,7 +2017,7 @@
         "note": "apprenticeContracts calls apprenticeContractFilingDeadline on the apprenticeship contracts entered in the yearly facts (Kledg has no apprentice contract kind, gap)."
       },
       "law": [
-        "apprenticeContractFilingDeadline"
+        "Travail_d6224_1.transmission"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
     },
@@ -2068,7 +2074,7 @@
         "note": "valueSharing calls valueSharingRequired (11 to 49 employees, three profitable years from the books) on the yearly card."
       },
       "law": [
-        "valueSharingRequired"
+        "Loi_2023_1107_5.obligation"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/259"
     },
