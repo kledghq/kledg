@@ -79,7 +79,10 @@
  * gives them from the books).
  */
 
-import { cetCap, corporateTaxReturnDue, cvaeChamberTax, cvaeComplementaryContribution, cvaeDue, cvaeInstalment1329Ac, cvaeInstalmentRules, cvaeInstalments, cvaeLiability, cvaeLiquidation1329Def, cvaeRate, cvaeReference1330, cvaeRateScale, cvaeSecondInstalmentAdjustment, cvaeSettlement, cvaeValueAddedCapRates, taxBaseRounding, taxRoundedToEuro } from '@kledg/law'
+import { cetCap, cvaeChamberTax, cvaeComplementaryContribution, cvaeDue, cvaeInstalment1329Ac, cvaeInstalmentRules, cvaeInstalments, cvaeLiability, cvaeLiquidation1329Def, cvaeRate, cvaeReference1330, cvaeRateScale, cvaeSecondInstalmentAdjustment, cvaeSettlement, cvaeValueAddedCapRates, taxRoundedToEuro } from '@kledg/law'
+import * as Cgi1649undecies from '@kledg/law/Cgi_1649_undecies'
+import * as Cgi223 from '@kledg/law/Cgi_223'
+import { cents as centsOf, date, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { readNearestMillesime } from '@/lib/forms/millesime'
 import type { CvaePeriod } from './period'
 
@@ -185,13 +188,13 @@ function divRound(a: bigint, b: bigint): bigint {
 /**
  * A base or box of the CVAE of `year` rounded to the nearest euro, 0,50
  * counting for 1, a negative amount like its absolute value (CGI art. 1649
- * undecies, @kledg/law `taxBaseRounding`, read on 31 December of the year);
+ * undecies, @kledg/law `Cgi_1649_undecies.arrondiDeLaBase`, read on 31 December of the year);
  * still in cents.
  */
 export function roundToEuro(cents: number, year: number): number {
-  const law = taxBaseRounding({ asOf: `${year}-12-31`, amountCents: cents })
-  if (!law.applicable) throw new Error(`CGI art. 1649 undecies: no rule for ${year}`)
-  return law.roundedCents
+  const asOf = `${year}-12-31`
+  if (textInForce(Cgi1649undecies, asOf) === null) throw new Error(`CGI art. 1649 undecies: no rule for ${year}`)
+  return centsOf(Cgi1649undecies.arrondiDeLaBase({ dateAppreciationIn: date(asOf), montantIn: money(cents) }).montantArrondi)
 }
 
 /** A sum of CVAE or taxe additionnelle to pay for `year`, rounded to the euro (CGI art. 1724, @kledg/law `taxRoundedToEuro`); in cents. */
@@ -804,7 +807,7 @@ export function cvaeAcomptes(year: number, previousCvaeCents: number | null, ref
 export interface CvaeInstalmentReferences {
   june: 'previous' | 'current'
   september: 'previous' | 'current'
-  /** The day the declaration of results of the fiscal years closed in `year` is due (CGI art. 223, 1, `corporateTaxReturnDue`); null without a closed period. */
+  /** The day the declaration of results of the fiscal years closed in `year` is due (CGI art. 223, 1, `Cgi_223.delaiDeclaration`); null without a closed period. */
   currentDeclarationDueOn: string | null
 }
 
@@ -813,7 +816,7 @@ export interface CvaeInstalmentReferences {
  * "la valeur ajoutée mentionnée dans la dernière déclaration de résultat
  * exigée en application de l'article 53 A à la date du paiement des
  * acomptes" (CGI art. 1679 septies). The declaration of the fiscal years
- * closed in `year` is required on the day @kledg/law `corporateTaxReturnDue`
+ * closed in `year` is required on the day @kledg/law `Cgi_223.delaiDeclaration`
  * gives (second working day after 1 May for a closing on 31 December, three
  * months after the closing otherwise); before it, the one of the year
  * before. The days of the instalments are those of `cvaeInstalmentRules`.
@@ -824,9 +827,8 @@ export function cvaeInstalmentReferences(year: number, period: Pick<CvaePeriod, 
   const rules = cvaeInstalmentRules({ year })
   const last = period && !period.estimate ? period.fiscalYears[period.fiscalYears.length - 1] : undefined
   if (!rules.applicable || !last) return previous
-  const declaration = corporateTaxReturnDue(last.endDate)
-  if (!declaration.applicable) return previous
-  const due = declaration.dueDate
+  if (textInForce(Cgi223, last.endDate) === null) return previous
+  const due = isoDate(Cgi223.delaiDeclaration({ dateAppreciationIn: date(last.endDate) }).dateLimite)
   return { june: due <= rules.firstDueOn ? 'current' : 'previous', september: due <= rules.secondDueOn ? 'current' : 'previous', currentDeclarationDueOn: due }
 }
 

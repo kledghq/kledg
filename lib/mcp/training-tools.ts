@@ -26,7 +26,9 @@ import { bpfMillesime, frameDAccounts } from '@/lib/training-report/compute'
 import { TRAINING_REPORT_READ } from '@/lib/training-report/permissions'
 import { loadPayrollTax } from '@/lib/payroll-tax/load-payroll-tax.service'
 import { PAYROLL_TAX_READ } from '@/lib/payroll-tax/permissions'
-import { deductibleVat, deductionCoefficient, payrollTaxAssociationAbatement, payrollTaxLiability, payrollTaxPaymentFrequency, payrollTaxRelief, payrollTaxVatGroupExemption, trainingReportDeadline, trainingReportFrameC, trainingReportFrameD } from '@kledg/law'
+import { deductibleVat, deductionCoefficient, payrollTaxAssociationAbatement, payrollTaxLiability, payrollTaxRelief, payrollTaxVatGroupExemption, trainingReportDeadline, trainingReportFrameC, trainingReportFrameD } from '@kledg/law'
+import * as Cgian369 from '@kledg/law/Cgian3_369'
+import { cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { formatEuros, formatLawDay, inForce, lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null | undefined) => (cents === null || cents === undefined ? null : fromCents(cents))
@@ -56,15 +58,16 @@ function payrollTaxFigures(asOf: string) {
   const vatGroup = inForce(payrollTaxVatGroupExemption({ asOf, liableOnItsOwn: false, deductibleTurnoverCents: 0, taxableTurnoverCents: 0 }), 'CGI art. 231 A')
   const relief = inForce(payrollTaxRelief({ asOf, annualTaxCents: 0 }), 'CGI art. 1679')
   const abatement = inForce(payrollTaxAssociationAbatement({ year, taxCents: 0 }), 'CGI art. 1679 A')
-  const frequency = inForce(payrollTaxPaymentFrequency({ asOf, previousYearTaxCents: 0 }), 'CGI ann. III art. 369')
+  if (textInForce(Cgian369, asOf) === null) throw new Error(`CGI ann. III art. 369: aucune règle de @kledg/law au ${asOf}`)
+  const frequency = Cgian369.periodiciteVersements({ dateAppreciationIn: date(asOf), taxeAnneePrecedenteIn: money(0) })
   return {
     year,
     liability: cited(liability.sources),
     vatGroup: cited(vatGroup.sources),
     relief: cited(relief.sources),
     abatement: cited(abatement.sources),
-    monthlyAbove: formatEuros(frequency.monthlyAboveCents),
-    quarterlyFrom: formatEuros(frequency.quarterlyFromCents),
+    monthlyAbove: formatEuros(cents(frequency.seuilMensuel)),
+    quarterlyFrom: formatEuros(cents(frequency.seuilTrimestriel)),
   }
 }
 

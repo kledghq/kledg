@@ -4,7 +4,7 @@
  *   art. 1679 septies; notice of the 1329-AC-SD 2026), from
  *   cvaeInstalment1329Ac;
  * - which declaration of results each relevé takes (the one required on the
- *   day of the payment), from corporateTaxReturnDue and cvaeInstalmentRules;
+ *   day of the payment), from Cgi_223.delaiDeclaration and cvaeInstalmentRules;
  * - the liquidation through the instalments paid (1329-DEF, boxes I3, J3, M,
  *   N, O, lines 27 and 28);
  * - the line labels with their box letters;
@@ -13,7 +13,9 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { corporateTaxReturnDue, cvaeInstalmentRules } from '@kledg/law'
+import { cvaeInstalmentRules } from '@kledg/law'
+import { delaiDeclaration } from '@kledg/law/Cgi_223'
+import { date, isoDate } from '@kledg/law/valeurs'
 import { computeCvae, cvaeAcomptes, cvaeInstalmentReferences, firstInstalmentAdjustment, splitCvaeInstalmentsPaid } from '../cvae'
 import { cvaeBoxPlace, cvaeFormLine, cvaeFormLineLabel } from '../cvae-form-lines'
 import { cvaeFactsOf } from '../cvae-deadline-facts.service'
@@ -63,7 +65,7 @@ describe('which declaration of results each relevé takes (CGI art. 1679 septies
     const rules = cvaeInstalmentRules({ year: 2026 })
     expect(rules.applicable && [rules.firstDueOn, rules.secondDueOn]).toEqual(['2026-06-15', '2026-09-15'])
     // Closed on 31 January 2026: declared by 30 April (CGI art. 223, 1), before both relevés
-    expect(corporateTaxReturnDue('2026-01-31')).toMatchObject({ applicable: true, dueDate: '2026-04-30' })
+    expect(isoDate(delaiDeclaration({ dateAppreciationIn: date('2026-01-31') }).dateLimite)).toBe('2026-04-30')
     expect(cvaeInstalmentReferences(2026, period('2026-01-31'))).toEqual({ june: 'current', september: 'current', currentDeclarationDueOn: '2026-04-30' })
     // Closed on 31 March 2026: declared by 30 June, between the two: September adjusts June
     expect(cvaeInstalmentReferences(2026, period('2026-03-31'))).toEqual({ june: 'previous', september: 'current', currentDeclarationDueOn: '2026-06-30' })

@@ -5,7 +5,9 @@
  * yet, for instance).
  */
 
-import { csgBase, payAccount, payrollTaxAnnualReturnDueDate, payrollTaxLiabilityShare, payrollTaxPaymentFrequency, payrollTaxRates as lawPayrollTaxRates, payrollTaxReliefRules, payrollTaxVatGroupShare } from '@kledg/law'
+import { csgBase, payAccount, payrollTaxLiabilityShare, payrollTaxRates as lawPayrollTaxRates, payrollTaxReliefRules, payrollTaxVatGroupShare } from '@kledg/law'
+import * as Cgian369 from '@kledg/law/Cgian3_369'
+import { cents, date, integer, isoDate, money, textInForce, UNIT } from '@kledg/law/valeurs'
 
 /** Rates of CGI art. 231, 1, 2 bis and 5 for the pay of `year`, in percent: normal, the two higher total rates, the overseas single rates. */
 export function payrollTaxRates(year: number) {
@@ -34,9 +36,11 @@ export function payAccounts(): { staff: string; exploitant: string } {
 
 /** Thresholds of the 2501 payments (CGI ann. III art. 369, 1) for the payments of `year`. */
 export function paymentFrequencyFigures(year: number) {
-  // LAW-MISSING: a parameter function giving the thresholds of ann. III art. 369, 1 (4 000 € and 10 000 €); payrollTaxPaymentFrequency gives them whatever the tax of the year before
-  const r = payrollTaxPaymentFrequency({ asOf: `${year}-01-01`, previousYearTaxCents: 0 })
-  return r.applicable ? { quarterlyFromCents: r.quarterlyFromCents, monthlyAboveCents: r.monthlyAboveCents } : null
+  // LAW-MISSING: a parameter function giving the thresholds of ann. III art. 369, 1 (4 000 € and 10 000 €); Cgian3_369.periodiciteVersements gives them whatever the tax of the year before
+  const asOf = `${year}-01-01`
+  if (textInForce(Cgian369, asOf) === null) return null
+  const r = Cgian369.periodiciteVersements({ dateAppreciationIn: date(asOf), taxeAnneePrecedenteIn: money(0) })
+  return { quarterlyFromCents: cents(r.seuilTrimestriel), monthlyAboveCents: cents(r.seuilMensuel) }
 }
 
 /** Franchise of CGI art. 1679 (`payrollTaxReliefRules`): the yearly tax up to which nothing is due. */
@@ -45,11 +49,13 @@ export function franchiseUpToCents(year: number): number | null {
   return r.applicable ? r.franchiseUpToCents : null
 }
 
-/** Annual return 2502 after an event of `year` (CGI ann. III art. 369, 4): days after a transfer, months after a death (`payrollTaxAnnualReturnDueDate`), and the latest day. */
+/** Annual return 2502 after an event of `year` (CGI ann. III art. 369, 4): days after a transfer, months after a death (`Cgian3_369.parametresDeclarationAnnuelle`), and the latest day (`Cgian3_369.declarationAnnuelle`). */
 export function annualReturnFigures(year: number) {
-  const r = payrollTaxAnnualReturnDueDate({ asOf: `${year}-12-31`, year })
-  if (!r.applicable) return null
-  return { transferDays: r.daysAfterTransfer, deathMonths: r.monthsAfterDeath, latestDay: r.dueDate }
+  const asOf = `${year}-12-31`
+  if (textInForce(Cgian369, asOf) === null) return null
+  const p = Cgian369.parametresDeclarationAnnuelle({ dateAppreciationIn: date(asOf) })
+  const due = Cgian369.declarationAnnuelle({ dateAppreciationIn: date(asOf), anneeTaxeIn: integer(year), evenementIn: Cgian369.Evenement.Aucun(UNIT) })
+  return { transferDays: Number(p.joursCession), deathMonths: Number(p.moisDeces), latestDay: isoDate(due.dateLimite) }
 }
 
 /** Least share of the receipts that open a right to deduct VAT for an employer not to be liable (CGI art. 231, 1, `payrollTaxLiabilityShare`), in basis points. */

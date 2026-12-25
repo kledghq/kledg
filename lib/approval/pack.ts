@@ -22,7 +22,6 @@ import {
   civilCompanyWrittenConsultation,
   conveningDelay,
   corporateGovernanceReport,
-  corporateTaxLiability,
   dividendAbatementEligibility,
   equityBelowHalfPublicity,
   filingWorthApproval,
@@ -35,8 +34,9 @@ import {
   sasDecisionFormAllowed,
   writtenConsultationLatestReceipt,
   type ApprovalDeadlineForm,
-  type CompanyForm,
 } from '@kledg/law'
+import * as Cgi206 from '@kledg/law/Cgi_206'
+import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 import { addMonthsEom, approvalDeadlineOf, filingDeadlineOf } from '@/lib/deadlines/engine'
 import {
   legalReserveApplies,
@@ -372,13 +372,20 @@ function filingWorthApprovalNote(regime: ApprovalRegime, closing: string, contex
   return `D'après les dirigeants indiqués, ${why}\u00a0: le dépôt des comptes ne vaut pas approbation, l'associé unique approuve les comptes par une décision inscrite au registre (${regime.filingWorthApproval?.sources.map((source) => source.label).join(', ') ?? ''}).`
 }
 
-/** The form of CGI art. 206 (@kledg/law `corporateTaxLiability`): EURL and SELARL are SARL, SASU and SELAS are SAS, an SCI a société civile. */
-const TAX_FORM: Record<ApprovalRegime['form'], CompanyForm> = { SARL: 'SARL', EURL: 'SARL', SAS: 'SAS', SASU: 'SAS', SA: 'SA', SCI: 'civil' }
+/** The form of CGI art. 206 (@kledg/law `Cgi_206.assujettissementImpotSocietes`): EURL and SELARL are SARL, SASU and SELAS are SAS, an SCI a société civile. */
+const TAX_FORM: Record<ApprovalRegime['form'], Cgi206.Forme> = {
+  SARL: Cgi206.Forme.SocieteAResponsabiliteLimitee(UNIT),
+  EURL: Cgi206.Forme.SocieteAResponsabiliteLimitee(UNIT),
+  SAS: Cgi206.Forme.SocieteParActionsSimplifiee(UNIT),
+  SASU: Cgi206.Forme.SocieteParActionsSimplifiee(UNIT),
+  SA: Cgi206.Forme.SocieteAnonyme(UNIT),
+  SCI: Cgi206.Forme.SocieteCivile(UNIT),
+}
 
 /**
  * Whether the company is at the IS: the regime recorded, else the rule of
  * its legal form on the closing day (CGI art. 206, 1 and 3, art. 8, 4°,
- * @kledg/law `corporateTaxLiability`): an EURL whose associé unique is a
+ * @kledg/law `Cgi_206.assujettissementImpotSocietes`): an EURL whose associé unique is a
  * natural person and a société civile are at the income tax unless they
  * opted. Null when Kledg holds no version of the article on that day.
  */
@@ -387,12 +394,17 @@ function isSubjectToCorporateTax(context: ApprovalContext, regime: ApprovalRegim
   if (r === 'normal' || r === 'simplified') return true
   if (r !== null) return false
   const soleHolder = regime.sole && context.holders.length === 1 ? context.holders[0] : null
-  const law = corporateTaxLiability({
-    asOf: context.fiscalYear.endDate,
-    form: TAX_FORM[regime.form],
-    ...(soleHolder && { soleNaturalPersonPartner: soleHolder.kind === 'PHYSICAL' }),
+  const asOf = context.fiscalYear.endDate
+  if (textInForce(Cgi206, asOf) === null) return null
+  const law = Cgi206.assujettissementImpotSocietes({
+    dateAppreciationIn: date(asOf),
+    formeIn: TAX_FORM[regime.form],
+    optionImpotSurLesSocietesIn: false,
+    optionSocietesDePersonnesIn: false,
+    associeUniquePersonnePhysiqueIn: soleHolder?.kind === 'PHYSICAL',
+    activiteDesArticles34Et35In: false,
   })
-  return law.applicable ? law.liability === 'byLaw' : null
+  return law.assujettissement.tag === 'DePleinDroit'
 }
 
 /** The form of the approval and filing articles (@kledg/law `accountsApprovalDeadline`, `accountsFiling`); null for a société civile. */

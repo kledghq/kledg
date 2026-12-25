@@ -31,8 +31,6 @@
 import {
   ca3Periodicity,
   delayExpiry,
-  excessDistributionBeneficiaries,
-  vatExistenceDeadline,
   simplifiedRegimeAdditionalPeriod,
   simplifiedRegimeFirstPeriod,
   simplifiedRegimeFiling,
@@ -46,16 +44,8 @@ import {
   accountsFiling,
   cfeDeclarationsDue,
   cfeInstalment,
-  cessationDeadlines,
-  cessationTaxation,
-  type CessationEvent,
-  corporateTaxBalanceDue,
-  corporateTaxInstalmentDates,
-  corporateTaxInstalmentRates,
-  corporateTaxReturnDue,
   feesReturnDue,
   feesReturnThreshold,
-  instalmentExemption,
   type ApprovalDeadlineForm,
   cvaeDeclarationDue,
   cvaeInstalments,
@@ -72,6 +62,15 @@ import {
   euVatRefundClaim,
   type LawSource,
 } from '@kledg/law'
+import * as Cgi117 from '@kledg/law/Cgi_117'
+import * as Cgi1668 from '@kledg/law/Cgi_1668'
+import * as Cgi201 from '@kledg/law/Cgi_201'
+import * as Cgi221 from '@kledg/law/Cgi_221'
+import * as Cgi223 from '@kledg/law/Cgi_223'
+import * as Cgi286 from '@kledg/law/Cgi_286'
+import * as Cgian3359 from '@kledg/law/Cgian3_359'
+import * as Cgian3360bis from '@kledg/law/Cgian3_360_bis'
+import { cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, textInForce, UNIT } from '@kledg/law/valeurs'
 
 import { nthBusinessDayAfter, isBusinessDay } from './french-holidays'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth } from '@/lib/utils/date'
@@ -620,15 +619,14 @@ export function ca12MayDueDate(year: number): string {
 /**
  * Day the declaration of results (2065-SD and liasse) of an exercice is
  * due, before any online extension, by the wording of CGI art. 223, 1 in
- * force on the closing day (@kledg/law `corporateTaxReturnDue`): from 2009
+ * force on the closing day (@kledg/law `Cgi_223.delaiDeclaration`): from 2009
  * the second business day after 1 May for a calendar year, three months
  * after the closing otherwise; before 2009, three months after the closing
  * whatever the day. Throws for a closing before the first wording held.
  */
 export function liasseLegalDate(endDate: string): string {
-  const law = corporateTaxReturnDue(endDate)
-  if (!law.applicable) throw new Error(`No rule of CGI art. 223, 1 held for an exercice closed on ${endDate}`)
-  return law.dueDate
+  if (textInForce(Cgi223, endDate) === null) throw new Error(`No rule of CGI art. 223, 1 held for an exercice closed on ${endDate}`)
+  return lawIso(Cgi223.delaiDeclaration({ dateAppreciationIn: lawDate(endDate) }).dateLimite)
 }
 
 /**
@@ -1308,7 +1306,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
 // ------------------------------------------------------------ IS and liasse
 
 /**
- * The IS acomptes of an exercice (corporateTaxInstalmentDates of @kledg/law,
+ * The IS acomptes of an exercice (Cgian3_360_bis.echeancesAcomptes of @kledg/law,
  * CGI ann. III art. 360 bis, BOI-IS-DECLA-20-10 § 60): the first one follows
  * the closing of the previous exercice (closing 20/11 to 19/02: 15/03;
  * 20/02 to 19/05: 15/06...), the next ones every three months, as many as
@@ -1316,16 +1314,16 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
  * the first wording the law holds.
  */
 export function isAcompteDates(fy: DeadlineFiscalYear): string[] {
-  const law = corporateTaxInstalmentDates({ previousClosing: addIsoDays(fy.startDate, -1), closing: fy.endDate })
-  if (!law.applicable) throw new RangeError(`Kledg ne connaît pas la rédaction de l'article 360 bis de l'annexe III au CGI en vigueur le ${formatIsoDateFr(fy.startDate)}.`)
-  return law.dueDates
+  // The article read on the opening day of the exercice
+  if (textInForce(Cgian3360bis, fy.startDate) === null) throw new RangeError(`Kledg ne connaît pas la rédaction de l'article 360 bis de l'annexe III au CGI en vigueur le ${formatIsoDateFr(fy.startDate)}.`)
+  const law = Cgian3360bis.echeancesAcomptes({ dateAppreciationIn: lawDate(fy.startDate), clotureExercicePrecedentIn: lawDate(addIsoDays(fy.startDate, -1)), clotureExerciceIn: lawDate(fy.endDate) })
+  return law.echeances.map(lawIso)
 }
 
-/** The IS of reference up to which no acompte is due (CGI art. 1668, 1, corporateTaxInstalmentRates of @kledg/law), for an exercice opened on `asOf`. */
+/** The IS of reference up to which no acompte is due (CGI ann. III art. 359, 3, Cgian3_359.parametresAcompte of @kledg/law), for an exercice opened on `asOf`. */
 function isInstalmentExemptUpTo(asOf: string): string {
-  const rates = corporateTaxInstalmentRates({ asOf })
-  if (!rates.applicable) throw new RangeError(`Kledg ne connaît pas le seuil des acomptes d'IS (CGI, art. 1668) en vigueur le ${formatIsoDateFr(asOf)}.`)
-  return nbspEuros(rates.exemptUpToCents)
+  if (textInForce(Cgian3359, asOf) === null) throw new RangeError(`Kledg ne connaît pas le seuil des acomptes d'IS (CGI, art. 1668) en vigueur le ${formatIsoDateFr(asOf)}.`)
+  return nbspEuros(lawCents(Cgian3359.parametresAcompte({ dateAppreciationIn: lawDate(asOf) }).seuilDispense))
 }
 
 /** Acomptes of the earliest exercice in Kledg: their reference IS is one Kledg does not hold (CGI art. 1668, 1). */
@@ -1354,9 +1352,9 @@ export interface CorporateTaxCessation {
  * The cessation of a company that is at the IS that day, from the company
  * (@kledg/law): the end of its activity (Company.vatActivityEndedOn, with
  * Company.cessationKind and the publication of a sale of the fonds,
- * `cessationDeadlines`, CGI art. 201, 1 and 3: notice within forty-five
+ * `Cgi_201.delaisDeCessation`, CGI art. 201, 1 and 3: notice within forty-five
  * days, return within sixty), else its dissolution (liquidationStartedOn,
- * `cessationTaxation`, art. 221, 2: the IS as on a cessation, the return
+ * `Cgi_221.impositionImmediate`, art. 221, 2: the IS as on a cessation, the return
  * within sixty days). Null when neither is recorded, the company is not at
  * the IS that day, or @kledg/law holds no rule for it.
  */
@@ -1366,15 +1364,21 @@ export function corporateTaxCessation(company: DeadlineCompany): CorporateTaxCes
     const kind = company.cessationKind ?? 'closure'
     const publishedOn = company.cessationPublishedOn ?? null
     const startsOn = kind === 'business-sale' ? publishedOn ?? endedOn : endedOn
-    const event: CessationEvent = kind === 'business-sale' ? { kind, publishedOn: startsOn } : kind === 'other-sale' ? { kind, takenOverOn: startsOn } : { kind: 'closure', closedOn: startsOn }
-    const law = cessationDeadlines({ event })
-    if (law.applicable) return { ceasedOn: endedOn, kind, startsOn: law.startsOn, returnBy: law.returnBy, noticeBy: law.noticeBy, estimated: kind === 'business-sale' && publishedOn === null, returnDays: daysBetween(law.startsOn, law.returnBy) }
+    const on = lawDate(startsOn)
+    const event = kind === 'business-sale' ? Cgi201.Evenement.VenteDeFondsDeCommerce(on) : kind === 'other-sale' ? Cgi201.Evenement.CessionDAutreEntreprise(on) : Cgi201.Evenement.CessationDEntreprise(on)
+    const law = Cgi201.delaisDeCessation({ dateAppreciationIn: on, evenementIn: event })
+    if (textInForce(Cgi201, startsOn) !== null && law.applicable) {
+      const [from, returnBy] = [lawIso(law.pointDeDepart), lawIso(law.dateLimiteDeclaration)]
+      return { ceasedOn: endedOn, kind, startsOn: from, returnBy, noticeBy: lawIso(law.dateLimiteAvis), estimated: kind === 'business-sale' && publishedOn === null, returnDays: daysBetween(from, returnBy) }
+    }
   }
   const dissolvedOn = company.liquidationStartedOn ?? null
   if (!dissolvedOn || !corporateTaxRegimeAt(company, dissolvedOn)) return null
-  const taxation = cessationTaxation({ asOf: dissolvedOn, event: 'dissolution' })
-  if (!taxation.applicable || !taxation.cessation) return null
-  return { ceasedOn: dissolvedOn, kind: 'dissolution', startsOn: dissolvedOn, returnBy: taxation.returnBy, noticeBy: null, estimated: false, returnDays: daysBetween(dissolvedOn, taxation.returnBy) }
+  if (textInForce(Cgi221, dissolvedOn) === null) return null
+  const taxation = Cgi221.impositionImmediate({ dateAppreciationIn: lawDate(dissolvedOn), evenementIn: Cgi221.Evenement.Dissolution(UNIT), impotSurLesPlusValuesIn: lawMoney(0), paiementFractionneIn: false })
+  if (!taxation.cessation) return null
+  const returnBy = lawIso(taxation.dateLimiteDeclaration)
+  return { ceasedOn: dissolvedOn, kind: 'dissolution', startsOn: dissolvedOn, returnBy, noticeBy: null, estimated: false, returnDays: daysBetween(dissolvedOn, returnBy) }
 }
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
@@ -1421,11 +1425,21 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
     const december = monthOf(fy.endDate) === 12 && dayOf(fy.endDate) === 31
 
     // No acompte in the first exercice of a new company, nor in the first one at IS after the impôt sur le revenu
-    // (CGI art. 1668, 1, @kledg/law `instalmentExemption`); before the first version the law holds, shown with a notice.
-    const exemption = instalmentExemption({ asOf: fy.startDate, firstExercice: fy.first || newlySubjectToCorporateTax(company, fy.startDate) })
-    if (settings.isAcomptes && !(exemption.applicable && exemption.exempt)) {
+    // (CGI art. 1668, 1, @kledg/law `Cgi_1668.dispenseAcomptes`); before the first version the law holds, shown with a notice.
+    const exemptionKnown = textInForce(Cgi1668, fy.startDate) !== null
+    const exempt =
+      exemptionKnown &&
+      Cgi1668.dispenseAcomptes({
+        dateAppreciationIn: lawDate(fy.startDate),
+        premierExerciceIn: fy.first || newlySubjectToCorporateTax(company, fy.startDate),
+        organismeSansButLucratifIn: false,
+        chiffreAffairesDernierExerciceIn: lawMoney(0),
+        tauxArticle219BisIn: false,
+        acomptesCouvrentLImpotIn: false,
+      }).dispense
+    if (settings.isAcomptes && !exempt) {
       // The earliest exercice in Kledg: its acomptes rest on an IS Kledg never computed, the user decides.
-      const note = !exemption.applicable
+      const note = !exemptionKnown
         ? `Kledg ne connaît pas la rédaction de l'article 1668 du CGI en vigueur le ${formatIsoDateFr(fy.startDate)}\u00a0: vérifiez si les acomptes sont dus.`
         : index === 0
           ? acompteReferenceNotFollowedNote(fy.startDate)
@@ -1444,10 +1458,10 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
       })
     }
 
-    // 15th of the fourth month after the closing, 15 May for a closing on 31 December (CGI art. 1668, 2, @kledg/law corporateTaxBalanceDue)
-    const balance = corporateTaxBalanceDue(fy.endDate)
-    if (balance.applicable) {
-      out.push({ key: fy.endDate, ruleId: 'is-solde', legalDate: balance.dueDate, postpone: true, label: `Solde de l'IS de ${exerciceLabel(fy)}`, projected })
+    // 15th of the fourth month after the closing, 15 May for a closing on 31 December (CGI art. 1668, 2, @kledg/law Cgi_1668.dateSolde)
+    if (textInForce(Cgi1668, fy.endDate) !== null) {
+      const dueDate = lawIso(Cgi1668.dateSolde({ dateAppreciationIn: lawDate(fy.endDate) }).dateLimite)
+      out.push({ key: fy.endDate, ruleId: 'is-solde', legalDate: dueDate, postpone: true, label: `Solde de l'IS de ${exerciceLabel(fy)}`, projected })
     } else {
       out.push({
         key: fy.endDate,
@@ -2203,17 +2217,17 @@ function unpaidCapitalDeadlines(input: DeadlineInput): Candidate[] {
 
 // ------------------------------------------------------------ déclaration d'existence, article 117, IR-PME
 
-/** The déclaration d'existence of the VAT, by the day vatExistenceDeadline (CGI art. 286, I, 1°) gives from the first taxable operation; none for a company outside the VAT, nor before the first version @kledg/law holds. */
+/** The déclaration d'existence of the VAT, by the day Cgi_286.declarationDExistence (CGI art. 286, I, 1°) gives from the first taxable operation; none for a company outside the VAT, nor before the first version @kledg/law holds. */
 function vatExistenceDeadlines(input: DeadlineInput): Candidate[] {
   const facts = input.vatExistence
   if (!facts || input.company.isVatExempt) return []
-  const law = vatExistenceDeadline({ asOf: facts.startedOn, startOfOperations: facts.startedOn })
-  if (!law.applicable) return []
+  if (textInForce(Cgi286, facts.startedOn) === null) return []
+  const deadline = lawIso(Cgi286.declarationDExistence({ dateAppreciationIn: lawDate(facts.startedOn), commencementDesOperationsIn: lawDate(facts.startedOn) }).dateLimite)
   return [
     {
       key: facts.startedOn,
       ruleId: 'tva-existence' as const,
-      legalDate: law.deadline,
+      legalDate: deadline,
       postpone: true,
       label: `Déclaration d'existence à la TVA (opérations commencées le ${formatIsoDateFr(facts.startedOn)})`,
       note: facts.vatNumberRecorded
@@ -2223,21 +2237,21 @@ function vatExistenceDeadlines(input: DeadlineInput): Candidate[] {
   ]
 }
 
-/** One deadline per request of CGI art. 117 not answered yet: the day excessDistributionBeneficiaries gives from its receipt. */
+/** One deadline per request of CGI art. 117 not answered yet: the day Cgi_117.excedentDeDistribution gives from its receipt. */
 function distributionInquiryDeadlines(input: DeadlineInput): Candidate[] {
   return (input.distributionInquiries ?? []).flatMap((r) => {
-    const law = excessDistributionBeneficiaries({ asOf: r.receivedOn, requestReceived: r.receivedOn, answeredOn: r.receivedOn, refused: false, unnamedCents: 0, declaredSpontaneously: false })
-    return law.applicable
-      ? [
-          {
-            key: r.id,
-            ruleId: 'reponse-117' as const,
-            legalDate: law.deadline,
-            label: `Réponse à la demande de désignation des bénéficiaires (CGI, art. 117)${r.reference ? `, ${r.reference}` : ''}, reçue le ${formatIsoDateFr(r.receivedOn)}`,
-            note: 'Projet de réponse sur la page Contrôle fiscal. Kledg n’envoie rien.',
-          },
-        ]
-      : []
+    if (textInForce(Cgi117, r.receivedOn) === null) return []
+    const received = lawDate(r.receivedOn)
+    const law = Cgi117.excedentDeDistribution({ dateAppreciationIn: received, receptionDeLInvitationIn: received, dateDeReponseIn: received, refusIn: false, sommesNonDesigneesIn: lawMoney(0), declareesSpontanementIn: false })
+    return [
+      {
+        key: r.id,
+        ruleId: 'reponse-117' as const,
+        legalDate: lawIso(law.dateLimite),
+        label: `Réponse à la demande de désignation des bénéficiaires (CGI, art. 117)${r.reference ? `, ${r.reference}` : ''}, reçue le ${formatIsoDateFr(r.receivedOn)}`,
+        note: 'Projet de réponse sur la page Contrôle fiscal. Kledg n’envoie rien.',
+      },
+    ]
   })
 }
 
