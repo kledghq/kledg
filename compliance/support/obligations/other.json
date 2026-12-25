@@ -368,8 +368,10 @@
         "note": "lib/other-taxes/rules.ts calls c3sLiableForm and passes c3sForm to c3sContribution (an SCS is liable); a notice when the legal form is not set."
       },
       "law": [
-        "c3sContribution",
-        "c3sLiableForm"
+        "Securite_sociale_l137_32.contribution",
+        "Securite_sociale_l137_35.declarationEtPaiement",
+        "Securite_sociale_l137_30.formeVisee",
+        "Securite_sociale_l137_30.redevable"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },
@@ -514,8 +516,11 @@
         "note": "shareTransferDuty in lib/registration-duties/rules.ts on each transfer of the share register, with the CGI 726, II case and the real-estate company box (migration 20270329090000): the warning, the ordre de mouvement, the deadline enregistrement-cession-titres and record_share_movement. The facts can only be set when the transfer is inscribed (gap)."
       },
       "law": [
-        "shareTransferDuty",
-        "registrationDutyPayer"
+        "Cgi_726.droitDeCession",
+        "Cgi_639.declarationDeCession",
+        "Cgi_635.enregistrement",
+        "Cgi_1712.chargeDesDroits",
+        "Cgi_1705.paiement"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/263"
     },
@@ -542,7 +547,11 @@
         "note": "corporateActRegistration in lib/registration-duties/rules.ts on the capital and statute changes Kledg records: cash increase, reduction, transformation (within one month), contribution in kind (2.2 % or 809 regime) and increase by reserves; shown on the change and as a warning with the deadline enregistrement-acte."
       },
       "law": [
-        "corporateActRegistration"
+        "Cgi_635.enregistrement",
+        "Cgi_638_a.declarationDOperation",
+        "Cgi_810.apport",
+        "Cgi_812.enregistrementGratuit",
+        "Cgi_814_c.enregistrementGratuit"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/263"
     },
@@ -626,9 +635,11 @@
         "note": "lib/vat-returns/annexes.ts calls annex3310A with the printed advertising base, printedAdvertisingTaxLine (line 47, code 4213 on the 3310-A and the CA12) and printedAdvertisingReturn; lib/other-taxes/rules.ts shows the return carrying the tax and its due date on the Taxes diverses page; deadline imprimes-publicitaires in lib/deadlines/rules.ts. The 2025 CA12 carries only one year of expenses (GAPS)."
       },
       "law": [
-        "printedAdvertisingTax",
+        "Cgi_302_bis_ma.taxe",
+        "Cibs_l454_37.taxe",
         "A3310_2026_taxes.totalDeLAnnexe",
-        "printedAdvertisingReturn",
+        "Cibs_d454_9.declaration",
+        "Cibs_a161_28.echeanceDeclarative",
         "A3310_2026_taxes.ligneDeTaxeSurLaPubliciteImprimee",
         "Ca12_2026_cadre_iv.ligneDeTaxeSurLaPubliciteImprimee"
       ],
@@ -661,10 +672,10 @@
         "note": "lib/other-taxes/rules.ts calls fleetIncentiveTaxLiability and fleetIncentiveTax from the vehicle register: a « Flotte » card with each car's low-carbon footprint and lease under a year, the vans, the renewal fleet of CIBS L421-132-4 (vehicles joined from year−3), saved in companies.otherTaxFacts and through save_other_tax_facts; declared with the January vehicle taxes."
       },
       "law": [
-        "fleetIncentiveTax",
+        "Cibs_l421_132_2.taxe",
         "fleetIncentiveTaxLiability",
         "A3310_2026_taxes.totalDeLAnnexe",
-        "lowEmissionVehicle"
+        "Cibs_l421_3_1.vehiculeLeger"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },
@@ -712,13 +723,19 @@
         "note": "lib/other-taxes/tgap.ts calls tgapInstalment (with the reduced values declared per component and the final amount once every line is known), the cessation rule (cessationBeforeInstalment, vatCessation, fallbackDays), lateInterest and latePaymentSurcharge for the amounts at risk; components/features/other-taxes/tgap-section.tsx lets the user declare a reduced instalment and a cessation date and shows the admitted / not admitted state, the new deadline and the risk; MCP get_tgap / save_tgap_facts (lib/mcp/small-returns-tools.ts). The indexation rate stays typed: no held text gives it (an arrêté records the inflation)."
       },
       "law": [
-        "tgapLiability",
-        "tgap",
-        "tgapCalendar",
-        "wasteTax",
-        "tgapOperationComponents",
-        "tgapInstalment",
-        "wasteTaxCalendar"
+        "Cgi_299.redevable",
+        "Douanes_266_sexies.redevable",
+        "Cgi_299_quater.tarifTgap",
+        "Douanes_266_nonies.tarifTgap",
+        "Cgi_299_septies.declaration",
+        "Douanes_266_undecies.declaration",
+        "Cibs_l433_57.tarifStockage",
+        "Cibs_l433_86.tarifTraitementThermique",
+        "Cgi_299_quater.composanteDeLOperation",
+        "Decret_2020_442_5.nombreDAcomptes",
+        "Decret_2020_442_6.acompte",
+        "Decret_2020_442_7.versementDeLAcompte",
+        "Cibs_d161_27.periodeDeclarative"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/264"
     },
@@ -750,7 +767,9 @@
         "note": "insurancePremiumTax in lib/other-taxes/rules.ts on the 616 premiums paid to an insurer abroad, with the contract class and the place of the risk recorded on the insurer; suppliers on 616 with no address or VAT number listed to be marked; the 2787 due the 15th of the next month (deadline tsca-2787)."
       },
       "law": [
-        "insurancePremiumTax"
+        "Cgi_1000.exoneration",
+        "Cgi_1001.tarif",
+        "Cgian3_390.versementParLAssure"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/261"
     },
@@ -1092,8 +1111,8 @@
         "note": "Taxes diverses page: a question per exercice; with accounts abroad, a 3916-bis item due with the return of results (cryptoAssetAccountsDeclaration) and the fine once that date passes (cryptoAssetAccountsFine); deadline 3916-bis; MCP get_other_taxes and save_other_tax_facts."
       },
       "law": [
-        "cryptoAssetAccountsDeclaration",
-        "cryptoAssetAccountsFine"
+        "Cgi_1649_bis_c.obligationDeclarative",
+        "Cgi_1736.amendeActifsNumeriques"
       ]
     },
     {
@@ -1153,7 +1172,12 @@
         "note": "businessPurchaseDuty in lib/registration-duties/rules.ts on a 206/207 purchase, with the commune size, the CGI 722 bis zone and the five-year and de minimis conditions asked on the fixed asset form; entry lines 6354/447, 2672 without a deed, deadline enregistrement-fonds."
       },
       "law": [
-        "businessPurchaseDuty"
+        "Cgi_719.droitDeMutation",
+        "Cgi_1595.taxeAdditionnelle",
+        "Cgi_1584.taxeAdditionnelle",
+        "Cgi_1595_bis.taxeAdditionnelle",
+        "Cgi_674.minimumDePerception",
+        "Cgi_638.declarationDeMutation"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/263"
     },

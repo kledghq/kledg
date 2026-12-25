@@ -20,15 +20,16 @@
  *   propertyDeclarationFine, CGI art. 1406 and 1729 C), the tax on offices
  *   in Île-de-France (idfOfficeTax, CGI art. 231 ter) and the taxe de 3 %
  *   with its 2746 (realEstateTax3Percent, CGI art. 990 D to 990 G), the
- *   TASCOM of retail premises above 400 m² (tascom, loi n° 72-657 art. 3
- *   and 4), the tax on commercial wasteland (commercialWastelandTax, CGI
+ *   TASCOM of retail premises above 400 m² (tascomOf, loi n° 72-657 art. 3
+ *   and 4), the tax on commercial wasteland (wastelandTaxOf, CGI
  *   art. 1530) and the taxe d'aménagement of works under a permit
- *   (developmentTax, CGI art. 1635 quater A to P: its base, the
- *   archaeology tax and the declaration deadline; developmentTaxAmount, art.
+ *   (developmentTaxOf, CGI art. 1635 quater A to P: its base, the
+ *   archaeology tax and the declaration deadline; developmentTaxAmountOf, art.
  *   1635 quater L to N: each part, the total and the bounds of the rates).
  */
 
-import { commercialWastelandTax, developmentTax, developmentTaxAmount, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, tascom, vacantDwellingTax, type AccountRef, type LawSource, type RealEstateTaxExemption, type RollTax } from '@kledg/law'
+import { housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type AccountRef, type LawSource, type RealEstateTaxExemption, type RollTax } from '@kledg/law'
+import { developmentTaxAmountOf, developmentTaxOf, tascomOf, wastelandTaxOf } from './law'
 import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { declaredOccupancy, provisionalRollDate, type Occupancy } from './law-missing'
@@ -188,7 +189,7 @@ export interface IdfOfficeTaxLine {
   returnDueDate: string
 }
 
-/** The TASCOM of retail premises for the year (@kledg/law `tascom`): shown only when due. */
+/** The TASCOM of retail premises for the year (`tascomOf`, lib/premises/law.ts): shown only when due. */
 export interface TascomLine {
   premisesId: string
   label: string
@@ -203,7 +204,7 @@ export interface TascomLine {
   deadline: string
 }
 
-/** The tax on commercial wasteland of owned premises for the year (@kledg/law `commercialWastelandTax`): shown only when due. */
+/** The tax on commercial wasteland of owned premises for the year (`wastelandTaxOf`, lib/premises/law.ts): shown only when due. */
 export interface WastelandTaxLine {
   premisesId: string
   label: string
@@ -216,10 +217,10 @@ export interface WastelandTaxLine {
 }
 
 /**
- * The taxe d'aménagement of works under a permit: the parts @kledg/law
- * `developmentTax` gives (value per m², base, taxe d'archéologie préventive,
+ * The taxe d'aménagement of works under a permit: the parts
+ * `developmentTaxOf` gives (value per m², base, taxe d'archéologie préventive,
  * exigibility and the declaration deadline), and the tax of each part with
- * the bounds of the rates (`developmentTaxAmount`, CGI art. 1635 quater L to
+ * the bounds of the rates (`developmentTaxAmountOf`, CGI art. 1635 quater L to
  * N): the base by the rate voted, 1 % for the commune where the tax applies
  * by right without a deliberation.
  */
@@ -254,7 +255,7 @@ export interface DevelopmentTaxLine {
   declaredOn: string | null
 }
 
-/** A rate typed in percent (4,5) in basis points (450), as developmentTaxAmount takes it. */
+/** A rate typed in percent (4,5) in basis points (450), as developmentTaxAmountOf takes it. */
 const bp = (percent: number) => Math.round(percent * 100)
 
 export interface RealEstateTax {
@@ -582,8 +583,8 @@ export function realEstateYear(year: number, premises: RealEstatePremises[], com
       notice(`TASCOM ${year} de ${p.label} : saisissez le chiffre d’affaires de vente au détail hors TVA de ${year - 1} sur la page Locaux pour savoir si elle est due.`)
       continue
     }
-    const law = tascom({ year, salesAreaM2: r.salesAreaM2, openedFrom1960: r.openedFrom1960, networkOver4000M2: r.networkOver4000M2 ?? false, turnoverCents, carDealer: r.carDealer ?? false, fuelSales: (r.fuelPositions ?? 0) > 0, fuelPositions: r.fuelPositions ?? 0, largeSurfaceTrade: r.largeSurfaceTrade ?? false, priorityDistrict: r.priorityDistrict ?? false, modulationCoefficient: r.modulationCoefficient ?? 1 })
-    if (!law.applicable) {
+    const law = tascomOf({ year, salesAreaM2: r.salesAreaM2, openedFrom1960: r.openedFrom1960, networkOver4000M2: r.networkOver4000M2 ?? false, turnoverCents, carDealer: r.carDealer ?? false, fuelSales: (r.fuelPositions ?? 0) > 0, fuelPositions: r.fuelPositions ?? 0, largeSurfaceTrade: r.largeSurfaceTrade ?? false, priorityDistrict: r.priorityDistrict ?? false, modulationCoefficient: r.modulationCoefficient ?? 1 })
+    if (!law) {
       notice(`TASCOM ${year} : @kledg/law ne tient pas de version de la loi n° 72-657 du 13 juillet 1972 pour cette année ; Kledg ne dit pas si ${p.label} la doit.`)
       continue
     }
@@ -607,8 +608,8 @@ export function realEstateYear(year: number, premises: RealEstatePremises[], com
     const yearsWithoutActivity = fullYearsBetween(w.inactiveSince, jan1)
     const rank = w.firstTaxedYear !== null && w.firstTaxedYear !== undefined ? year - w.firstTaxedYear + 1 : yearsWithoutActivity - 1
     if (rank < 1) continue
-    const law = commercialWastelandTax({ asOf: jan1, instituted: w.instituted, valuedUnder1498: true, yearsWithoutActivity, unoccupied: true, vacancyBeyondControl: w.beyondControl ?? false, taxYearRank: rank, increaseCoefficient: w.increaseCoefficient ?? 1, baseCents: re.rentalValueCents ?? 0 })
-    if (!law.applicable) {
+    const law = wastelandTaxOf({ asOf: jan1, instituted: w.instituted, valuedUnder1498: true, yearsWithoutActivity, unoccupied: true, vacancyBeyondControl: w.beyondControl ?? false, taxYearRank: rank, increaseCoefficient: w.increaseCoefficient ?? 1, baseCents: re.rentalValueCents ?? 0 })
+    if (!law) {
       notice(`Taxe sur les friches commerciales ${year} : @kledg/law ne tient pas de version de l’article 1530 du CGI à cette date ; Kledg ne dit rien de ${p.label}.`)
       continue
     }
@@ -625,19 +626,19 @@ export function realEstateYear(year: number, premises: RealEstatePremises[], com
       if (!permit) return
       const voted = permit.communalRatePercent ?? null
       const rates = { communalRateBp: voted === null ? null : bp(voted), instituteByRight: permit.instituteByRight ?? true, raisedSector: permit.raisedSector ?? false, departmentalRateBp: bp(permit.departmentalRatePercent), regionalRateBp: bp(permit.ileDeFrance ? (permit.regionRatePercent ?? 0) : 0) }
-      // The communal rate applied (the one voted, else the rate of the law) for the base and the bounds of developmentTax
-      const rateOf = developmentTaxAmount({ permitDate: permit.permitDate, baseCents: 0, ...rates })
-      const law = rateOf.applicable
-        ? developmentTax({ permitDate: permit.permitDate, completionDate: change.completedOn, ileDeFrance: permit.ileDeFrance, areaM2: permit.areaM2, premises: permit.premises, communalRatePercent: rateOf.communalRateBp / 100, departmentalRatePercent: permit.departmentalRatePercent, regionRatePercent: permit.regionRatePercent ?? undefined, affectsSubsoil: permit.affectsSubsoil, instalments: permit.instalments ?? false })
-        : rateOf
-      if (!law.applicable) {
+      // The communal rate applied (the one voted, else the rate of the law) for the base and the bounds of developmentTaxOf
+      const rateOf = developmentTaxAmountOf({ permitDate: permit.permitDate, baseCents: 0, ...rates })
+      const law = rateOf
+        ? developmentTaxOf({ permitDate: permit.permitDate, completionDate: change.completedOn, ileDeFrance: permit.ileDeFrance, areaM2: permit.areaM2, premises: permit.premises, communalRatePercent: rateOf.communalRateBp / 100, departmentalRatePercent: permit.departmentalRatePercent, regionRatePercent: permit.regionRatePercent ?? undefined, affectsSubsoil: permit.affectsSubsoil, instalments: permit.instalments ?? false })
+        : null
+      if (!law) {
         notice(`Taxe d’aménagement de ${change.label} (${p.label}) : Kledg tient les règles du CGI à partir du 1er septembre 2022 ; pour un permis du ${formatIsoDateFr(permit.permitDate)}, rien n’est calculé.`)
         return
       }
       // Shown the year of completion and the year of the declaration deadline only
       if (!change.completedOn.startsWith(`${year}-`) && !law.declarationDeadline.startsWith(`${year}-`)) return
-      const amount = developmentTaxAmount({ permitDate: permit.permitDate, baseCents: law.baseCents, ...rates })
-      if (!amount.applicable) return
+      const amount = developmentTaxAmountOf({ permitDate: permit.permitDate, baseCents: law.baseCents, ...rates })
+      if (!amount) return
       cite(law.sources)
       cite(amount.sources)
       const parts = { communalTaxCents: amount.communalTaxCents, departmentalTaxCents: amount.departmentalTaxCents, regionTaxCents: amount.regionalTaxCents, taxCents: amount.taxCents }

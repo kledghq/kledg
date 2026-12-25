@@ -9,7 +9,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { tgap, tgapCalendar, tgapInstalment, vatCessation, wasteTax, wasteTaxCalendar } from '@kledg/law'
+import { vatCessationLaw } from '@/lib/registration-duties/law'
+import { tgapCalendarOf, tgapInstalmentOf, tgapOf, wasteTaxCalendarOf, wasteTaxOf } from '../tgap-law'
 import { lateInterest, latePaymentSurcharge } from '@/lib/late-obligations/law'
 import { tgapOperationsOf } from '../tgap-kinds'
 import { TgapBodySchema, tgapDeadlines, tgapFactsOf, tgapYear, type TgapReturnDue, type TgapYearFacts } from '../tgap'
@@ -42,8 +43,8 @@ describe('tgapYear', () => {
       ['emissions', true],
       ['extraction-materials', true],
     ])
-    const law = tgap({ asOf: '2025-06-30', components: [{ operation: 'storage-other', quantity: 1_000 }] })
-    if (!law.applicable) throw new Error('not held')
+    const law = tgapOf({ asOf: '2025-06-30', components: [{ operation: 'storage-other', quantity: 1_000 }] })
+    if (!law) throw new Error('not held')
     expect(v.lines[0]).toMatchObject({ id: 'storage', on: '2025-06-30', rateGiven: true, rateCents: law.lines[0].rateCents, amountCents: law.lines[0].amountCents, amountFrom: 'law' })
     expect(v.lines[1]).toMatchObject({ id: 'nox', on: '2025-12-31', rateGiven: false, amountCents: null, amountFrom: 'missing' })
     expect(v.lines[2]).toMatchObject({ rateGiven: false, rateCents: 20, baseAmountCents: 1_000_000_000, amountCents: null })
@@ -51,10 +52,10 @@ describe('tgapYear', () => {
     expect(v.complete).toBe(false)
     expect(v.notices.some((n) => n.startsWith('Taux indexé non fourni par la loi'))).toBe(true)
     expect(v.minimumPerInstallationCents).toBe(45_000)
-    const cal = tgapCalendar({ asOf: '2025-12-31', vatRegime: 'normal', waste: true })
-    if (!cal.applicable) throw new Error('not held')
+    const cal = tgapCalendarOf({ asOf: '2025-12-31', vatRegime: 'normal', waste: true })
+    if (!cal) throw new Error('not held')
     expect(v.calendar).toMatchObject({ return: cal.return, dueOn: '2026-04-21', estimated: false, maxInstalments: cal.maxInstalments, instalmentsByRegulation: true })
-    // From 2020 the single instalment of tgapInstalment: nothing recorded for 2024, nothing to pay; at the normal regime it goes with the VAT return filed in October
+    // From 2020 the single instalment of tgapInstalmentOf: nothing recorded for 2024, nothing to pay; at the normal regime it goes with the VAT return filed in October
     expect(v.instalment).toMatchObject({ amountCents: 0, indexed: false, dueOn: '2025-10-31', estimated: true })
     expect(v.notices.some((n) => n.includes('texte réglementaire'))).toBe(false)
   })
@@ -65,8 +66,8 @@ describe('tgapYear', () => {
     const facts: TgapYearFacts = { year: 2026, components: [{ component: 'washing-products' }], lines: [], waste: [], instalmentIndexationPercent: 1.2 }
     const v = tgapYear({ year: 2026, facts, vatRegime: 'normal', returnDue: due, previous, instalmentDue })
     // 65 000 € of storage in 2025 (waste-reception, tgapOperationComponents), the other lines without an amount: partial
-    const law = tgapInstalment({ asOf: '2026-10-01', year: 2026, vatRegime: 'normal', inflationRate: 0.012, components: [{ component: 'waste-reception', previousYearCents: 6_500_000 }] })
-    if (!law.applicable) throw new Error('not held')
+    const law = tgapInstalmentOf({ asOf: '2026-10-01', year: 2026, vatRegime: 'normal', inflationRate: 0.012, components: [{ component: 'waste-reception', previousYearCents: 6_500_000 }] })
+    if (!law) throw new Error('not held')
     expect(v.instalment).toMatchObject({ amountCents: law.instalmentCents, indexed: true, partial: true, dueOn: '2026-10-21', estimated: false })
     expect(v.instalment?.lines[0]).toMatchObject({ component: 'waste-reception', previousYearCents: 6_500_000 })
     expect(tgapDeadlines(v).find((d) => d.key === 'tgap-2026-acompte')).toMatchObject({ ruleId: 'tgap-acompte', legalDate: '2026-10-21' })
@@ -103,8 +104,8 @@ describe('tgapYear', () => {
     const v = tgapYear({ year: 2026, facts, vatRegime: 'simplified', returnDue: due })
     expect(v.lines.find((l) => l.id === 'jan')).toMatchObject({ provided: true, rateGiven: true, rateCents: 6_620, amountFrom: 'law' })
     expect(v.lines.find((l) => l.id === 'dec')).toMatchObject({ provided: false, amountCents: null })
-    const storage = wasteTax({ asOf: '2026-12-31', kind: 'storage', operations: [{ tonnes: 1_000 }, { tonnes: 10, irregular: true }] })
-    if (!storage.applicable) throw new Error('not held')
+    const storage = wasteTaxOf({ asOf: '2026-12-31', kind: 'storage', operations: [{ tonnes: 1_000 }, { tonnes: 10, irregular: true }] })
+    if (!storage) throw new Error('not held')
     expect(v.waste.find((w) => w.id === 'w1')).toMatchObject({ taxed: true, rateCents: storage.lines[0].rateCents, amountCents: storage.lines[0].amountCents })
     expect(v.waste.find((w) => w.id === 'w2')).toMatchObject({ surchargeCents: storage.lines[1].surchargeCents, amountCents: storage.lines[1].amountCents })
     expect(v.waste.find((w) => w.id === 'w3')).toMatchObject({ provided: true, amountFrom: 'law' })
@@ -114,8 +115,8 @@ describe('tgapYear', () => {
     expect(v.wasteCalendar).toEqual([])
     // At the simplified regime, with the CA12 of the exercice (wasteTaxCalendar)
     const withRegime = tgapYear({ year: 2026, facts, vatRegime: 'simplified', returnDue: due, wasteRegime: { regime: 'simplified', exerciceEndOf: () => '2026-12-31' } })
-    const cal = wasteTaxCalendar({ asOf: '2026-12-31', kind: 'storage', regime: 'simplified', periodEnd: '2026-12-31', exerciceEnd: '2026-12-31' })
-    if (!cal.applicable) throw new Error('not held')
+    const cal = wasteTaxCalendarOf({ asOf: '2026-12-31', kind: 'storage', regime: 'simplified', periodEnd: '2026-12-31', exerciceEnd: '2026-12-31' })
+    if (!cal) throw new Error('not held')
     expect(withRegime.wasteCalendar).toEqual([
       { kind: 'storage', period: 'exercice', periodEnd: '2026-12-31', dueOn: cal.dueOn, estimated: false },
       { kind: 'thermal', period: 'exercice', periodEnd: '2026-12-31', dueOn: cal.dueOn, estimated: false },
@@ -190,16 +191,16 @@ describe('tgapYear: reduction of the instalment and cessation (décret n° 2020-
     expect(admitted.instalment?.lines[0]).toMatchObject({ finalCents: 4_600_000_000, reductionAdmitted: true, penaltyBaseCents: 0 })
     expect(admitted.instalment?.reduction).toMatchObject({ finalKnown: true, admitted: true, penaltyBaseCents: 0, interestCents: null, surchargeCents: null })
     const refused = year2026({ lines, instalmentReductions: [{ component: 'extraction-materials', reducedToCents: 3_000_000_000 }] })
-    const law = tgapInstalment({ asOf: '2026-10-01', year: 2026, vatRegime: 'normal', inflationRate: 0, components: [{ component: 'extraction-materials', previousYearCents: 4_200_000_000, reducedToCents: 3_000_000_000, finalCents: 4_600_000_000 }] })
-    if (!law.applicable) throw new Error('not held')
+    const law = tgapInstalmentOf({ asOf: '2026-10-01', year: 2026, vatRegime: 'normal', inflationRate: 0, components: [{ component: 'extraction-materials', previousYearCents: 4_200_000_000, reducedToCents: 3_000_000_000, finalCents: 4_600_000_000 }] })
+    if (!law) throw new Error('not held')
     expect(refused.instalment?.lines[0]).toMatchObject({ reductionAdmitted: false, penaltyBaseCents: law.lines[0].penaltyBaseCents })
     expect(refused.instalment?.reduction).toMatchObject({ finalKnown: true, admitted: false, penaltyBaseCents: 1_200_000_000 })
   })
 
   it('a cessation before the day of the instalment: none is due, the tax of the year goes with the VAT return of the cessation', () => {
     const v = year2026({ cessationOn: '2026-06-30', instalmentReductions: [{ component: 'extraction-materials', reducedToCents: 1 }] })
-    const vat = vatCessation({ asOf: '2026-06-30', simplifiedRegime: false })
-    if (!vat.applicable) throw new Error('not held')
+    const vat = vatCessationLaw('2026-06-30', false)
+    if (!vat) throw new Error('not held')
     expect(v.instalment).toMatchObject({ count: 0, amountCents: 0, reduction: null })
     expect(v.cessation).toEqual({ on: '2026-06-30', beforeInstalment: true, how: 'vat-cessation-return', days: vat.returnDays, dueOn: vat.returnDeadline })
     expect(v.notices.some((n) => n.startsWith('Cessation le 30/06/2026, avant la date de l’acompte'))).toBe(true)

@@ -4,7 +4,8 @@
  * roll of an avis (CGI art. 1730), the categories of CGI art. 231 ter.
  */
 
-import type { DevelopmentTaxPremises, IdfPremisesCategory, PropertyRight } from '@kledg/law'
+import type { IdfPremisesCategory, PropertyRight } from '@kledg/law'
+import type { DevelopmentTaxPremises } from './law'
 
 /** The right the company has on owned premises (CGI art. 1400; @kledg/law `PropertyRight`). */
 export const PROPERTY_RIGHTS = ['owner', 'bareOwner', 'usufructuary', 'lessorUnderRealRightLease', 'lesseeUnderRealRightLease', 'coownershipCompanyMember', 'coownershipCompany', 'trustSettlor', 'trustee'] as const satisfies readonly PropertyRight[]
@@ -25,5 +26,5 @@ export const IDF_CATEGORIES: Array<{ key: 'offices' | 'shops' | 'storage' | 'par
 export const RENTAL_INCOME_EXEMPTIONS = ['lease-to-state', 'social-aid', 'life-or-unlimited-lease', 'public-or-hlm-building', 'agricultural-or-buyback', 'mixed-economy-or-mines', 'holiday-village', 'non-profit', 'anah-rehabilitation', 'vacancy-and-agreement'] as const
 export type RentalIncomeExemption = (typeof RENTAL_INCOME_EXEMPTIONS)[number]
 
-/** The kinds of construction of the taxe d'aménagement (CGI art. 1635 quater H, @kledg/law `DevelopmentTaxPremises`): the 50 % allowance applies to all but `other`. */
+/** The kinds of construction of the taxe d'aménagement (CGI art. 1635 quater H, `DevelopmentTaxPremises` of lib/premises/law.ts): the 50 % allowance applies to all but `other`. */
 export const DEVELOPMENT_TAX_PREMISES = ['other', 'assistedHousing', 'mainResidence', 'industrialWarehouseOrParking', 'convertedHousing'] as const satisfies readonly DevelopmentTaxPremises[]

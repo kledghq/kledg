@@ -50,7 +50,8 @@ import { createEntryInTx } from '@/lib/accounting/services/entry-lifecycle.servi
 import { loadProfitTaxationResolver } from '@/lib/companies/profit-taxation.service'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, formatCentsFr, parseCents, toCents } from '@/lib/utils/money'
-import { businessRealEstateGainAllowance, smallBusinessGainExemption, vatBusinessTransfer } from '@kledg/law'
+import { businessRealEstateGainAllowance, smallBusinessGainExemption } from '@kledg/law'
+import { vatBusinessTransferOf } from '@/lib/registration-duties/law'
 import * as Cgi145 from '@kledg/law/Cgi_145'
 import * as Cgi219 from '@kledg/law/Cgi_219'
 import { UNIT, cents as centsOf, date, percentOf, textInForce } from '@kledg/law/valeurs'
@@ -247,14 +248,14 @@ function vatFollowedOf(asset: DisposalAsset, acquisitionDate: string): VatFollow
 }
 
 /**
- * A sale that is part of the transfer of a universality (vatBusinessTransfer
- * of @kledg/law: CGI art. 257 bis until 2026, CIBS art. L211-107 and
+ * A sale that is part of the transfer of a universality (vatBusinessTransferOf,
+ * compiled modules of @kledg/law: CGI art. 257 bis until 2026, CIBS art. L211-107 and
  * L211-108 from 2027): whether the buyer continues the seller, with the
  * French sentence of the preview.
  */
 function universalityOf(disposalDate: string, buyerLiableToVat: boolean): { continues: boolean; message: string } {
-  const law = vatBusinessTransfer({ asOf: disposalDate, continuesActivity: true, sufficientForAutonomousActivity: true, betweenTaxablePersons: buyerLiableToVat })
-  if (!law.applicable) return { continues: false, message: `TVA : Kledg ne connaît pas la règle de la transmission d'universalité en vigueur le ${formatIsoDateFr(disposalDate)} : la régularisation est calculée comme pour une cession isolée.` }
+  const law = vatBusinessTransferOf({ asOf: disposalDate, continuesActivity: true, sufficientForAutonomousActivity: true, betweenTaxablePersons: buyerLiableToVat })
+  if (!law) return { continues: false, message: `TVA : Kledg ne connaît pas la règle de la transmission d'universalité en vigueur le ${formatIsoDateFr(disposalDate)} : la régularisation est calculée comme pour une cession isolée.` }
   const article = law.sources.map((s) => s.label).join(' et ')
   const cessation = " Si la société cesse son activité, renseignez la date de cessation sur la page Informations : Kledg affiche la dernière déclaration de TVA dans le calendrier des échéances."
   if (law.noSupply && law.beneficiaryContinues) {
@@ -572,7 +573,7 @@ export async function recordDisposal(companyId: string, fixedAssetId: string, in
           disposalKind: preview.kind,
           disposalPrice: centsToDecimal(preview.priceCents),
           disposalEntryId: created.id,
-          // The transfer of a universality, kept for the cessation deadline (vatBusinessTransfer, lib/deadlines)
+          // The transfer of a universality, kept for the cessation deadline (vatBusinessTransferOf, lib/deadlines)
           ...universalityColumns(preview.kind, input),
         },
       })

@@ -13,6 +13,11 @@ const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 export const CIBS_A421_49: LawSource = { label: 'CIBS, art. A. 421-49', url: `${LEGIFRANCE}LEGIARTI000049804002` }
 export const CIBS_D421_48: LawSource = { label: 'CIBS, art. D. 421-48', url: `${LEGIFRANCE}LEGIARTI000049804000` }
 export const CIBS_D454_9: LawSource = { label: 'CIBS, art. D. 454-9', url: `${LEGIFRANCE}LEGIARTI000049804472` }
+// LAW-MISSING: CIBS art. L454-34 (the tax on printed advertising falls due on 31 December) and the note of L454-29 (ordonnance n° 2023-1210, art. 41, 1°: the 2024 expenses under CGI art. 302 bis MA, V): no module of @kledg/law holds them
+export const CIBS_L454_34: LawSource = { label: 'CIBS, art. L454-34', url: `${LEGIFRANCE}LEGIARTI000048626361` }
+export const CIBS_L454_29_NOTE: LawSource = { label: 'CIBS, art. L454-29 (note : ordonnance n° 2023-1210, art. 41, 1°)', url: `${LEGIFRANCE}LEGIARTI000048626351` }
+// LAW-MISSING: CIBS art. L172-3 (instalments of the taxes on waste set by decree): no module of @kledg/law holds it
+export const CIBS_L172_3: LawSource = { label: 'CIBS, art. L172-3', url: `${LEGIFRANCE}LEGIARTI000051214399` }
 export const CIBS_A161_28: LawSource = { label: 'CIBS, art. A. 161-28', url: `${LEGIFRANCE}LEGIARTI000051359502` }
 export const BOI_VEHICLE_TAXES: LawSource = {
   label: 'BOI-AIS-MOB-10-30-10, § 360 (déclaration et paiement des taxes sur les véhicules)',

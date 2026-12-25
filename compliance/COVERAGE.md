@@ -11,11 +11,11 @@ calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).
 The goal is no local module. A module that imports `@kledg/law` may still hold local
 constants: they are listed under it, and counted below.
 
-**175 of 209 rule modules covered (83 %).** 66 constants named like legal values remain in modules that call `@kledg/law`.
+**179 of 213 rule modules covered (84 %).** 66 constants named like legal values remain in modules that call `@kledg/law`.
 
 | Status | Modules |
 |---|---|
-| Calls @kledg/law | 131 |
+| Calls @kledg/law | 135 |
 | Not suited | 8 |
 | No rule | 36 |
 | Local, parity-tested (should call @kledg/law) | 19 |
@@ -141,7 +141,9 @@ constants: they are listed under it, and counted below.
 - `lib/mcp/full-control/settings.ts`
 - `lib/mcp/simple-mode-tools.ts`: `LOW_VALUE_CEILING`
 - `lib/mcp/tools.ts`
+- `lib/other-taxes/law.ts`
 - `lib/other-taxes/rules.ts`
+- `lib/other-taxes/tgap-law.ts`
 - `lib/other-taxes/tgap.ts`
 - `lib/payroll-tax/rules.ts`: `HIGHER_RATES_MONTHS`
 - `lib/payroll-tax/sources.ts`
@@ -156,6 +158,7 @@ constants: they are listed under it, and counted below.
 - `lib/payroll/headcount.ts`
 - `lib/pcg/assets/depreciation.ts`
 - `lib/pdf/templates/corporate-tax-pdf.tsx`
+- `lib/premises/law.ts`
 - `lib/premises/load-premises.service.ts`: `MAX_SHAREHOLDERS`
 - `lib/premises/rules.ts`
 - `lib/provisions/rules.ts`: `DEFAULT_ALLOWANCE_ACCOUNTS`
@@ -166,6 +169,7 @@ constants: they are listed under it, and counted below.
 - `lib/registers/decision-text.ts`
 - `lib/registers/load-registers.service.ts`
 - `lib/registers/sme-statement.ts`
+- `lib/registration-duties/law.ts`
 - `lib/registration-duties/rules.ts`
 - `lib/remuneration/breakdown.ts`
 - `lib/remuneration/income-tax.ts`

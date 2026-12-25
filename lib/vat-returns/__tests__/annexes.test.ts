@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { printedAdvertisingTax } from '@kledg/law'
+import { printedAdvertisingTaxOf } from '@/lib/other-taxes/printed-advertising'
 import * as A3310 from '@kledg/law/A3310_2026_taxes'
 import * as Avis3514 from '@kledg/law/Avis3514_2015_avis'
 import * as Demande3519 from '@kledg/law/Demande3519_2017_demande'
@@ -112,8 +112,8 @@ describe('vehicle taxes on the return that carries them (CIBS art. D. 421-48, A.
 
 /** Expenses 2026 of 6236 of 45 678 901,23 € (above 2^31 cents), turnover far above 763 000 €: the tax of printedAdvertisingTax. */
 const PRINTED_2026: PrintedAdvertisingOfYear = (() => {
-  const law = printedAdvertisingTax({ expensesYear: 2026, expensesCents: 4_567_890_123, turnoverExpensesYearCents: 900_000_000_000, turnoverYearBeforeCents: 900_000_000_000 })
-  if (!law.applicable) throw new Error('no rule')
+  const law = printedAdvertisingTaxOf({ expensesYear: 2026, expensesCents: 4_567_890_123, turnoverExpensesYearCents: 900_000_000_000, turnoverYearBeforeCents: 900_000_000_000 })
+  if (!law) throw new Error('no rule')
   return { expensesYear: 2026, baseCents: 4_567_890_123, taxCents: law.taxCents, sources: law.sources }
 })()
 

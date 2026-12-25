@@ -592,8 +592,10 @@
         "note": "vatCessation gives the tva-cessation deadline (30 days, 60 at the simplified regime); a transfer of a universality is stored on the disposal (migration 20270323090000) and vatBusinessTransfer then exempts the regularisation and says the buyer continues. The regularisation of stocks and other goods on cessation is VAT-REGULARISATION's (LAW-MISSING)."
       },
       "law": [
-        "vatCessation",
-        "vatBusinessTransfer",
+        "Cgi_287.declarationDeCessation",
+        "Cgi_286.declarationDExistence",
+        "Cgi_257_bis.transmissionUniversalite",
+        "Cibs_l211_108.transmissionActivite",
         "Cgian2_207.regularisationGlobale"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/263"

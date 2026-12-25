@@ -24,7 +24,8 @@ const state = await vi.hoisted(async () => {
 vi.mock('@/lib/session', () => ({ getCurrentUser: async () => state.user }))
 vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
 
-import { ifer, tgapCalendar } from '@kledg/law'
+import { ifer } from '@kledg/law'
+import { tgapCalendarOf } from '../tgap-law'
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
 import { seedMembership } from '@/lib/__tests__/helpers/membership'
 import { seedBooks, type Books } from '@/lib/invoices/__tests__/helpers/books'
@@ -147,8 +148,8 @@ describe.skipIf(!available)('IFER and TGAP (PostgreSQL)', () => {
     expect(v.active).toBe(true)
     expect(v.lines.find((l) => l.id === 'gravel')).toMatchObject({ rateGiven: false, amountCents: null })
     expect(v.complete).toBe(false)
-    const cal = tgapCalendar({ asOf: '2025-12-31', vatRegime: 'normal', waste: true })
-    if (!cal.applicable) throw new Error('not held')
+    const cal = tgapCalendarOf({ asOf: '2025-12-31', vatRegime: 'normal', waste: true })
+    if (!cal) throw new Error('not held')
     expect(v.calendar?.return).toBe(cal.return)
     expect(v.calendar?.dueOn?.startsWith('2026-04-')).toBe(true)
     const typed = await call(tgapRoute, 'other-taxes/tgap', 'owner', 'PUT', '', { ...TGAP_2025, lines: TGAP_2025.lines.map((l) => (l.id === 'gravel' ? { ...l, indexedRateCents: 21 } : l)) })

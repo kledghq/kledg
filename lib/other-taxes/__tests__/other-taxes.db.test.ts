@@ -22,7 +22,8 @@ const state = await vi.hoisted(async () => {
 vi.mock('@/lib/session', () => ({ getCurrentUser: async () => state.user }))
 vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
 
-import { c3sContribution, insurancePremiumTax, printedAdvertisingTax } from '@kledg/law'
+import { c3sOf, insurancePremiumTaxOf } from '../law'
+import { printedAdvertisingTaxOf } from '../printed-advertising'
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
 import { seedMembership } from '@/lib/__tests__/helpers/membership'
 import { seedBooks, type Books } from '@/lib/invoices/__tests__/helpers/books'
@@ -111,8 +112,8 @@ describe.skipIf(!available)('other taxes (PostgreSQL)', () => {
 
   it('2026: the 2787 of the premium of the insurer abroad, on the 616 booked, with what to confirm', async () => {
     const v = await view('?year=2026')
-    const law = insurancePremiumTax({ premiumDueDate: '2026-11-10', category: 'other', premiumsCents: 100_000, riskLocation: 'france', subscriberEstablishedInFrance: true, insurerPays: false })
-    if (!law.applicable) throw new Error('not held')
+    const law = insurancePremiumTaxOf({ premiumDueDate: '2026-11-10', category: 'other', premiumsCents: 100_000, riskLocation: 'france', insurerPays: false })
+    if (!law) throw new Error('not held')
     // The suppliers without address nor VAT number are listed apart (country null), without tax until said abroad
     expect(v.foreignInsurers.filter((f) => f.country !== null)).toEqual([{ tiersId: insurerId, name: 'Assurances du Grand-Duché', country: 'LU', premiumsCents: 100_000, recorded: null }])
     expect(v.foreignInsurers.filter((f) => f.country === null).map((f) => [f.name, f.premiumsCents])).toEqual([
@@ -127,15 +128,15 @@ describe.skipIf(!available)('other taxes (PostgreSQL)', () => {
 
   it('2027: the C3S on the turnover of 2026 by 15 May, and the question of the crypto-asset accounts of 2026', async () => {
     const v = await view('?year=2027')
-    const law = c3sContribution({ year: 2027, legalForm: 'SAS', turnoverCents: 2_500_000_000 })
-    if (!law.applicable) throw new Error('not held')
+    const law = c3sOf(2027, 'SAS', 2_500_000_000)
+    if (!law) throw new Error('not held')
     expect(v.items.find((i) => i.kind === 'c3s')).toMatchObject({ amountCents: law.contributionCents, dueDate: law.deadline })
     expect(v.cryptoQuestions).toEqual([{ exerciceEnd: '2026-12-31', returnDueDate: liasseLegalDate('2026-12-31'), answer: null }])
   })
 
   it('2028: the tax on the printed advertising of 2027, on line 47 of the April return that Kledg fills (printedAdvertisingTax)', async () => {
-    const law = printedAdvertisingTax({ expensesYear: 2027, expensesCents: 3_456_789, turnoverExpensesYearCents: 0, turnoverYearBeforeCents: 2_500_000_000 })
-    if (!law.applicable) throw new Error('not held')
+    const law = printedAdvertisingTaxOf({ expensesYear: 2027, expensesCents: 3_456_789, turnoverExpensesYearCents: 0, turnoverYearBeforeCents: 2_500_000_000 })
+    if (!law) throw new Error('not held')
     expect(law).toMatchObject({ liable: true, taxCents: 34_568 })
     const v = await view('?year=2028')
     const item = v.items.find((i) => i.kind === 'printed-advertising')
@@ -187,8 +188,8 @@ describe.skipIf(!available)('other taxes (PostgreSQL)', () => {
     const saved = await call('owner', 'PUT', '?year=2026', { insurers: [...stored, { tiersId: unknownId, category: 'businessInterruptionIndustrialCommercialCraft', insurerPays: false, riskLocation: 'france', establishedAbroad: true }] })
     expect(saved.status).toBe(200)
     const v = (await saved.json()) as OtherTaxesView
-    const law = insurancePremiumTax({ premiumDueDate: '2026-11-02', category: 'businessInterruptionIndustrialCommercialCraft', premiumsCents: 200_000, riskLocation: 'france', subscriberEstablishedInFrance: true, insurerPays: false, intermediaryPays: false })
-    if (!law.applicable) throw new Error('not held')
+    const law = insurancePremiumTaxOf({ premiumDueDate: '2026-11-02', category: 'businessInterruptionIndustrialCommercialCraft', premiumsCents: 200_000, riskLocation: 'france', insurerPays: false, intermediaryPays: false })
+    if (!law) throw new Error('not held')
     expect(v.items.find((i) => i.id === 'insurance-premium:2026-11')).toMatchObject({ amountCents: law.taxCents, toConfirm: null })
     // Back to the facts of the other tests
     expect((await call('owner', 'PUT', '', { insurers: stored })).status).toBe(200)
