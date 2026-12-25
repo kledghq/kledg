@@ -1,31 +1,28 @@
 /**
  * The indemnities the law owes at the end of a contract, put on its last payslip (compute-payslip.ts), from the
  * rules of @kledg/law:
- * - the legal dismissal indemnity (C. trav. art. L1234-9, R1234-1 to R1234-4: dismissalIndemnityEntitlement,
- *   dismissalReferenceSalary, dismissalIndemnity);
+ * - the legal dismissal indemnity (C. trav. art. L1234-9, R1234-1 to R1234-4: Travail_l1234_9.droitIndemnite,
+ *   Travail_r1234_4.salaireDeReference, Travail_r1234_2.indemniteMinimale);
  * - the floor of the indemnity of a rupture conventionnelle, the legal indemnity whatever the seniority (L1237-13:
- *   conventionalTerminationMinimum);
+ *   Travail_l1237_13.plancherSelonAnciennete);
  * - the special indemnity of a dismissal for unfitness of occupational origin, twice the legal one on the salary of
- *   L1226-16 (L1226-14: unfitnessReferenceSalary, unfitnessDismissalIndemnities);
+ *   L1226-16 (L1226-14: Travail_l1226_16.salaireDeReference, Travail_l1226_14.indemnites);
  * - the indemnité compensatrice de congés payés of the days earned and not taken (L3141-28, L3141-24:
- *   paidLeaveAccrual, paidLeaveMaintainedPay, paidLeaveIndemnity).
+ *   Travail_l3141_3.congeAcquis with Travail_l3141_5_1, Travail_l3141_24.maintienDeSalaire and indemniteConge).
  * The reason of the end is the DSN code of the contract (S21.G00.62.002). Pure, client-safe.
  */
 
-import {
-  conventionalTerminationMinimum,
-  dismissalIndemnity,
-  dismissalIndemnityEntitlement,
-  dismissalReferenceSalary,
-  paidLeaveAccrual,
-  paidLeaveIndemnity,
-  paidLeaveMaintainedPay,
-  unfitnessDismissalIndemnities,
-  unfitnessReferenceSalary,
-  type Applicable,
-  type Dated,
-  type LawSource,
-} from '@kledg/law'
+import * as Travail_l1226_14 from '@kledg/law/Travail_l1226_14'
+import * as Travail_l1226_16 from '@kledg/law/Travail_l1226_16'
+import * as Travail_l1234_9 from '@kledg/law/Travail_l1234_9'
+import * as Travail_l1237_13 from '@kledg/law/Travail_l1237_13'
+import * as Travail_l3141_24 from '@kledg/law/Travail_l3141_24'
+import * as Travail_l3141_3 from '@kledg/law/Travail_l3141_3'
+import * as Travail_l3141_5_1 from '@kledg/law/Travail_l3141_5_1'
+import * as Travail_r1234_2 from '@kledg/law/Travail_r1234_2'
+import * as Travail_r1234_4 from '@kledg/law/Travail_r1234_4'
+import { Decimal, cents, date, decimal, int, integer, money, textInForce, type Versioned } from '@kledg/law/valeurs'
+import { textSource, type TextSource } from '@/lib/law/text-source'
 import { formatEuros } from '@/lib/utils/law-format'
 import { addIsoMonths } from '@/lib/utils/date'
 
@@ -61,7 +58,7 @@ export const OCCUPATIONAL_UNFITNESS_REASON = '092'
 
 export interface EndIndemnityRule {
   version: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export interface LegalDismissalIndemnity extends EndIndemnityRule {
@@ -87,9 +84,29 @@ export function completeMonthsBetween(from: string, to: string): number {
   return Math.max(months, 0)
 }
 
-function need<T>(result: Dated<T>, what: string): Applicable & T {
-  if (!result.applicable) throw new Error(`Kledg ne connaît pas la règle ${what} au ${result.asOf}.`)
-  return result
+function notHeld(what: string, asOf: string): Error {
+  return new Error(`Kledg ne connaît pas la règle ${what} au ${asOf}.`)
+}
+
+/** The version of `module` in force on `asOf`, with its page under `label`; throws when @kledg/law holds none that day. */
+function need(module: Versioned<string>, label: string, what: string, asOf: string): EndIndemnityRule {
+  const inForce = textInForce(module, asOf)
+  if (!inForce) throw notHeld(what, asOf)
+  const source = textSource(label, module, asOf)
+  return { version: inForce.version, sources: source ? [source] : [] }
+}
+
+const CT = 'Code du travail, art. '
+/** A Catala decimal (an exact fraction) as a number. */
+const num = (d: Decimal): number => Number(d.num) / Number(d.den)
+/** The pages of the articles `texts` in force on `asOf`. */
+const pages = (asOf: string, ...texts: [string, Versioned<string>][]): TextSource[] => texts.flatMap(([label, module]) => textSource(label, module, asOf) ?? [])
+
+/** Reference salary of R1234-4: the better of the average of the last `months` months and the third of the last three. */
+function dismissalReference(asOf: string, last12MonthsCents: number, months: number, last3MonthsCents: number): EndIndemnityRule & { referenceCents: number } {
+  const rule = need(Travail_r1234_4, `${CT}R1234-4`, 'du salaire de référence (C. trav., art. R1234-4)', asOf)
+  const r = Travail_r1234_4.salaireDeReference({ dateAppreciationIn: date(asOf), remunerationDouzeMoisIn: money(last12MonthsCents, 'last12MonthsCents'), nombreDeMoisIn: integer(months, 'months'), remunerationTroisMoisIn: money(last3MonthsCents, 'last3MonthsCents') })
+  return { ...rule, referenceCents: cents(r.salaireDeReference) }
 }
 
 /**
@@ -132,12 +149,25 @@ export function legalDismissalIndemnity(input: {
     sources: rule.sources,
   })
   if (kind === 'unfitness') {
-    const reference = need(unfitnessReferenceSalary({ asOf, last3MonthsCents: input.last3MonthsCents }), 'du salaire de référence de l’inaptitude (C. trav., art. L1226-16)')
+    const referenceRule = need(Travail_l1226_16, `${CT}L1226-16`, 'du salaire de référence de l’inaptitude (C. trav., art. L1226-16)', asOf)
+    const reference = { ...referenceRule, referenceCents: cents(Travail_l1226_16.salaireDeReference({ dateAppreciationIn: date(asOf), salaireTroisMoisIn: money(input.last3MonthsCents, 'last3MonthsCents') }).salaireMoyen) }
     if (!input.permanentContract || input.months === 0) return notComputed(input.permanentContract, 0, reference)
-    const indemnities = need(
-      unfitnessDismissalIndemnities({ asOf, noticeIndemnityCents: 0, referenceSalaryCents: reference.referenceCents, fullYears, extraMonths }),
-      'des indemnités de l’inaptitude d’origine professionnelle (C. trav., art. L1226-14)',
-    )
+    const r = Travail_l1226_14.indemnites({
+      dateAppreciationIn: date(asOf),
+      indemniteDePreavisIn: money(0),
+      salaireDeReferenceIn: money(reference.referenceCents),
+      anneesPleinesIn: integer(fullYears, 'fullYears'),
+      moisCompletsIn: integer(extraMonths, 'extraMonths'),
+      indemniteConventionnelleIn: money(0),
+      refusAbusifIn: false,
+    })
+    const inForce = textInForce(Travail_l1226_14, asOf)
+    if (!r.applicable || !inForce) throw notHeld('des indemnités de l’inaptitude d’origine professionnelle (C. trav., art. L1226-14)', asOf)
+    const indemnities = {
+      specialIndemnityCents: cents(r.indemniteSpeciale),
+      version: inForce.version,
+      sources: pages(asOf, [`${CT}L1226-14`, Travail_l1226_14], [`${CT}L1226-16`, Travail_l1226_16], [`${CT}R1234-2`, Travail_r1234_2]),
+    }
     return {
       kind,
       entitled: true,
@@ -153,12 +183,17 @@ export function legalDismissalIndemnity(input: {
   }
   if (kind === 'agreed_termination') {
     // A rupture conventionnelle ends a CDI (L1237-11); its floor needs no seniority.
-    const reference =
-      input.months > 0 ? need(dismissalReferenceSalary({ asOf, last12MonthsCents: input.last12MonthsCents, months: Math.min(input.months, 12), last3MonthsCents: input.last3MonthsCents }), 'du salaire de référence (C. trav., art. R1234-4)') : null
-    const floor = need(
-      conventionalTerminationMinimum({ asOf, agreedIndemnityCents: input.agreedIndemnityCents ?? 0, referenceSalaryCents: reference?.referenceCents ?? 0, fullYears, extraMonths }),
-      'du plancher de l’indemnité de rupture conventionnelle (C. trav., art. L1237-13)',
-    )
+    const reference = input.months > 0 ? dismissalReference(asOf, input.last12MonthsCents, Math.min(input.months, 12), input.last3MonthsCents) : null
+    const r = Travail_l1237_13.plancherSelonAnciennete({
+      dateAppreciationIn: date(asOf),
+      indemniteConvenueIn: money(input.agreedIndemnityCents ?? 0, 'agreedIndemnityCents'),
+      salaireDeReferenceIn: money(reference?.referenceCents ?? 0),
+      anneesPleinesIn: integer(fullYears, 'fullYears'),
+      moisCompletsIn: integer(extraMonths, 'extraMonths'),
+    })
+    const inForce = textInForce(Travail_l1237_13, asOf)
+    if (!r.applicable || !inForce) throw notHeld('du plancher de l’indemnité de rupture conventionnelle (C. trav., art. L1237-13)', asOf)
+    const floor = { floorCents: cents(r.plancher), shortfallCents: cents(r.insuffisance), version: inForce.version, sources: pages(asOf, [`${CT}L1237-13`, Travail_l1237_13], [`${CT}R1234-2`, Travail_r1234_2]) }
     if (!input.permanentContract || !reference) return notComputed(input.permanentContract, 0, floor)
     return {
       kind,
@@ -173,10 +208,14 @@ export function legalDismissalIndemnity(input: {
       sources: [...reference.sources, ...floor.sources],
     }
   }
-  const entitlement = need(dismissalIndemnityEntitlement({ asOf, permanentContract: input.permanentContract, seniorityMonths, seriousMisconduct: SERIOUS_MISCONDUCT_REASONS.has(reason) }), 'du droit à l’indemnité de licenciement (C. trav., art. L1234-9)')
+  const entitlementRule = need(Travail_l1234_9, `${CT}L1234-9`, 'du droit à l’indemnité de licenciement (C. trav., art. L1234-9)', asOf)
+  const right = Travail_l1234_9.droitIndemnite({ dateAppreciationIn: date(asOf), contratADureeIndetermineeIn: input.permanentContract, moisAncienneteIn: integer(seniorityMonths, 'seniorityMonths'), fauteGraveIn: SERIOUS_MISCONDUCT_REASONS.has(reason) })
+  const entitlement = { ...entitlementRule, entitled: right.droit, minimumSeniorityMonths: int(right.ancienneteMinimaleMois) }
   if (!entitlement.entitled || input.months === 0) return notComputed(entitlement.entitled, entitlement.minimumSeniorityMonths, entitlement)
-  const reference = need(dismissalReferenceSalary({ asOf, last12MonthsCents: input.last12MonthsCents, months: Math.min(input.months, 12), last3MonthsCents: input.last3MonthsCents }), 'du salaire de référence (C. trav., art. R1234-4)')
-  const indemnity = need(dismissalIndemnity({ asOf, referenceSalaryCents: reference.referenceCents, fullYears, extraMonths }), 'de l’indemnité légale de licenciement (C. trav., art. R1234-2)')
+  const reference = dismissalReference(asOf, input.last12MonthsCents, Math.min(input.months, 12), input.last3MonthsCents)
+  const minimum = need(Travail_r1234_2, `${CT}R1234-2`, 'de l’indemnité légale de licenciement (C. trav., art. R1234-2)', asOf)
+  const amount = Travail_r1234_2.indemniteMinimale({ dateAppreciationIn: date(asOf), salaireDeReferenceIn: money(reference.referenceCents), anneesPleinesIn: integer(fullYears, 'fullYears'), moisCompletsIn: integer(extraMonths, 'extraMonths') })
+  const indemnity = { indemnityCents: cents(amount.indemnite), version: minimum.version, sources: minimum.sources }
   return {
     kind,
     entitled: true,
@@ -221,14 +260,28 @@ export interface CompensatoryLeave extends EndIndemnityRule {
 export function compensatoryLeave(input: { startDate: string; endDate: string; daysPaid: number; referencePayCents: number; monthlyPayCents: number }): CompensatoryLeave {
   const asOf = input.endDate
   const start = input.startDate > leaveReferenceStart(input.endDate) ? input.startDate : leaveReferenceStart(input.endDate)
-  const accrual = need(paidLeaveAccrual({ asOf, monthsWorked: completeMonthsBetween(start, input.endDate) }), 'de l’acquisition des congés payés (C. trav., art. L3141-3)')
-  const daysEarned = Math.ceil(accrual.days)
-  const maintained = need(paidLeaveMaintainedPay({ asOf, monthlyPayCents: input.monthlyPayCents, workingDaysInMonth: WORKING_DAYS_OF_A_MONTH, leaveWorkingDays: input.daysPaid }), 'du maintien de salaire des congés payés (C. trav., art. L3141-24, II)')
-  const maintainedPayCents = maintained.maintainedPayCents
-  const indemnity = need(
-    paidLeaveIndemnity({ asOf, referencePayCents: input.referencePayCents, daysOwed: Math.max(daysEarned, input.daysPaid), daysTaken: input.daysPaid, maintainedPayCents }),
-    'de l’indemnité de congés payés (C. trav., art. L3141-24)',
+  const day = date(asOf)
+  const accrualRule = need(Travail_l3141_3, `${CT}L3141-3`, 'de l’acquisition des congés payés (C. trav., art. L3141-3)', asOf)
+  const sickRule = textInForce(Travail_l3141_5_1, asOf) ? Travail_l3141_5_1.congeMaladieNonProfessionnelle({ dateAppreciationIn: day, moisArretIn: decimal(0) }).joursOuvrables : decimal(0)
+  const accrued = Travail_l3141_3.congeAcquis({ dateAppreciationIn: day, moisTravailEffectifIn: decimal(completeMonthsBetween(start, input.endDate)), joursMaladieNonProfessionnelleIn: sickRule })
+  const accrual = { sources: [...accrualRule.sources, ...pages(asOf, [`${CT}L3141-5-1`, Travail_l3141_5_1])] }
+  const daysEarned = Math.ceil(num(accrued.joursOuvrables))
+  const maintained = need(Travail_l3141_24, `${CT}L3141-24, II`, 'du maintien de salaire des congés payés (C. trav., art. L3141-24, II)', asOf)
+  const maintainedPayCents = cents(
+    Travail_l3141_24.maintienDeSalaire({ dateAppreciationIn: day, salaireMensuelIn: money(input.monthlyPayCents, 'monthlyPayCents'), joursTravaillesDuMoisIn: decimal(WORKING_DAYS_OF_A_MONTH), joursDeCongeTravaillesIn: decimal(input.daysPaid) }).maintienDeSalaire,
   )
+  const indemnityRule = need(Travail_l3141_24, `${CT}L3141-24`, 'de l’indemnité de congés payés (C. trav., art. L3141-24)', asOf)
+  const daysOwed = decimal(Math.max(daysEarned, input.daysPaid))
+  const r = Travail_l3141_24.indemniteConge({
+    dateAppreciationIn: day,
+    remunerationBruteIn: money(input.referencePayCents, 'referencePayCents'),
+    remunerationMaladieNonProfessionnelleIn: money(0),
+    joursDusIn: daysOwed,
+    joursLegauxIn: daysOwed,
+    joursPrisIn: decimal(input.daysPaid),
+    maintienDeSalaireIn: money(maintainedPayCents),
+  })
+  const indemnity = { ...indemnityRule, tenthCents: cents(r.dixieme), indemnityCents: cents(r.indemnite), maintainedPayApplies: r.maintienRetenu }
   return {
     daysEarned,
     daysPaid: input.daysPaid,

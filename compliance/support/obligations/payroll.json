@@ -254,7 +254,8 @@
         "monthlyPay",
         "minimumWage",
         "minimumWageTopUp",
-        "paidLeaveAccrual",
+        "Travail_l3141_3.congeAcquis",
+        "Travail_l3141_5_1.congeMaladieNonProfessionnelle",
         "overtimePremium",
         "generalReductionMonthly",
         "mealBenefit",
@@ -354,16 +355,16 @@
         "note": "lib/payroll/end-of-contract.ts calls the dismissal indemnity rules, conventionalTerminationFloor, paidLeaveAccrual and paidLeaveIndemnity on the last payslip (lib/payroll/compute-payslip.ts); healthCoverPortability is in the payslip and the drafts; the certificat de travail, the reçu pour solde de tout compte and the France Travail data are drafted as PDF on the DSN page (lib/payroll/end-of-contract-documents.service.ts), never sent; MCP get_payroll and export_payroll_file."
       },
       "law": [
-        "dismissalIndemnity",
-        "dismissalIndemnityEntitlement",
+        "Travail_r1234_2.indemniteMinimale",
+        "Travail_l1234_9.droitIndemnite",
         "fixedTermEndIndemnity",
-        "paidLeaveIndemnity",
+        "Travail_l3141_24.indemniteConge",
         "conventionalTerminationFloor",
         "conventionalTerminationDates",
-        "conventionalTerminationMinimum",
-        "unfitnessDismissalIndemnities",
-        "unfitnessReferenceSalary",
-        "paidLeaveMaintainedPay"
+        "Travail_l1237_13.plancherSelonAnciennete",
+        "Travail_l1226_14.indemnites",
+        "Travail_l1226_16.salaireDeReference",
+        "Travail_l3141_24.maintienDeSalaire"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
     },
