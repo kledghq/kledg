@@ -21,6 +21,9 @@ import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
 import { listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 import * as Das2_2025 from '@kledg/law/Das2_2025_etat'
 import * as Das2_2026 from '@kledg/law/Das2_2026_etat'
+import * as Das2 from '@kledg/law/Das2_etat'
+import type { Nature, Zone } from '@kledg/law/Das2_etat_types'
+import { millesimeIn } from '@/lib/law/millesime'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const BOFIP = 'https://bofip.impots.gouv.fr/bofip/8661-PGP.html/identifiant=BOI-BIC-DECLA-30-70-20-20250212'
@@ -33,31 +36,23 @@ export const BOI_DAS2 = (paragraphs: string): TextSource => ({ label: `BOI-BIC-D
 
 /**
  * The état DAS2-T-SD of the sums paid in a year (the millésime is the year
- * of payment), as the Das2 modules hold it, with the form it fills (the
- * `formulaire` of its module). The amounts and the beneficiaries listed come
- * from the dispatch module Das2_etat (`montantADeclarer`, `sommesAIndiquer`).
- * LAW-IN-KLEDG: the millésimes held (2025 and 2026), each to its module, for the columns of the état (colonnesDeLEtat, caseNat), whose natures and zones differ by millésime
+ * of payment), with the form it fills (the `formulaire` of its module). The
+ * columns, the amounts and the beneficiaries listed come from the dispatch
+ * module Das2_etat (`colonnesDeLEtat`, `caseNat`, `montantADeclarer`,
+ * `sommesAIndiquer`).
  */
 export interface Das2Form {
-  colonnesDeLEtat: typeof Das2_2026.colonnesDeLEtat
-  caseNat: typeof Das2_2026.caseNat
+  millesime: number
   source: TextSource
 }
 
 /** The form of a Das2 module, as a source: « Formulaire DAS2-T-SD (cerfa n° 10144*31), état et remarques ». */
 const formSource = (f: { form: string; cerfa: string; url: string }): TextSource => ({ label: `Formulaire ${f.form} (cerfa n° ${f.cerfa}), état et remarques`, url: f.url })
 
+// LAW-IN-KLEDG: the form of each millésime of the DAS2-T-SD held (2025 and 2026), as a source: the `formulaire` of the millésime modules, which Das2_etat does not dispatch
 const DAS2_FORMS: Record<number, Das2Form> = {
-  2025: {
-    colonnesDeLEtat: Das2_2025.colonnesDeLEtat,
-    caseNat: Das2_2025.caseNat,
-    source: formSource(Das2_2025.formulaire),
-  },
-  2026: {
-    colonnesDeLEtat: Das2_2026.colonnesDeLEtat,
-    caseNat: Das2_2026.caseNat,
-    source: formSource(Das2_2026.formulaire),
-  },
+  2025: { millesime: 2025, source: formSource(Das2_2025.formulaire) },
+  2026: { millesime: 2026, source: formSource(Das2_2026.formulaire) },
 }
 
 /** The état of the sums paid in `millesime`, null when @kledg/law holds none for it. */
@@ -65,8 +60,6 @@ export function das2Form(millesime: number): Das2Form | null {
   return DAS2_FORMS[millesime] ?? null
 }
 
-type Nature = ReturnType<Das2Form['colonnesDeLEtat']>['natures'][number]
-type Zone = ReturnType<Das2Form['colonnesDeLEtat']>['zones'][number]
 
 /**
  * The columns Kledg fills: the natures of the case « Nat. » (zones 4 and 5)
@@ -121,10 +114,11 @@ export function feeColumns(year: number): { millesime: number; heldMillesime: nu
   const held = nearestHeldMillesime(year, (millesime) => das2Form(millesime) !== null)
   if (!held) throw new RangeError(`No DAS2 form held near ${year}`)
   const form = das2Form(held.millesime)!
-  const r = form.colonnesDeLEtat({})
+  const etat = millesimeIn(Das2, held.millesime, 'DAS2-T-SD')
+  const r = Das2.colonnesDeLEtat({ millesimeIn: etat })
   const natureZones = r.zones.filter((z) => ZONE_COLUMNS[z.tag].nature === undefined && ZONE_COLUMNS[z.tag].zone <= 5).map((z) => ZONE_COLUMNS[z.tag].zone)
   const all: FeeColumn[] = [
-    ...r.natures.map((n) => ({ ...NATURE_COLUMNS[n.tag], natureCode: natureCodeOf(form.caseNat({ natureIn: n }).code.tag), zones: natureZones })),
+    ...r.natures.map((n) => ({ ...NATURE_COLUMNS[n.tag], natureCode: natureCodeOf(Das2.caseNat({ millesimeIn: etat, natureIn: n }).code.tag), zones: natureZones })),
     ...r.zones.flatMap((z) => {
       const c = ZONE_COLUMNS[z.tag]
       return c.nature && c.label ? [{ nature: c.nature, label: c.label, natureCode: null, zones: [c.zone] }] : []
