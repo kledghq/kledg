@@ -7,7 +7,7 @@
 
 import { frenchVatRatesOn, vatRatesOfTerritory } from '@/lib/invoices/vat-rates'
 import { lawToday } from '@/lib/utils/law-format'
-import * as Cgi269 from '@kledg/law/Cgi_269'
+import type { Moment as VatDueMoment } from '@kledg/law/Cgi_269'
 import * as Cgi272 from '@kledg/law/Cgi_272'
 import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, money, UNIT } from '@kledg/law/valeurs'
@@ -61,7 +61,7 @@ export function otherTerritoryVatRatesText(day: string = lawToday()): string {
 export type VatOperation = 'goods' | 'services' | 'reverse_charged_services' | 'intra_eu_acquisition'
 
 /** The moment the VAT of an operation becomes due, as Cgi_269 of @kledg/law names it. */
-const VAT_DUE_MOMENT: Record<Cgi269.Moment['tag'], string> = {
+const VAT_DUE_MOMENT: Record<VatDueMoment['tag'], string> = {
   FaitGenerateur: 'on the delivery of the goods or the performance of the service',
   Encaissement: 'on each payment received',
   Debit: 'on the invoice',
@@ -77,15 +77,12 @@ const CIBS_PARAGRAPH: Record<Exclude<VatOperation, 'intra_eu_acquisition'>, stri
  * debits), whether an advance payment makes it due at once, and the article;
  * throws when @kledg/law holds no text that day.
  */
-function vatDue(operation: VatOperation, day: string, rule: string): { dueOn: Cgi269.Moment['tag']; advancePaymentsDue: boolean; source: string } {
+function vatDue(operation: VatOperation, day: string, rule: string): { dueOn: VatDueMoment['tag']; advancePaymentsDue: boolean; source: string } {
   const dateAppreciationIn = date(day)
   if (operation === 'intra_eu_acquisition') {
-    // LAW-IN-KLEDG: when the VAT of an intra-Community acquisition is due, CGI art. 269, 2, d until 2026, CIBS art. L214-3 from 2027 (the 15th of the next month, no advance payment): Ordonnance_2025_1247_49.exigibilite has no intra-Community acquisition
-    const { code } = Tva.exigibiliteIntracommunautaire({ dateAppreciationIn, dateFaitGenerateurIn: dateAppreciationIn, factureDelivreeIn: false, dateFactureIn: dateAppreciationIn, factureAcompteIn: false, transfertIn: false })
-    if (code.tag === 'AucunCode') throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
-    if (code.tag === 'CodeDesImpositionsSurLesBiensEtServices') return { dueOn: 'QuinzeDuMoisSuivant', advancePaymentsDue: false, source: 'CIBS, art. L214-3' }
-    const r = Cgi269.exigibilite({ dateAppreciationIn, operationIn: Cgi269.Operation.AcquisitionIntracommunautaire(UNIT), optionDebitsIn: false })
-    return { dueOn: r.moment.tag, advancePaymentsDue: r.acompteExigible, source: 'CGI, art. 269, 2, d' }
+    const r = Tva.exigibiliteIntracommunautaire({ dateAppreciationIn, dateFaitGenerateurIn: dateAppreciationIn, factureDelivreeIn: false, dateFactureIn: dateAppreciationIn, factureAcompteIn: false, transfertIn: false })
+    if (r.code.tag === 'AucunCode') throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
+    return { dueOn: r.moment.tag, advancePaymentsDue: r.acompteExigible, source: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L214-3' : 'CGI, art. 269, 2, d' }
   }
   const r = Tva.exigibilite({ dateAppreciationIn, operationIn: VAT_DUE_OPERATION[operation](UNIT), optionDebitsIn: false })
   if (r.code.tag === 'AucunCode') throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
@@ -94,7 +91,7 @@ function vatDue(operation: VatOperation, day: string, rule: string): { dueOn: Cg
 
 /**
  * When the VAT of an operation becomes due on `day`, from @kledg/law
- * (Cgi_269.exigibilite; the CIBS from 2027), with the article: "on the
+ * (Ordonnance_2025_1247_49.exigibilite and .exigibiliteIntracommunautaire), with the article: "on the
  * delivery of the goods or the performance of the service (CGI, art. 269,
  * 2, b bis)".
  */
