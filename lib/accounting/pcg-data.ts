@@ -14,7 +14,7 @@
  * 772) given the name the note says.
  */
 
-import { PCG_ACCOUNT_LIST, PCG_CLASSES } from '@kledg/law/comptabilite'
+import { PCG_ACCOUNT_LIST, PCG_CLASSES } from '@kledg/law/plan-comptable'
 import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
 import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
 import { Taxe, compteDeTaxe } from '@kledg/law/Pcg_1214_44'

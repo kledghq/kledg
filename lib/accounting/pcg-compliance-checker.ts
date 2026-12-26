@@ -9,7 +9,7 @@
  * - Livre IV, Titre XII : Fonctionnement des comptes et schémas d'écriture (IR5)
  */
 
-import { PCG_CLASSES } from '@kledg/law/comptabilite'
+import { PCG_CLASSES } from '@kledg/law/plan-comptable'
 import { planDeComptes, texteApplicable } from '@kledg/law/Pcg_1121_1'
 import { terminaisonLue } from '@kledg/law/Pcg_1131_4'
 import { date } from '@kledg/law/valeurs'

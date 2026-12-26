@@ -17,7 +17,7 @@
  * says.
  */
 
-import { PCG_2019_ACCOUNT_LIST, PCG_ACCOUNT_LIST } from '@kledg/law/comptabilite'
+import { PCG_2019_ACCOUNT_LIST, PCG_ACCOUNT_LIST } from '@kledg/law/plan-comptable'
 import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
 import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'

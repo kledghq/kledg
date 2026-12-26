@@ -16,7 +16,7 @@
 import { prisma } from '@/lib/prisma'
 import type { McpAccess } from '@/lib/mcp/company-access'
 import { kledgPageUrl } from '@/lib/mcp/tool-meta'
-import { PCG_CLASSES } from '@kledg/law/comptabilite'
+import { PCG_CLASSES } from '@kledg/law/plan-comptable'
 import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
 import { date, int } from '@kledg/law/valeurs'
 import { heldScope } from '@/lib/law/held'

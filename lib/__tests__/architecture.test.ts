@@ -150,12 +150,10 @@ describe('legacy secret reader', () => {
  * (`@kledg/law/<Module>`, named for the text, and the conversions of
  * `@kledg/law/valeurs`), never through the package root or the old
  * hand-written domain entries (`@kledg/law/tva`, `@kledg/law/paie`...). The
- * one exception: the labels of the list of accounts the compiled PCG modules
- * do not hold, from `@kledg/law/comptabilite`. Tests included.
+ * labels of the list of accounts, which the compiled PCG modules do not hold,
+ * come from the data of `@kledg/law/plan-comptable`. Tests included.
  */
 describe('calls to @kledg/law', () => {
-  const LABEL_LISTS = new Set(['PCG_ACCOUNT_LIST', 'PCG_2019_ACCOUNT_LIST', 'PCG_CLASSES'])
-
   function allFiles(dir: string): string[] {
     if (!existsSync(dir)) return []
     const out: string[] = []
@@ -184,8 +182,7 @@ describe('calls to @kledg/law', () => {
   function refused(ref: { specifier: string; names: string[] | null }): string | null {
     const sub = ref.specifier.slice('@kledg/law'.length)
     if (sub === '') return 'the package root'
-    if (sub === '/valeurs' || /^\/[A-Z][A-Za-z0-9_]*$/.test(sub)) return null
-    if (sub === '/comptabilite') return ref.names && ref.names.length > 0 && ref.names.every((n) => LABEL_LISTS.has(n)) ? null : 'the accounting domain other than its label lists'
+    if (sub === '/valeurs' || sub === '/plan-comptable' || /^\/[A-Z][A-Za-z0-9_]*$/.test(sub)) return null
     return 'an old domain entry'
   }
 
@@ -193,7 +190,7 @@ describe('calls to @kledg/law', () => {
     .concat(readdirSync(ROOT).filter((n) => /\.(ts|mts|mjs|js)$/.test(n)).map((n) => path.join(ROOT, n)))
     .filter((file) => file !== __filename) // this file's examples below name the refused entries
 
-  it('imports only the compiled modules, valeurs, and the label lists of comptabilite', () => {
+  it('imports only the compiled modules, valeurs and plan-comptable', () => {
     const offenders = files.flatMap((file) => {
       const source = readFileSync(file, 'utf8')
       if (!source.includes('@kledg/law')) return []
@@ -205,7 +202,7 @@ describe('calls to @kledg/law', () => {
     expect(offenders).toEqual([])
   })
 
-  it('refuses the root, the old domain entries and the other names of comptabilite', () => {
+  it('refuses the root and the old domain entries', () => {
     const source = [
       "import { corporateTax } from '@kledg/law'",
       "import * as law from '@kledg/law'",
@@ -217,7 +214,7 @@ describe('calls to @kledg/law', () => {
       "import { impotSurLesSocietes } from '@kledg/law/Cgi_219'",
       "import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'",
       "import { cents, date } from '@kledg/law/valeurs'",
-      "import { PCG_ACCOUNT_LIST, PCG_2019_ACCOUNT_LIST } from '@kledg/law/comptabilite'",
+      "import { PCG_ACCOUNT_LIST, PCG_2019_ACCOUNT_LIST } from '@kledg/law/plan-comptable'",
       "const Cgi269 = await import('@kledg/law/Cgi_269')",
     ]
     expect(source.map((line) => lawReferences(line).map(refused)[0])).toEqual([
@@ -225,7 +222,7 @@ describe('calls to @kledg/law', () => {
       'the package root',
       'an old domain entry',
       'an old domain entry',
-      'the accounting domain other than its label lists',
+      'an old domain entry',
       'an old domain entry',
       'the package root',
       null,
