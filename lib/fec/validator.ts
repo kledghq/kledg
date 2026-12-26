@@ -24,7 +24,7 @@
 
 import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
 import * as Fec from '@kledg/law/Lpf_a47_a_1'
-import { date, optional, textInForce, type Decimal } from '@kledg/law/valeurs'
+import { date, optional, textInForce } from '@kledg/law/valeurs'
 import { FEC_CRLF, FEC_REGIME, FEC_ZONE_SEPARATORS, fecEcritures, fecFieldName, fecFileNameOf, fecFields, fecHeaderNames, fecLineZones, fecNumberParts, fecPresentation, fecSens, isFecDate, type FecPresentation } from './law'
 import { centsToFecAmount } from '@/lib/utils/money'
 import { entryBalance } from '@/lib/accounting/entry-balance'
@@ -94,11 +94,8 @@ const isoOfFecDate = (value: string) => `${value.slice(0, 4)}-${value.slice(4, 6
 function fecCents(value: string, asOf: string): bigint | null {
   const parts = fecNumberParts(value)
   if (!parts) return null
-  const d: Decimal = Fec.valeurNumerique({ dateAppreciationIn: date(asOf), ...parts }).valeur
-  const hundred = d.num * BigInt(100)
-  if (hundred % d.den !== BigInt(0)) return null
-  const c = hundred / d.den
-  return c <= BigInt(Number.MAX_SAFE_INTEGER) && c >= -BigInt(Number.MAX_SAFE_INTEGER) ? c : null
+  const c = optional(Fec.valeurNumerique({ dateAppreciationIn: date(asOf), ...parts }).montantAuCentime)
+  return c !== null && c <= BigInt(Number.MAX_SAFE_INTEGER) && c >= -BigInt(Number.MAX_SAFE_INTEGER) ? c : null
 }
 
 /** Splits a FEC into records (CR, LF or CR/LF), dropping the trailing empty record. */
