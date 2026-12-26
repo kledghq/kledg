@@ -114,6 +114,14 @@ export class LawNotHeldError extends Error {
   }
 }
 
+/** An input outside what the text covers, said before the rule asserts it (French message). The server turns it into a ValidationError. */
+export class LawInputError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'LawInputError'
+  }
+}
+
 /** The answer of a rule of @kledg/law, or LawNotHeldError when it holds none for the day (a rule that fails before its first version counts as none). */
 export function held<T extends { applicable: boolean }>(rule: T | (() => T), what: string, asOf: string): Extract<T, { applicable: true }> {
   let answer: T

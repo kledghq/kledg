@@ -56,7 +56,7 @@ import { UNIT, cents, date, decimal, isoDate, money, optional, percentOf, textIn
 import { formatBp } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
-import { corporateTaxRates, LawNotHeldError, socialContributionRateBp } from './rules'
+import { corporateTaxRates, LawInputError, LawNotHeldError, socialContributionRateBp } from './rules'
 
 
 export interface Balance2572Input {
@@ -148,10 +148,13 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
   const euros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
   // Cadre V is on the form of 2026 and after only: zero on the 2025 one
   const withCadreV = choice.millesime !== 2025
+  // The form knows the rates of the contribution exceptionnelle from 0 to 41,2 % only (asserted by the 2572 of 2026)
+  const cesRatePercent = exceptional?.ratePercent ?? 0
+  if (withCadreV && !(Number.isFinite(cesRatePercent) && cesRatePercent >= 0 && cesRatePercent <= 41.2)) throw new LawInputError(`Le taux de la contribution exceptionnelle (${String(cesRatePercent).replace('.', ',')}\u00a0%) n’est pas l’un de ceux du relevé de solde 2572 (de 0 à 41,2\u00a0%).`)
   const cadreV = {
     assietteCesIn: withCadreV ? pos(exceptional?.baseCents, 'exceptionalBaseCents') : money(0),
     // The rate in percent with four decimals at most, as a share (20,6 % gives 0,206)
-    tauxCesIn: decimal(withCadreV ? (Math.round((exceptional?.ratePercent ?? 0) * 10_000) / 1_000_000).toFixed(6) : 0),
+    tauxCesIn: decimal(withCadreV ? (Math.round(cesRatePercent * 10_000) / 1_000_000).toFixed(6) : 0),
     creditsEtrangersCesIn: money(0),
     versementAnticipeCesIn: withCadreV ? pos(exceptional?.paidCents, 'exceptionalPaidCents') : money(0),
     assietteCtmIn: money(0),
