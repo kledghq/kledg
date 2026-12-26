@@ -26,7 +26,7 @@
 
 import { isFrenchVatRateOn } from '../vat-rates'
 import { computeInvoiceTotals, formatVatRate, lineTotalCents, parseQuantity, rateToBasisPoints, totalsOfBreakdown, type VatBreakdownRow } from '../amounts'
-import { isValidSiren, isValidSiret, isValidVatNumber, normalizeIdentifier, normalizeVatNumber } from '@/lib/tiers/identifiers'
+import { isEstablishmentOf, isValidSiren, isValidSiret, isValidVatNumber, normalizeIdentifier, normalizeVatNumber } from '@/lib/tiers/identifiers'
 import { REVERSE_CHARGE_LABELS, reverseChargeDefaultRateBp, reverseChargeCitation, reverseChargeOfCategories, selfAssessedDueAccountText } from '../reverse-charge'
 import { addIsoDays } from '@/lib/utils/date'
 import { exigibiliteIntracommunautaire } from '@kledg/law/Ordonnance_2025_1247_49'
@@ -83,7 +83,7 @@ function partyOf(raw: RawParty, fallbackName: string): EInvoiceParty {
     else if ((id.scheme === '0002' || id.scheme === null) && !siren && isValidSiren(digits)) siren = digits
   }
   if (siret && !siren) siren = siret.slice(0, 9)
-  if (siret && siren && !siret.startsWith(siren)) siret = null
+  if (siret && siren && !isEstablishmentOf(siren, siret)) siret = null
   const vat = normalizeVatNumber(raw.vatNumber)
   const vatNumber = vat && isValidVatNumber(vat) && (!vat.startsWith('FR') || !siren || vat.endsWith(siren)) ? vat : null
   const a = raw.address
