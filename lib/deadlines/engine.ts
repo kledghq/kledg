@@ -2478,7 +2478,7 @@ function euVatRefundDeadlines(input: DeadlineInput): Candidate[] {
   })
 }
 
-/** One deadline per quarter of the one-stop shop (CGI art. 298 sexdecies G; CGI ann. IV art. 41 nonies): the return and its payment, due on the day of `ossReturnDueDate` (oss-return.ts, ossQuarterOf). */
+/** One deadline per quarter of the one-stop shop (CGI art. 298 sexdecies G; CGI ann. IV art. 41 nonies): the return, due on the day of `ossQuarterOf` (oss-return.ts), and its payment, by the day Ordonnance_2025_1247_49.paiementGuichetUnique gives. */
 function ossDeadlines(input: DeadlineInput): Candidate[] {
   return (input.ossQuarters ?? []).flatMap(({ quarter, vatCents }) => {
     const q = ossQuarterOf(quarter)
