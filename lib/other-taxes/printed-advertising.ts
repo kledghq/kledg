@@ -78,12 +78,11 @@ export interface PrintedAdvertisingReturn {
 /**
  * The return that carries the tax on printed advertising of the expenses of `expensesYear`, and its due date; null
  * when no text is held. `exerciceEnd` (simplified regime: the closing of the exercice whose CA12 carries it) and
- * `filingDay` (CA3: 15 to 24) date it.
+ * `filingDay` (CA3: 15 to 24, asserted by CIBS art. A161-28; the deadline settings check the day typed) date it.
  */
 export function printedAdvertisingReturnOf(input: { expensesYear: number; vatRegime: PrintedAdvertisingVatRegime; exerciceEnd?: string; filingDay?: number }): PrintedAdvertisingReturn | null {
   const year = input.expensesYear
   const simplified = input.vatRegime === 'simplified'
-  if (input.filingDay !== undefined && !(Number.isInteger(input.filingDay) && input.filingDay >= 15 && input.filingDay <= 24)) throw new RangeError(`filingDay must be a day from 15 to 24, got ${input.filingDay}`)
   // Line 47, code 4213, of the annex 3310-A or of the CA12 of the millésime of the next year
   const millesime = year + 1
   const lineOf = simplified
