@@ -170,6 +170,8 @@ describe('TVA, réel normal (CA3)', () => {
     // A sole trader (the grid goes by surname) or a missing postal code: the earliest day, indicative.
     expect(byId(run({ company: { ...lyon, legalType: 'EI' } }), 'tva-ca3:2026-04')).toMatchObject({ legalDate: '2026-05-15', estimated: true })
     expect(byId(run({ company: { ...lyon, postalCode: null } }), 'tva-ca3:2026-04')).toMatchObject({ legalDate: '2026-05-19', estimated: true })
+    // A postal code under 01000 is no postal code (Cgian4_39.lieuDuCodePostal): the earliest day, not an error.
+    expect(byId(run({ company: { ...lyon, postalCode: '00999' } }), 'tva-ca3:2026-04')).toMatchObject({ legalDate: '2026-05-19', estimated: true })
     // The day the company set wins over the grid.
     expect(byId(run({ company: lyon, settings: { vatFilingDay: 17 } }), 'tva-ca3:2026-04')?.legalDate).toBe('2026-05-17')
   })

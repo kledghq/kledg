@@ -21,7 +21,7 @@
  */
 
 import * as Cgian439 from '@kledg/law/Cgian4_39'
-import { date, int, UNIT } from '@kledg/law/valeurs'
+import { date, int, integer, UNIT } from '@kledg/law/valeurs'
 
 type VatFilingPlace = 'paris_inner_ring' | 'other' | 'non_residents'
 type VatFilingLegalForm = 'sole_trader' | 'company' | 'sa' | 'other'
@@ -31,7 +31,7 @@ type VatFilingLegalForm = 'sole_trader' | 'company' | 'sa' | 'other'
  * the 15th to the 24th; null on a day no grid is held for. Weekends and
  * holidays are not applied.
  */
-function vatFilingDay(input: { asOf: string; place: VatFilingPlace; legalForm: VatFilingLegalForm; siren?: string; surname?: string; importVat?: boolean }): number | null {
+function vatFilingDay(input: { asOf: string; place: VatFilingPlace; legalForm: VatFilingLegalForm; siren?: string; surname?: string; importVat?: boolean; lieu?: Cgian439.LieuImposition }): number | null {
   const d = date(input.asOf)
   const paris = input.place === 'paris_inner_ring'
   const needsSiren = paris && (input.legalForm === 'company' || input.legalForm === 'sa')
@@ -44,11 +44,11 @@ function vatFilingDay(input: { asOf: string; place: VatFilingPlace; legalForm: V
   const importVat = input.importVat ?? false
   const L = Cgian439.LieuImposition
   const F = Cgian439.FormeJuridique
-  const lieu = { paris_inner_ring: L.ParisPetiteCouronne, other: L.AutresDepartements, non_residents: L.NonEtablis }[input.place]
+  const lieu = input.lieu ?? { paris_inner_ring: L.ParisPetiteCouronne, other: L.AutresDepartements, non_residents: L.NonEtablis }[input.place](UNIT)
   const forme = { sole_trader: F.EntrepriseIndividuelle, company: F.SocieteAutreQueSA, sa: F.SocieteAnonyme, other: F.Autre }[input.legalForm]
   const r = Cgian439.jourLimite({
     dateAppreciationIn: d,
-    lieuIn: lieu(UNIT),
+    lieuIn: lieu,
     formeIn: forme(UNIT),
     nomDeAAHIn: nameAToH,
     sirenDeuxPremiersChiffresIn: sirenStart,
@@ -66,19 +66,20 @@ export interface VatFilingFacts {
   postalCode?: string | null
 }
 
-/** Paris (75), Hauts-de-Seine (92), Seine-Saint-Denis (93) and Val-de-Marne (94): the first column of the grid. */
-const INNER_RING = new Set(['75', '92', '93', '94'])
-
 /** The grid day of the company on `asOf` (YYYY-MM-DD), or null when the grid cannot be read for it. */
 export function legalVatFilingDay(facts: VatFilingFacts, asOf: string): number | null {
   const { legalType } = facts
   if (!legalType || legalType === 'EI') return null
   const postalCode = (facts.postalCode ?? '').trim()
-  if (!/^\d{5}$/.test(postalCode)) return null
-  const place = INNER_RING.has(postalCode.slice(0, 2)) ? 'paris_inner_ring' : 'other'
+  // A postal code has five digits, from 01000 to 99999 (asserted by Cgian4_39.lieuDuCodePostal).
+  if (!/^\d{5}$/.test(postalCode) || Number(postalCode) < 1000) return null
+  // Paris, Hauts-de-Seine, Seine-Saint-Denis and Val-de-Marne, the first column of the grid (CIBS art. A161-29 from 2025).
+  const where = Cgian439.lieuDuCodePostal({ dateAppreciationIn: date(asOf), codePostalIn: integer(Number(postalCode), 'postalCode') })
+  if (!where.applicable) return null
+  const place = where.parisPetiteCouronne ? 'paris_inner_ring' : 'other'
   const siren = (facts.siren ?? '').replace(/\s/g, '')
   if (place === 'paris_inner_ring' && !/^\d{9}$/.test(siren)) return null
-  return vatFilingDay({ asOf, place, legalForm: legalType === 'SA' ? 'sa' : 'company', siren })
+  return vatFilingDay({ asOf, place, legalForm: legalType === 'SA' ? 'sa' : 'company', siren, lieu: where.lieu })
 }
 
 /**
