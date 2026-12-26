@@ -50,6 +50,7 @@ import {
   existenceStartOf,
   exerciceEndOf,
   isAcompteDates,
+  simplifiedThresholdNote,
   simplifiedThresholdWarnings,
   simplifiedVatEnd,
   vatFilingAt,
@@ -169,6 +170,8 @@ describe('TVA, réel normal (CA3)', () => {
     // A sole trader (the grid goes by surname) or a missing postal code: the earliest day, indicative.
     expect(byId(run({ company: { ...lyon, legalType: 'EI' } }), 'tva-ca3:2026-04')).toMatchObject({ legalDate: '2026-05-15', estimated: true })
     expect(byId(run({ company: { ...lyon, postalCode: null } }), 'tva-ca3:2026-04')).toMatchObject({ legalDate: '2026-05-19', estimated: true })
+    // A postal code under 01000 is no postal code (Cgian4_39.lieuDuCodePostal): the earliest day, not an error.
+    expect(byId(run({ company: { ...lyon, postalCode: '00999' } }), 'tva-ca3:2026-04')).toMatchObject({ legalDate: '2026-05-19', estimated: true })
     // The day the company set wins over the grid.
     expect(byId(run({ company: lyon, settings: { vatFilingDay: 17 } }), 'tva-ca3:2026-04')?.legalDate).toBe('2026-05-17')
   })
@@ -523,10 +526,10 @@ describe('TVA, réel simplifié: turnover thresholds (CIBS art. L162-4 LEGIARTI0
   it('says nothing at the threshold, warns one cent above it', () => {
     expect(simplifiedThresholdWarnings({ salesCentsByYear: { 2025: 28_600_000, 2026: 32_300_000 } }, 2026)).toEqual([])
     expect(simplifiedThresholdWarnings({ salesCentsByYear: { 2025: 28_600_001 } }, 2026)).toEqual([
-      { turnoverYear: 2025, regimeYear: 2026, which: 'previous', turnoverCents: 28_600_001, thresholdCents: 28_600_000, salesThresholdCents: 94_500_000, certain: false },
+      { turnoverYear: 2025, regimeYear: 2026, which: 'previous', turnoverCents: 28_600_001, thresholdCents: 28_600_000, salesThresholdCents: 94_500_000, certain: false, indexed: true },
     ])
     expect(simplifiedThresholdWarnings({ salesCentsByYear: { 2026: 104_000_001 } }, 2026)).toEqual([
-      { turnoverYear: 2026, regimeYear: 2026, which: 'current', turnoverCents: 104_000_001, thresholdCents: 104_000_000, salesThresholdCents: 104_000_000, certain: true },
+      { turnoverYear: 2026, regimeYear: 2026, which: 'current', turnoverCents: 104_000_001, thresholdCents: 104_000_000, salesThresholdCents: 104_000_000, certain: true, indexed: true },
     ])
     // Above 2^31 cents
     expect(simplifiedThresholdWarnings({ salesCentsByYear: { 2025: 2 ** 31 + 1 } }, 2026)).toMatchObject([{ which: 'previous', turnoverCents: 2 ** 31 + 1, thresholdCents: 94_500_000, certain: true }])
@@ -536,6 +539,13 @@ describe('TVA, réel simplifié: turnover thresholds (CIBS art. L162-4 LEGIARTI0
     expect(simplifiedThresholdWarnings({ salesCentsByYear: { 2024: 25_400_001 } }, 2025)).toMatchObject([{ thresholdCents: 25_400_000, salesThresholdCents: 84_000_000 }])
     expect(simplifiedThresholdWarnings({ salesCentsByYear: { 2025: 28_700_001 } }, 2025)).toMatchObject([{ which: 'current', thresholdCents: 28_700_000, salesThresholdCents: 92_500_000 }])
     expect(simplifiedThresholdWarnings({ salesCentsByYear: { 2026: 900_000_000 } }, 2027)).toEqual([])
+  })
+
+  it('cites art. A162-7 only for revised thresholds, not for the amounts of the article itself in 2022', () => {
+    const w2022 = simplifiedThresholdWarnings({ salesCentsByYear: { 2021: 900_000_000 } }, 2022)
+    expect(w2022).toMatchObject([{ which: 'previous', certain: true, indexed: false }])
+    expect(simplifiedThresholdNote(w2022)).toContain('(CIBS, art. L162-4).')
+    expect(simplifiedThresholdNote(simplifiedThresholdWarnings({ salesCentsByYear: { 2024: 900_000_000 } }, 2025))).toContain('CIBS, art. L162-4 et A162-7')
   })
 
   it('warns on the CA12 of the calendar, naming the article, and keeps the regime the company chose', () => {

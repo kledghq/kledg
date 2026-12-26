@@ -613,7 +613,7 @@ function OssReturnCard({ companyId, canExport }: { companyId: string; canExport:
           <h2>Guichet unique OSS, {data.quarter}e trimestre {data.year}</h2>
         </CardTitle>
         <CardDescription>
-          Ventes à des particuliers taxées dans un autre État membre (TVA au compte {OSS_VAT_ACCOUNT}). {ossSchemeText(data.start)} Déclaration et paiement sur impots.gouv.fr au plus tard le {formatDisplayDate(data.dueDate)}.
+          Ventes à des particuliers taxées dans un autre État membre (TVA au compte {OSS_VAT_ACCOUNT}). {ossSchemeText(data.start)} {data.paymentDueDate === data.dueDate ? <>Déclaration et paiement sur impots.gouv.fr au plus tard le {formatDisplayDate(data.dueDate)}.</> : <>Déclaration sur impots.gouv.fr au plus tard le {formatDisplayDate(data.dueDate)}, paiement au plus tard le {formatDisplayDate(data.paymentDueDate)}.</>}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

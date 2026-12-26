@@ -25,7 +25,9 @@ describe('quarters of the OSS return', () => {
   it('runs from the first to the last day of the quarter, due at the end of the month after', () => {
     expect(ossQuarterOf('2026-T1')).toMatchObject({ start: '2026-01-01', end: '2026-03-31', dueDate: '2026-04-30' })
     expect(ossQuarterOf('2026-T3')).toMatchObject({ start: '2026-07-01', end: '2026-09-30', dueDate: '2026-10-31' })
-    expect(ossQuarterOf('2026-T4')).toMatchObject({ start: '2026-10-01', end: '2026-12-31', dueDate: '2027-01-31' })
+    expect(ossQuarterOf('2026-T4')).toMatchObject({ start: '2026-10-01', end: '2026-12-31', dueDate: '2027-01-31', paymentDueDate: '2027-01-31' })
+    // Payment by the last day of the return's deadline (Ordonnance_2025_1247_49.paiementGuichetUnique; CIBS art. L217-3 from 2027)
+    expect(ossQuarterOf('2027-T1')).toMatchObject({ dueDate: '2027-04-30', paymentDueDate: '2027-04-30' })
     expect(ossQuarterOf('2026-09')).toBeNull()
     // Before the first version of CGI art. 298 sexdecies G the law holds: no quarter
     expect(ossQuarterOf('2014-T4')).toBeNull()

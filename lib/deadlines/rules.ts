@@ -257,14 +257,14 @@ const CA3_TURNOVER_THRESHOLDS = (() => {
   return previousYearCents !== null && currentYearCents !== null ? { previousYearCents, currentYearCents } : null
 })()
 /** Thresholds of the réel simplifié of 2026, the last year it exists (CIBS art. L162-4 and L162-5). */
-function simplifiedThresholds2026(sales: boolean): { previousYearCents: number; currentYearCents: number } {
+function simplifiedThresholds2026(sales: boolean): { previousYearCents: number; currentYearCents: number; indexed: boolean } {
   heldText(CibsL1624, '2026-12-31', 'CIBS art. L162-4 (2026)')
   heldText(CibsL1625, '2026-12-31', 'CIBS art. L162-5 (2026)')
   const at = { dateAppreciationIn: date('2026-12-31'), anneeIn: integer(2026) }
   const previous = CibsL1624.conditionAnneePrecedente({ ...at, activiteIn: (sales ? CibsL1624.Activite.VenteRestaurationLogement : CibsL1624.Activite.Autres)(UNIT), montantOperationsAnneePrecedenteIn: money(0) })
   const current = CibsL1625.conditionAnneeEnCours({ ...at, activiteIn: (sales ? CibsL1625.Activite.VenteRestaurationLogement : CibsL1625.Activite.Autres)(UNIT), montantOperationsAnneeEnCoursIn: money(0) })
   if (!previous.seuilConnu || !current.seuilConnu) throw new Error('No version of CIBS art. L162-4 (2026) held by @kledg/law')
-  return { previousYearCents: cents(previous.seuil), currentYearCents: cents(current.seuil) }
+  return { previousYearCents: cents(previous.seuil), currentYearCents: cents(current.seuil), indexed: previous.indexe || current.indexe }
 }
 const RSI_2026 = { sales: simplifiedThresholds2026(true), other: simplifiedThresholds2026(false) }
 /** CVAE figures the summaries quote: no CVAE under the turnover of the zero rate (art. 1586 quater), none due at or under the franchise of art. 1586 septies, the share of each instalment (art. 1679 septies). */
@@ -839,7 +839,7 @@ export const RULES = {
     form: 'CA12',
     summary:
       `Au réel simplifié, la déclaration annuelle porte sur l'exercice : pour un exercice clos le 31 décembre, CA12 due le ${rankWord(CA12_MAY_RANK)} jour ouvré qui suit le 1er mai ; pour un autre exercice, ${withinMonths(RSI_END.shiftedMonths)} de la clôture. Le régime simplifié est supprimé au ${formatLawDay(RSI_END.firstDayAfter)} : la dernière CA12, celle de ${RSI_END.lastDay.slice(0, 4)}, est due le ${formatLawDay(RSI_END.lastCa12)}. Pour un exercice qui ne finit pas le 31 décembre, le régime s'applique jusqu'à la fin de l'exercice qui comprend le ${formatLawDay(RSI_END.lastDay)}. La TVA se déclare ensuite sur CA3, trimestrielle par défaut. Quand le régime commence ou cesse un 1er janvier en cours d'exercice, ou qu'aucun exercice n'est clos dans l'année, une déclaration couvre la période depuis le 1er janvier ou jusqu'au 31 décembre (CIBS, art. D162-2). Le régime suppose un chiffre d'affaires sous les seuils des articles L162-4 et L162-5 du CIBS (en 2026, ${euros(RSI_2026.sales.previousYearCents)} pour la vente de biens ou l'hébergement, ${euros(RSI_2026.other.previousYearCents)} pour les autres activités l'année précédente, ${euros(RSI_2026.sales.currentYearCents)} ou ${euros(RSI_2026.other.currentYearCents)} dans l'année).`,
-    sources: [CGI_287, CGI_287_2027, CIBS_A161_28, CIBS_D162_2, CIBS_L162_4, CIBS_L162_5, CIBS_A162_7, BOI_TVA_RSI, BOI_TVA_RSI_SHIFTED, RSI_ABOLISHED],
+    sources: [CGI_287, CGI_287_2027, CIBS_A161_28, CIBS_D162_2, CIBS_L162_4, CIBS_L162_5, ...(RSI_2026.sales.indexed || RSI_2026.other.indexed ? [CIBS_A162_7] : []), BOI_TVA_RSI, BOI_TVA_RSI_SHIFTED, RSI_ABOLISHED],
   },
   'tva-acompte': {
     id: 'tva-acompte',

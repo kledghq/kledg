@@ -493,29 +493,31 @@ export function residualTaxOnExit(asset: VatFollowedAsset, day: string, exit: Ex
 
   const r = CibsL22329.taxeResiduelle({ dateAppreciationIn: asOf, taxeIn: vat, immeubleIn: immovable, anneeDebutIn: integer(yearOf(asset.inServiceDate), 'firstYear') })
   if (!r.dansLeChamp) return null
-  const full = CibsL22341.reaffectationOuvrantDroit({ dateAppreciationIn: asOf, evenementIn: event, operationOuvrantDroitADeductionIn: rightToDeduct, taxeResiduelleIn: r.taxeResiduelle })
-  const period = CibsL22339.nouvellePeriode({ dateAppreciationIn: asOf, evenementIn: event, operationOuvrantDroitADeductionIn: rightToDeduct, destinataireBienDInvestissementIn: buyerHolds, debutNouvelleUtilisationIn: newUseStart })
-  const lost = CibsL22338.perteQualification({ dateAppreciationIn: asOf, evenementIn: event })
-  const none = CibsL22342.taxeResiduelleNonDeductible({ dateAppreciationIn: asOf, evenementIn: event, operationOuvrantDroitADeductionIn: rightToDeduct, destinataireBienDInvestissementIn: buyerHolds })
-  const treatment: ResidualTaxTreatment = full.integralementDeductible
-    ? 'fully_deductible'
-    : period.transfertAuDestinataire
-      ? 'transferred_to_buyer'
-      : period.nouvellePeriode
-        ? 'new_period'
-        : lost.deductibleCommeAutresBiens
-          ? 'as_other_goods'
-          : 'not_deductible'
-  if (treatment === 'not_deductible' && !none.nonDeductible) throw new Error('CIBS art. L223-42: the reallocation falls under no article')
-  const deductibleCents = treatment === 'fully_deductible' ? cents(full.taxeDeductible) : treatment === 'not_deductible' || treatment === 'transferred_to_buyer' ? 0 : null
-  // The buyer's share (art. L223-40); Kledg records no first use by the buyer
-  const transferredCents =
-    treatment === 'transferred_to_buyer'
-      ? cents(
-          CibsL22340.taxeResiduelleDuDestinataire({ dateAppreciationIn: asOf, conditionsRempliesIn: true, taxeResiduelleIn: r.taxeResiduelle, immeubleIn: immovable, anneeDebutUtilisationIn: integer(0), perteQualificationAvantUtilisationIn: false })
-            .taxeSupporteeParLeDestinataire,
-        )
-      : 0
+  // What becomes of the residual tax, article by article of the paragraph (art. L223-38 to L223-42); Kledg records no first use by the buyer (art. L223-40).
+  const law = CibsL22342.traitementDeLaTaxeResiduelle({
+    dateAppreciationIn: asOf,
+    evenementIn: event,
+    operationOuvrantDroitADeductionIn: rightToDeduct,
+    destinataireBienDInvestissementIn: buyerHolds,
+    debutNouvelleUtilisationIn: newUseStart,
+    taxeResiduelleIn: r.taxeResiduelle,
+    immeubleIn: immovable,
+    anneeDebutUtilisationParLeDestinataireIn: integer(0),
+    perteQualificationAvantUtilisationIn: false,
+  })
+  const TREATMENT: Record<CibsL22342.Traitement['tag'], ResidualTaxTreatment | null> = {
+    AucunTraitement: null,
+    IntegralementDeductible: 'fully_deductible',
+    TransfereeAuDestinataire: 'transferred_to_buyer',
+    NouvellePeriodeDeDeduction: 'new_period',
+    CommeLesAutresBiens: 'as_other_goods',
+    NonDeductible: 'not_deductible',
+  }
+  const treatment = TREATMENT[law.traitement.tag]
+  if (treatment === null) throw new Error('CIBS art. L223-42: the reallocation falls under no article')
+  const deductibleCents = treatment === 'fully_deductible' ? cents(law.taxeIntegralementDeductible) : treatment === 'not_deductible' || treatment === 'transferred_to_buyer' ? 0 : null
+  // The buyer's share (art. L223-40)
+  const transferredCents = treatment === 'transferred_to_buyer' ? cents(law.taxeTransferee) : 0
   const remainingYears = int(r.anneesRestantes)
   const alreadyDeductedCents = cents(CibsL22325.taxeDeductibleAnnee({ dateAppreciationIn: asOf, taxeIn: vat, immeubleIn: immovable, proportionDeductibleIn: share(referenceDeductionPercent) }).taxeDeductible) * remainingYears
 
@@ -536,7 +538,7 @@ export function residualTaxOnExit(asset: VatFollowedAsset, day: string, exit: Ex
     alreadyDeductedCents,
     regularisationCents: deductibleCents === null ? null : regularisationOn(day, deductibleCents, alreadyDeductedCents),
     transferredCents,
-    newPeriodFirstYear: period.nouvellePeriode ? int(period.anneeDebut) : null,
+    newPeriodFirstYear: treatment === 'new_period' ? int(law.premiereAnneeNouvellePeriode) : null,
     sources: [
       ...at('CIBS, art. L223-27', CibsL22327),
       ...at('CIBS, art. L223-28', CibsL22328),

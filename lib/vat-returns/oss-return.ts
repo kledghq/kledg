@@ -35,6 +35,7 @@
 import * as Cgi298SexdeciesG from '@kledg/law/Cgi_298_sexdecies_g'
 import * as Cgi298SexdeciesF from '@kledg/law/Cgi_298_sexdecies_f'
 import * as Cgian441Nonies from '@kledg/law/Cgian4_41_nonies'
+import { paiementGuichetUnique } from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, date, isoDate, optional, textInForce } from '@kledg/law/valeurs'
 import { allocateCents } from '@/lib/invoices/amounts'
 
@@ -90,8 +91,10 @@ export interface OssQuarter {
   quarter: number
   start: string
   end: string
-  /** Last day to file and pay (CGI ann. IV art. 41 nonies): the last day of the month after the quarter. */
+  /** Last day to file (CGI ann. IV art. 41 nonies): the last day of the month after the quarter. */
   dueDate: string
+  /** Last day to pay the VAT of the return (CGI art. 298 sexdecies G, VIII; CIBS art. L217-3 from 2027), Ordonnance_2025_1247_49.paiementGuichetUnique. */
+  paymentDueDate: string
   /**
    * The scheme of the return: the Union one (CGI art. 298 sexdecies G). The
    * non-Union scheme of CGI art. 298 sexdecies F is for a supplier
@@ -116,8 +119,8 @@ function ossPeriodOf(day: string): { start: string; end: string } | null {
  * The quarter of a key "2026-T3", null when it is not one or when no
  * version of CGI art. 298 sexdecies G held by @kledg/law applies to it. Its
  * days are the period of the return of CGI art. 298 sexdecies G, V, its due
- * date that of CGI ann. IV art. 41 nonies ( payment the same day, CGI
- * art. 298 sexdecies G, VIII).
+ * date that of CGI ann. IV art. 41 nonies, the last day of its payment that
+ * of CGI art. 298 sexdecies G, VIII (CIBS art. L217-3 from 2027).
  */
 export function ossQuarterOf(key: string): OssQuarter | null {
   const match = /^(\d{4})-T([1-4])$/.exec(key)
@@ -126,10 +129,10 @@ export function ossQuarterOf(key: string): OssQuarter | null {
   const quarter = Number(match[2])
   const scheme = ossPeriodOf(`${year}-${pad((quarter - 1) * 3 + 1)}-01`)
   if (!scheme) return null
-  // The VAT is paid by the same day (CGI art. 298 sexdecies G, VIII)
   const end = date(scheme.end)
   const dueDate = textInForce(Cgian441Nonies, end) ? optional(Cgian441Nonies.delaiDeDepot({ dateAppreciationIn: end }).dernierJour) : null
-  if (dueDate === null) return null
+  const paymentDueDate = optional(paiementGuichetUnique({ dateAppreciationIn: end }).dernierJour)
+  if (dueDate === null || paymentDueDate === null) return null
   // A company established in France (Kledg's) is never eligible to the non-Union scheme
   const start = date(scheme.start)
   const nonUnion = textInForce(Cgi298SexdeciesF, start) !== null && Cgi298SexdeciesF.regimeParticulier({ dateAppreciationIn: start, etabliDansLUnionIn: true, destinataireNonAssujettiDansLUnionIn: true }).peutSePrevaloir
@@ -140,6 +143,7 @@ export function ossQuarterOf(key: string): OssQuarter | null {
     start: scheme.start,
     end: scheme.end,
     dueDate: isoDate(dueDate),
+    paymentDueDate: isoDate(paymentDueDate),
     scheme: nonUnion ? 'nonUnion' : 'union',
   }
 }

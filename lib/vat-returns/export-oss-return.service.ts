@@ -37,7 +37,7 @@ export function ossReturnCsv(oss: OssReturn, companyName: string): string {
   const rows: Array<Array<string | number | null>> = [
     ['Société', companyName],
     ['Déclaration', `Guichet unique OSS (régime de l’Union), ${quarterLabel(oss.period)}, du ${oss.start} au ${oss.end}`],
-    ['Échéance (dépôt et paiement)', oss.dueDate],
+    ...(oss.paymentDueDate === oss.dueDate ? [['Échéance (dépôt et paiement)', oss.dueDate]] : [['Échéance (dépôt)', oss.dueDate], ['Échéance (paiement)', oss.paymentDueDate]]),
     ['Factures comptées', oss.invoices],
     ['Paiements sans facture comptés', oss.payments],
     ['Pièces en attente, non comptées', oss.waiting.length],
