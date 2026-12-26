@@ -36,7 +36,7 @@ import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
 import { factureDeVente } from '@kledg/law/Pcg_1214_41'
 import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
 import { perteSurCreance } from '@kledg/law/Pcg_1221_65'
-import { chargeExceptionnelle } from '@kledg/law/Pcg_1221_67'
+import { compteDeLaPerte } from '@kledg/law/Pcg_1221_67'
 import { date, money, optional, UNIT } from '@kledg/law/valeurs'
 import { pcgCitation } from '@/lib/accounting/pcg-labels'
 import { lawToday } from '@/lib/utils/law-format'
@@ -52,11 +52,8 @@ const badDebt = (currentYear: boolean) => optional(perteSurCreance({ caractereHa
 const BAD_DEBT_CURRENT = badDebt(true)
 const BAD_DEBT_EARLIER = badDebt(false)
 const BAD_DEBT_ARTICLE = pcgCitation('1221-65', 177).label
-// LAW-IN-KLEDG: a loss that is not habitual goes to 678 when it is exceptional, PCG art. 1221-65 and 1221-67
-const BAD_DEBT_EXCEPTIONAL = (() => {
-  const loss = perteSurCreance({ caractereHabituelIn: false, creanceDeLExerciceIn: true })
-  return optional(loss.auCompte654 ? loss.subdivision : chargeExceptionnelle({ exceptionnelleIn: true, distingueeALEcritureIn: true }).compte)?.toString() ?? ''
-})()
+// A loss that is not habitual and exceptional by its nature: PCG art. 1221-65 then 1221-67
+const BAD_DEBT_EXCEPTIONAL = optional(compteDeLaPerte({ caractereHabituelIn: false, exceptionnelleIn: true, creanceDeLExerciceIn: true }).compte)?.toString() ?? ''
 
 const input = {
   direction: z.enum(['SALE', 'PURCHASE']).describe('SALE: invoice issued to a customer (journal VE); PURCHASE: invoice received from a supplier (journal AC).'),

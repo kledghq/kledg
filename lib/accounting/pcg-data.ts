@@ -14,7 +14,7 @@
  * 772) given the name the note says.
  */
 
-import { PCG_ACCOUNT_LIST, PCG_CLASSES } from '@kledg/law/plan-comptable'
+import { PCG_ACCOUNT_LIST, PCG_CLASS_8_ACCOUNTS, PCG_CLASS_8_NAME, PCG_CLASSES } from '@kledg/law/plan-comptable'
 import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
 import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
 import { Taxe, compteDeTaxe } from '@kledg/law/Pcg_1214_44'
@@ -49,31 +49,8 @@ function listAccounts(): PCGAccount[] {
   return [...classes, ...accounts]
 }
 
-// LAW-IN-KLEDG: the labels of the class 8 accounts as PCG art. 1231-80 to 1231-89 name them (the list of art. 1121-1 has no class 8, the compiled modules give numbers only), PCG art. 1231-80, 1231-88, 1231-89
-const CLASS_8_LABELS: ReadonlyMap<string, string> = new Map([
-  ['80', 'Engagements'],
-  ['801', "Engagements donnés par l'entité"],
-  ['8011', 'Avals, cautions, garanties'],
-  ['8014', "Effets circulant sous l'endos de l'entité"],
-  ['8016', 'Redevances crédit-bail restant à courir'],
-  ['80161', 'Crédit-bail mobilier'],
-  ['80165', 'Crédit-bail immobilier'],
-  ['8018', 'Autres engagements donnés'],
-  ['802', "Engagements reçus par l'entité"],
-  ['8021', 'Avals, cautions, garanties'],
-  ['8024', 'Créances escomptées non échues'],
-  ['8026', 'Engagements reçus pour utilisation en crédit-bail'],
-  ['80261', 'Crédit-bail mobilier'],
-  ['80265', 'Crédit-bail immobilier'],
-  ['8028', 'Autres engagements reçus'],
-  ['809', 'Contrepartie des engagements'],
-  ['8091', 'Contrepartie 801'],
-  ['8092', 'Contrepartie 802'],
-  ['88', "Résultat en instance d'affectation"],
-  ['89', 'Bilan'],
-  ['890', "Bilan d'ouverture"],
-  ['891', 'Bilan de clôture'],
-])
+/** The labels of the class 8 accounts as PCG art. 1231-80 to 1231-89 name them (`PCG_CLASS_8_ACCOUNTS` of @kledg/law: the list of art. 1121-1 has no class 8, the compiled modules give numbers only). */
+const CLASS_8_LABELS: ReadonlyMap<string, string> = new Map(PCG_CLASS_8_ACCOUNTS)
 
 /** A class 8 account a compiled module names, with its label (CLASS_8_LABELS); throws when the articles do not name it (a bug). */
 function special(n: Integer): { number: string; label: string } {
@@ -108,7 +85,8 @@ function specialAccounts(): PCGAccount[] {
     .sort((a, b) => a.number.localeCompare(b.number))
   const codes = ['8', ...refs.map((r) => r.number)]
   const parentOf = (code: string) => codes.filter((c) => c !== code && code.startsWith(c)).sort((a, b) => b.length - a.length)[0]
-  const specialClass: PCGAccount = { code: '8', label: chartLabel('Comptes spéciaux') }
+  // The name of the class in the cadre comptable (`PCG_CLASS_8_NAME`), written in capitals without its accent
+  const specialClass: PCGAccount = { code: '8', label: classLabel(PCG_CLASS_8_NAME).replace(/\bspeciaux\b/, 'spéciaux') }
   return [specialClass, ...refs.map((r) => ({ code: r.number, label: chartLabel(r.label), parentCode: parentOf(r.number) }))]
 }
 
