@@ -1,7 +1,7 @@
 /**
  * Benefits in kind valued for the payslip (docs/paie.md), with the modules
  * of @kledg/law on the arrêté du 25 février 2025 (periods from 2025-02-01):
- * meals provided in the month (art. 1, `forfaitNourriture`), housing (art. 2,
+ * meals provided in the month (art. 1, `avantageNourritureDuMois`), housing (art. 2,
  * `forfaitLogement`, flat-rate scale), a company vehicle (art. 3,
  * `avantageVehicule`) and NTIC tools (art. 5, `avantageOutilsNtic`). The amounts of the
  * arrêté are those of 2025, revalued each 1 January by a forecast inflation
@@ -105,16 +105,7 @@ const sourcesOf = (asOf: string, article: string, module: Versioned<string>): Te
   ...articleSource(asOf, '10', Application),
 ]
 
-// LAW-IN-KLEDG: the monthly value of a yearly benefit, a twelfth rounded to the cent (arrêté du 25 février 2025, art. 3 and 5)
-const monthlyOf = (yearlyCents: number) => Math.round(yearlyCents / 12)
-
 const NOT_APPLICABLE = 'Les avantages en nature se calculent selon l’arrêté du 25 février 2025, applicable depuis le 1er février 2025.'
-
-/** A count of meals, a whole number zero or more. */
-function integerCount(n: number): number {
-  if (!Number.isSafeInteger(n) || n < 0) throw new RangeError(`meals must be a whole number, zero or more, got ${n}`)
-  return n
-}
 
 /**
  * The benefits in kind of a month, valued with @kledg/law: the meals of the month and the housing, vehicle and NTIC
@@ -126,13 +117,11 @@ export function valueBenefits(input: { asOf: string; revaluationRatesBp: number[
   const out: ValuedBenefit[] = []
   if (meals && meals.count > 0) {
     const text = textInForce(Meal, asOf)
-    const r = Meal.forfaitNourriture({ dateAppreciationIn: date(asOf), tauxRevalorisationIn: rates(asOf, revaluationRatesBp) })
+    // The employee's contribution is deducted, and in a canteen the benefit is disregarded when it is at least half the forfait (`avantageNourritureDuMois`, URSSAF doctrine); count and contribution are at least 0 (the payroll schema checks them)
+    const r = Meal.avantageNourritureDuMois({ dateAppreciationIn: date(asOf), tauxRevalorisationIn: rates(asOf, revaluationRatesBp), nombreRepasIn: integer(meals.count, 'meals'), participationParRepasIn: money(meals.contributionPerMealCents, 'contributionPerMealCents'), cantineIn: meals.canteen })
     if (!text || !r.applicable) throw new ValidationError(NOT_APPLICABLE)
-    const perMeal = cents(r.parRepas)
-    const contribution = cents(money(meals.contributionPerMealCents, 'contributionPerMealCents'))
-    // LAW-IN-KLEDG: the employee's contribution is deducted, and in a canteen the benefit is disregarded when it is at least half the forfait (URSSAF doctrine, BOSS avantages en nature, not the arrêté)
-    const benefitPerMeal = meals.canteen && contribution * 2 >= perMeal ? 0 : Math.max(0, perMeal - contribution)
-    const monthly = benefitPerMeal * integerCount(meals.count)
+    const benefitPerMeal = cents(r.avantageParRepas)
+    const monthly = cents(r.mensuel)
     if (monthly > 0) out.push({ key: 'avantage-repas', label: meals.canteen ? 'Avantage en nature repas (cantine)' : 'Avantage en nature repas', quantity: meals.count, rateCents: benefitPerMeal, amountCents: monthly, version: text.version, sources: sourcesOf(asOf, '1', Meal) })
   }
   if (benefits?.housing) {
@@ -166,14 +155,14 @@ export function valueBenefits(input: { asOf: string; revaluationRatesBp: number[
       assuranceEntretienAnnuelsIn: money(v.yearlyInsuranceAndMaintenanceCents ?? 0, 'yearlyInsuranceAndMaintenanceCents'),
     })
     if (!text || !r.applicable) throw new ValidationError(NOT_APPLICABLE)
-    out.push({ key: 'avantage-vehicule', label: v.method === 'flat' ? 'Avantage en nature véhicule (forfait)' : 'Avantage en nature véhicule (dépenses réelles)', quantity: null, rateCents: null, amountCents: monthlyOf(cents(r.annuel)), version: text.version, sources: sourcesOf(asOf, '3', Vehicle) })
+    out.push({ key: 'avantage-vehicule', label: v.method === 'flat' ? 'Avantage en nature véhicule (forfait)' : 'Avantage en nature véhicule (dépenses réelles)', quantity: null, rateCents: null, amountCents: cents(r.mensuel), version: text.version, sources: sourcesOf(asOf, '3', Vehicle) })
   }
   if (benefits?.ntic) {
     const n = benefits.ntic
     const text = textInForce(Ntic, asOf)
     const r = Ntic.avantageOutilsNtic({ dateAppreciationIn: date(asOf), forfaitIn: n.method === 'flat', coutIn: money(n.costCents, 'costCents'), depensesReellesIn: money(n.actualYearlyCents ?? 0, 'actualYearlyCents') })
     if (!text || !r.applicable) throw new ValidationError(NOT_APPLICABLE)
-    out.push({ key: 'avantage-ntic', label: 'Avantage en nature outils numériques', quantity: null, rateCents: null, amountCents: monthlyOf(cents(r.annuel)), version: text.version, sources: sourcesOf(asOf, '5', Ntic) })
+    out.push({ key: 'avantage-ntic', label: 'Avantage en nature outils numériques', quantity: null, rateCents: null, amountCents: cents(r.mensuel), version: text.version, sources: sourcesOf(asOf, '5', Ntic) })
   }
   return out
 }

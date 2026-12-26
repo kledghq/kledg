@@ -100,7 +100,7 @@ import { refundClaims, type RefundClaim } from './form-2573'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle, type VehicleDepreciationResult } from './vehicle-depreciation'
 import { loadVehicles, type VehicleRow } from './vehicle-register.service'
 import { provisionTaxOfYear, type ProvisionTaxRecord, type ProvisionTaxYear } from '@/lib/provisions/tax'
-import { carriedBackOf, durationOf, LawNotHeldError, reducedRateNaturalPersonsShare, type FiscalYearDuration } from './rules'
+import { carriedBackOf, durationOf, LawInputError, LawNotHeldError, reducedRateNaturalPersonsShare, type FiscalYearDuration } from './rules'
 import { millesimeWarning } from '@/lib/forms/millesime'
 import type { CorporateTaxSource } from './sources'
 
@@ -831,7 +831,7 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
     return await buildWorksheet(companyId, query, options)
   } catch (error) {
     // A fiscal year @kledg/law holds no rule for: said, never computed with other years' rules
-    if (error instanceof LawNotHeldError) throw new ValidationError(error.message)
+    if (error instanceof LawNotHeldError || error instanceof LawInputError) throw new ValidationError(error.message)
     throw error
   }
 }

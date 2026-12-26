@@ -104,8 +104,8 @@ export interface IncomeTaxResult {
 
 /** Income tax of a household on its net taxable income (scale, quotient familial cap, décote; CGI art. 197, I). */
 export function incomeTax(netTaxableIncomeCents: number, household: Household, asOf: string): IncomeTaxResult {
-  // CGI art. 1657, 1: rounded to the nearest euro, the half counted as 1.
-  const income = Math.max(roundTaxToEuro(netTaxableIncomeCents, asOf), 0)
+  // CGI art. 1657, 1: rounded to the nearest euro, the half counted as 1; a negative income is nil (art. 1724, used before 2023, takes no negative amount)
+  const income = roundTaxToEuro(Math.max(netTaxableIncomeCents, 0), asOf)
   const quarters = household.parts * 4
   if (!Number.isSafeInteger(quarters) || quarters < (household.joint ? 8 : 4)) {
     throw new RangeError(`parts must be a multiple of 0.25, at least ${household.joint ? 2 : 1}, got ${household.parts}`)

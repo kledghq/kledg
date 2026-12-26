@@ -9,7 +9,7 @@
  * Client-safe: the import wizard and the entry form use it.
  */
 
-import { Champ, JeuDeCaracteres, Presentation, Regime, SeparateurDEnregistrement, SeparateurDeZone, ValeurDeSens, type Champs, type Ecriture, type NomDuFichier } from '@kledg/law/Lpf_a47_a_1'
+import { Champ, JeuDeCaracteres, Presentation, Regime, SeparateurDEnregistrement, SeparateurDeZone, ValeurDeSens, dateAAAAMMJJ, type Champs, type Ecriture, type NomDuFichier } from '@kledg/law/Lpf_a47_a_1'
 import { absent, date, isoDate, present, UNIT, type Option } from '@kledg/law/valeurs'
 
 /** Debit and credit columns, or "Montant" and "Sens" (VII 2°, VIII 4°, 6°, 8°). */
@@ -91,15 +91,14 @@ export function fecSens(value: string | undefined): ValeurDeSens {
   return tag ? ValeurDeSens[tag](UNIT) : ValeurDeSens.AutreValeur(UNIT)
 }
 
-// LAW-IN-KLEDG: the reading of a date and of a number of the FEC (LPF art. A47 A-1, XII 2° and 4°); Catala has no
-// strings, so it stays in TypeScript (it was in the hand-written API of @kledg/law).
+// LAW-IN-KLEDG: the characters of a date and of a number of the FEC (LPF art. A47 A-1, XII 2° and 4°): Catala has no
+// strings, so Kledg cuts the digits out of the zone; the law reads them (`dateAAAAMMJJ`, `valeurNumerique`).
 
-/** A date AAAAMMJJ, no separator, that is a calendar day (XII 4°). */
-export function isFecDate(value: string): boolean {
+/** A date AAAAMMJJ, no separator, that is a calendar day (XII 4°, `Lpf_a47_a_1.dateAAAAMMJJ` read on `asOf`, default today). */
+export function isFecDate(value: string, asOf: string = new Date().toISOString().slice(0, 10)): boolean {
   const m = /^(\d{4})(\d{2})(\d{2})$/.exec(value)
   if (!m) return false
-  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
-  return mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(Date.UTC(y, mo, 0)).getUTCDate()
+  return dateAAAAMMJJ({ dateAppreciationIn: date(asOf), aaaaIn: BigInt(m[1]), mmIn: BigInt(m[2]), jjIn: BigInt(m[3]) }).jourDuCalendrier
 }
 
 /**

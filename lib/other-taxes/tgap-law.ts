@@ -82,16 +82,7 @@ const SEXIES: Record<TgapComponent, keyof typeof Sexies.Composante> = {
   emissions: 'Emissions', lubricants: 'Lubrifiants', 'washing-products': 'Lessives', 'extraction-materials': 'MateriauxExtraction',
 }
 
-const quantityOf = (x: number, name: string): number => {
-  if (!Number.isFinite(x) || x < 0) throw new RangeError(`${name} must be a number at least 0, got ${x}`)
-  return x
-}
 const rateCentsOf = (d: Decimal): number => Math.round((Number(d.num) / Number(d.den)) * 100)
-const amountOf = (quantity: number, rateCents: number): number => {
-  const a = Math.round(quantity * rateCents)
-  if (!Number.isSafeInteger(a)) throw new RangeError('Amount out of the safe integer range')
-  return a
-}
 const isoOrNull = (d: Option<CDate>): string | null => {
   const v = optional(d)
   return v === null ? null : isoDate(v)
@@ -132,30 +123,23 @@ export interface TgapLine {
   baseAmountCents: number
 }
 
-/** The TGAP of the operations on `asOf` (C. douanes art. 266 nonies, then CGI art. 299 quater), line by line, and the annual minimum per waste installation. */
+/** The TGAP of the operations on `asOf` (C. douanes art. 266 nonies, then CGI art. 299 quater), line by line, and the annual minimum per waste installation. Quantities are at least 0 (checked by the schema of the facts). */
 export function tgapOf(input: { asOf: string; components: { operation: TgapOperation; quantity: number }[] }): { lines: TgapLine[]; totalCents: number; complete: boolean; minimumPerInstallationCents: number; sources: TextSource[] } | null {
   const { asOf } = input
   const d = date(asOf)
-  const tarif = (op: TgapOperation) => Cgi299Quater.tarifALaDate({ dateAppreciationIn: d, operationIn: noniesOf(op) })
-  const code = tarif('storage-other')
-  if (code.code.tag === 'AucunCodeDuTarif') return null
-  const sources: TextSource[] = code.code.tag === 'Article299Quater' ? textSources(asOf, [['CGI, art. 299 quater', Cgi299Quater]]) : textSources(asOf, [['C. douanes, art. 266 nonies', Nonies]])
-  const lines: TgapLine[] = []
-  // The annual minimum per waste installation (266 nonies only; 0 under the CGI)
-  const minimumPerInstallationCents = cents(code.montantMinimal)
-  for (const c of input.components) {
-    const quantity = quantityOf(c.quantity, 'quantity')
-    const r = tarif(c.operation)
-    if (r.tarifConstateParLArrete) {
-      const source = statedRateSource(d, c.operation)
+  const r = Cgi299Quater.tgapALaDate({ dateAppreciationIn: d, operationsIn: input.components.map((c) => ({ operation: noniesOf(c.operation), quantite: decimal(c.quantity) })) })
+  if (r.code.tag === 'AucunCodeDuTarif') return null
+  const sources: TextSource[] = r.code.tag === 'Article299Quater' ? textSources(asOf, [['CGI, art. 299 quater', Cgi299Quater]]) : textSources(asOf, [['C. douanes, art. 266 nonies', Nonies]])
+  const lines: TgapLine[] = r.lignes.map((l, i) => {
+    const { operation, quantity } = input.components[i]!
+    if (l.tarifConstateParLArrete) {
+      const source = statedRateSource(d, operation)
       if (source) sources.push(source)
     }
-    const rateCents = rateCentsOf(r.quotite)
-    lines.push({ operation: c.operation, quantity, provided: r.prevu, rateGiven: r.tarifDonne, rateCents, unit: r.unite.tag === 'Kilogramme' ? 'kilogram' : 'tonne', amountCents: r.tarifDonne ? amountOf(quantity, rateCents) : null, baseAmountCents: amountOf(quantity, rateCentsOf(r.quotiteDuCode)) })
-  }
-  const totalCents = lines.reduce((s, l) => s + (l.amountCents ?? 0), 0)
-  if (!Number.isSafeInteger(totalCents)) throw new RangeError('TGAP total out of the safe integer range')
-  return { lines, totalCents, complete: lines.every((l) => l.provided && l.rateGiven), minimumPerInstallationCents, sources }
+    return { operation, quantity, provided: l.prevu, rateGiven: l.tarifDonne, rateCents: rateCentsOf(l.quotite), unit: l.unite.tag === 'Kilogramme' ? 'kilogram' : 'tonne', amountCents: l.montantDonne ? cents(l.montant) : null, baseAmountCents: cents(l.montantSurLaQuotiteDuCode) }
+  })
+  // The annual minimum per waste installation (266 nonies only; 0 under the CGI)
+  return { lines, totalCents: cents(r.total), complete: r.complet, minimumPerInstallationCents: cents(r.montantMinimal), sources }
 }
 
 /** The components of the TGAP an operation belongs to on `asOf` and whether the table has a rate for it (C. douanes art. 266 nonies, then CGI art. 299 quater). */
@@ -209,41 +193,39 @@ export interface WasteTaxLine {
   amountCents: number | null
 }
 
-/** The tax on the storage (CIBS art. L433-45, L433-57, L433-58) or the thermal treatment (L433-74, L433-86, L433-88, L433-90) of waste on `asOf`, operation by operation. */
+/** The tax on the storage (CIBS art. L433-45, L433-56 to L433-58) or the thermal treatment (L433-74, L433-85 to L433-90) of waste on `asOf`, operation by operation. Tonnes and performances are at least 0 (checked by the schema of the facts). */
 export function wasteTaxOf(input: { asOf: string; kind: 'storage' | 'thermal'; operations: WasteTaxOperation[] }): { lines: WasteTaxLine[]; totalCents: number; complete: boolean; sources: TextSource[] } | null {
   const { asOf } = input
   const d = date(asOf)
   const storage = input.kind === 'storage'
-  if (!textInForce(storage ? L45 : L74, asOf)) return null
+  const common = (o: WasteTaxOperation) => ({ transfertTransfrontalier: o.transfer ?? false, dangereux: o.hazardous ?? false, irreguliere: o.irregular ?? false, exemptee: o.exempt ?? false, masse: decimal(o.tonnes) })
+  // `sortingResidue` says the waste is the residue of an efficient sorting burnt in an installation authorised for non-hazardous waste
+  const residue = (o: WasteTaxOperation) => ({ installationDeDechetsNonDangereux: true, residuDeTriPerformant: o.sortingResidue ?? false })
+  const r = storage
+    ? L56.taxeDesOperations({ dateAppreciationIn: d, operationsIn: input.operations.map(common) })
+    : L85.taxeDesOperations({ dateAppreciationIn: d, operationsIn: input.operations.map((o) => ({ ...common(o), performance: decimal(o.performancePercent ?? 0), ...residue(o) })) })
+  if (!r.applicable) return null
   const used = new Map<string, TextSource | null>([[storage ? 'L433-45' : 'L433-74', textSource(storage ? 'CIBS, art. L433-45' : 'CIBS, art. L433-74', storage ? L45 : L74, asOf)]])
   const cite = (n: string, m: Parameters<typeof textSource>[1]) => {
     if (!used.has(n)) used.set(n, textSource(`CIBS, art. ${n}`, m, asOf))
   }
-  const lines: WasteTaxLine[] = []
+  cite(storage ? 'L433-56' : 'L433-85', storage ? L56 : L85)
   for (const o of input.operations) {
-    const tonnes = quantityOf(o.tonnes, 'tonnes')
-    const irregular = o.irregular ?? false
-    const common = { dateAppreciationIn: d, transfertTransfrontalierIn: o.transfer ?? false, dangereuxIn: o.hazardous ?? false, irreguliereIn: irregular, exempteeIn: o.exempt ?? false, masseIn: decimal(tonnes) }
-    let r: L56.TaxeDUneOperation
     if (storage) {
-      r = L56.taxeDUneOperation(common)
       cite('L433-57', L57)
       cite('L433-58', L58)
-    } else {
-      const performance = quantityOf(o.performancePercent ?? 0, 'performancePercent')
-      // `sortingResidue` says the waste is the residue of an efficient sorting burnt in an installation authorised for non-hazardous waste
-      const residue = { installationDeDechetsNonDangereuxIn: true, residuDeTriPerformantIn: o.sortingResidue ?? false }
-      r = L85.taxeDUneOperation({ ...common, performanceIn: decimal(performance), ...residue })
-      const l90 = L89.residuDeTriPerformant({ dateAppreciationIn: d, ...residue, dechetNonDangereuxIn: !(o.hazardous ?? false), performanceIn: decimal(irregular ? 0 : performance), irreguliereIn: irregular }).tarifDeLArticleL433_90
-      if (l90) cite('L433-90', L90)
-      else cite('L433-86', L86)
-      cite('L433-88', L88)
+      continue
     }
-    lines.push({ tonnes, taxed: r.taxee, rateGiven: r.montantDonne, rateCents: rateCentsOf(r.tarif), surchargeCents: rateCentsOf(r.majoration), amountCents: r.montantDonne ? cents(r.montant) : null })
+    // The article of the rate, for its citation: L433-90 for the residues of an efficient sorting, L433-86 otherwise
+    const irregular = o.irregular ?? false
+    const l90 = L89.residuDeTriPerformant({ dateAppreciationIn: d, installationDeDechetsNonDangereuxIn: true, residuDeTriPerformantIn: o.sortingResidue ?? false, dechetNonDangereuxIn: !(o.hazardous ?? false), performanceIn: decimal(irregular ? 0 : (o.performancePercent ?? 0)), irreguliereIn: irregular }).tarifDeLArticleL433_90
+    if (l90) cite('L433-90', L90)
+    else cite('L433-86', L86)
+    cite('L433-88', L88)
   }
-  const totalCents = lines.reduce((s, l) => s + (l.amountCents ?? 0), 0)
-  if (!Number.isSafeInteger(totalCents)) throw new RangeError('Waste tax total out of the safe integer range')
-  return { lines, totalCents, complete: lines.every((l) => l.amountCents !== null), sources: [...used.values()].filter((s): s is TextSource => s !== null) }
+  // A line whose rate is indexed (not in the text) has no amount: montantDonne false
+  const lines: WasteTaxLine[] = r.lignes.map((l, i) => ({ tonnes: input.operations[i]!.tonnes, taxed: l.taxee, rateGiven: l.montantDonne, rateCents: rateCentsOf(l.tarif), surchargeCents: rateCentsOf(l.majoration), amountCents: l.montantDonne ? cents(l.montant) : null }))
+  return { lines, totalCents: cents(r.total), complete: r.complet, sources: [...used.values()].filter((s): s is TextSource => s !== null) }
 }
 
 export interface TgapInstalmentComponent {
@@ -319,7 +301,8 @@ export function wasteTaxCalendarOf(input: { asOf: string; kind: 'storage' | 'the
   let dueOn: string | null = null
   if (textInForce(CibsA16128, asOf)) {
     const needsDay = input.regime === 'monthly' || input.regime === 'quarterly' || (input.regime === 'agricultural' && period === 'calendar_month')
-    if (needsDay && !(Number.isInteger(input.filingDay) && input.filingDay! >= 15 && input.filingDay! <= 24)) throw new TypeError('filingDay (15 to 24) is required for this regime and period')
+    // The day itself (15 to 24) is asserted by A161-28; the deadline settings check the day typed
+    if (needsDay && input.filingDay === undefined) throw new TypeError('filingDay is required for this regime and period')
     const needsExercice = input.regime === 'simplified' || (input.regime === 'agricultural' && (period === 'calendar_year' || period === 'exercice'))
     if (needsExercice && input.exerciceEnd === undefined) throw new TypeError('exerciceEnd is required for this regime and period')
     const R = CibsA16128.Regime
