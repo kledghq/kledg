@@ -879,7 +879,7 @@ function simplifiedMonthlyReasons(company: DeadlineCompany, monthStart: string):
 /**
  * A threshold of the régime simplifié passed, from the books (CIBS art.
  * L162-4: turnover of the previous calendar year; L162-5: turnover since the
- * start of the current one; values of art. A162-7). Kledg does not hold the
+ * start of the current one; revised values of art. A162-7 when `indexed`). Kledg does not hold the
  * main activity: above the limit of the sales, restauration and lodging
  * activities the regime is lost whatever the activity (`certain`), between
  * the two limits it is lost unless the main activity is one of those.
@@ -894,6 +894,8 @@ export interface SimplifiedThresholdWarning {
   /** The limit of the sales, restauration and lodging activities, when `certain` is false. */
   salesThresholdCents: number
   certain: boolean
+  /** The thresholds are revised values of art. A162-7, not the amounts of the article itself (Cibs_l162_4 / Cibs_l162_5 `indexe`). */
+  indexed: boolean
 }
 
 /**
@@ -914,7 +916,7 @@ export function simplifiedThresholdWarnings(company: Pick<DeadlineCompany, 'sale
   const conditions = (sales: boolean) => {
     const p = CibsL1624.conditionAnneePrecedente({ dateAppreciationIn: date(asOf), anneeIn: integer(year, 'year'), activiteIn: (sales ? CibsL1624.Activite.VenteRestaurationLogement : CibsL1624.Activite.Autres)(UNIT), montantOperationsAnneePrecedenteIn: money(previous, 'previous') })
     const c = CibsL1625.conditionAnneeEnCours({ dateAppreciationIn: date(asOf), anneeIn: integer(year, 'year'), activiteIn: (sales ? CibsL1625.Activite.VenteRestaurationLogement : CibsL1625.Activite.Autres)(UNIT), montantOperationsAnneeEnCoursIn: money(current, 'current') })
-    return p.seuilConnu && c.seuilConnu ? { previousYearCents: cents(p.seuil), currentYearCents: cents(c.seuil), previousYearConditionMet: p.conditionRemplie, currentYearConditionMet: c.conditionRemplie } : null
+    return p.seuilConnu && c.seuilConnu ? { previousYearCents: cents(p.seuil), currentYearCents: cents(c.seuil), previousYearConditionMet: p.conditionRemplie, currentYearConditionMet: c.conditionRemplie, previousIndexed: p.indexe, currentIndexed: c.indexe } : null
   }
   const sales = conditions(true)
   const other = conditions(false)
@@ -922,11 +924,11 @@ export function simplifiedThresholdWarnings(company: Pick<DeadlineCompany, 'sale
   const out: SimplifiedThresholdWarning[] = []
   if (!other.previousYearConditionMet) {
     const certain = !sales.previousYearConditionMet
-    out.push({ turnoverYear: year - 1, regimeYear: year, which: 'previous', turnoverCents: previous, thresholdCents: certain ? sales.previousYearCents : other.previousYearCents, salesThresholdCents: sales.previousYearCents, certain })
+    out.push({ turnoverYear: year - 1, regimeYear: year, which: 'previous', turnoverCents: previous, thresholdCents: certain ? sales.previousYearCents : other.previousYearCents, salesThresholdCents: sales.previousYearCents, certain, indexed: (certain ? sales : other).previousIndexed })
   }
   if (!other.currentYearConditionMet) {
     const certain = !sales.currentYearConditionMet
-    out.push({ turnoverYear: year, regimeYear: year, which: 'current', turnoverCents: current, thresholdCents: certain ? sales.currentYearCents : other.currentYearCents, salesThresholdCents: sales.currentYearCents, certain })
+    out.push({ turnoverYear: year, regimeYear: year, which: 'current', turnoverCents: current, thresholdCents: certain ? sales.currentYearCents : other.currentYearCents, salesThresholdCents: sales.currentYearCents, certain, indexed: (certain ? sales : other).currentIndexed })
   }
   return out
 }
@@ -935,7 +937,8 @@ export function simplifiedThresholdWarnings(company: Pick<DeadlineCompany, 'sale
 export function simplifiedThresholdNote(warnings: SimplifiedThresholdWarning[]): string | undefined {
   const parts = warnings.map((w) => {
     const subject = `Chiffre d'affaires ${w.turnoverYear} (${wholeEuros(w.turnoverCents)}) supérieur à ${wholeEuros(w.thresholdCents)} d'après les comptes`
-    const article = w.which === 'previous' ? 'CIBS, art. L162-4 et A162-7' : 'CIBS, art. L162-5 et A162-7'
+    const own = w.which === 'previous' ? 'L162-4' : 'L162-5'
+    const article = w.indexed ? `CIBS, art. ${own} et A162-7` : `CIBS, art. ${own}`
     const effect =
       w.which === 'previous'
         ? `le régime simplifié de TVA ne s'applique pas en ${w.regimeYear}`

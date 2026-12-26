@@ -10,7 +10,8 @@
  * ceiling, not the turnover, is prorated to the days of activity (CIBS art.
  * L162-6 until 2026, III, c from 2027; BOI-BIC-DECLA-10-10-20 § 30): the
  * caller gives the prorated ceilings (Cibs_l162_6.seuilCorrige, Cgi_302_septies_a_bis.seuilAjuste). Until 2026 the ceiling is the one of
- * CIBS art. L162-4 (indexed, art. A162-7); from 2027 the article sets it
+ * CIBS art. L162-4 (its own amounts in 2022, the values revised by art.
+ * A162-7 when Cgi_302_septies_a.seuilsDuRegime says `indexe`); from 2027 the article sets it
  * (840 000 € for sales and lodging, 254 000 € for the other activities).
  * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054374027
  * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051221167
@@ -108,7 +109,7 @@ export function simplifiedRegimeCeilingsOn(asOf: string): { salesCents: number; 
 /**
  * Threshold of the régime simplifié of VAT for the previous year's turnover on `asOf`: CGI art. 302 septies A, I
  * until 2021 (the text of the day), CIBS art. L162-4 for the thresholds of the year of `asOf` from 2022 to 2026 (null
- * while the indexed threshold of the year is not in the code, art. A162-7, or the threshold of L162-5 is not); null
+ * while the threshold of the year is not in the code, the article's own or revised by art. A162-7, or the threshold of L162-5 is not); null
  * from 2027 (repealed).
  */
 function vatRegimeThreshold(asOf: string, salesLodging: boolean): number | null {
