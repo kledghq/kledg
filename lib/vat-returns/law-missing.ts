@@ -6,7 +6,11 @@
  * Pure and client-safe.
  */
 
-import type { TextSource } from '@/lib/law/text-source'
+import * as Cgi_287 from '@kledg/law/Cgi_287'
+import * as Cibs_a421_49 from '@kledg/law/Cibs_a421_49'
+import { UNIT, absent, date, decimal, isoDate, money, optional } from '@kledg/law/valeurs'
+import { percentOf4 } from '@/lib/law/numbers'
+import { textSourceIn, type TextSource } from '@/lib/law/text-source'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 
@@ -33,9 +37,12 @@ export const CGI_ANN2_242_0_C: TextSource = { label: 'CGI, annexe II, art. 242-0
  * `null` before the CIBS rules (taxes of 2024 and earlier were the TVS).
  */
 export function vehicleTaxDueMonth(input: { year: number }): { year: number; month: number; sources: TextSource[] } | null {
-  // LAW-MISSING: CIBS art. A421-49 (LEGIARTI000049804002, in force since 2025-01-01): "Par dérogation à l'article A. 161-28, pour le redevable relevant du régime mensuel, trimestriel ou annuel de déclaration, l'échéance déclarative est fixée au cours du mois de janvier de l'année qui suit l'achèvement de la période déclarative" (BOI-AIS-MOB-10-30-10-20260225 § 360: "au cours du mois de janvier suivant l'expiration de la période"). @kledg/law Cibs_d421_48.periodeDeclarative, Cibs_a421_49.echeanceDeclarative sends to Cibs_a161_28.echeanceDeclarative, Cgian2_242_sexies.declarationAnnuelle, Cgian2_242_septies_a.declarationExercice, whose A161-28 gives April: the derogation is not written there
-  if (input.year < 2024) return null
-  return { year: input.year + 1, month: 1, sources: [CIBS_D421_48, CIBS_A421_49, BOI_VEHICLE_TAXES] }
+  // CIBS art. A421-49 (Cibs_a421_49.echeanceDeclarative), judged in January of the next year for a monthly régime
+  const january = `${input.year + 1}-01-01`
+  const r = Cibs_a421_49.echeanceDeclarative({ dateAppreciationIn: date(january), regimeIn: Cibs_a421_49.Regime.Mensuel(UNIT), finPeriodeIn: date(`${input.year}-12-31`) })
+  if (!r.derogation) return null
+  const first = isoDate(r.premierJourDeLEcheance)
+  return { year: Number(first.slice(0, 4)), month: Number(first.slice(5, 7)), sources: [CIBS_D421_48, ...textSourceIn('CIBS, art. A. 421-49', Cibs_a421_49, january), BOI_VEHICLE_TAXES] }
 }
 
 /**
@@ -64,8 +71,10 @@ export const CGI_1731: TextSource = { label: 'CGI, art. 1731', url: `${LEGIFRANC
  * `null` when the year has no instalment rule Kledg knows (from 2027).
  */
 export function instalmentReduction(input: { year: number }): { marginPercent: number; sources: TextSource[] } | null {
-  // LAW-MISSING: CGI art. 287, 3, fourth and fifth paragraphs (LEGIARTI000048826856): "S'il estime que la taxe due à raison des opérations réalisées au cours d'un semestre [...] est inférieure d'au moins 10 % au montant de l'acompte correspondant [...] le redevable peut diminuer à due concurrence le montant de cet acompte"; Cgi_287.acomptesRegimeSimplifie holds the shares and the 1 000 € exemption, not the modulation
-  if (input.year > 2026) return null
-  return { marginPercent: 10, sources: [CGI_287, CGI_1731] }
+  // CGI art. 287, 3, fourth and fifth paragraphs (Cgi_287.modulationAcomptes), on the day of the July instalment
+  const r = Cgi_287.modulationAcomptes({ dateAppreciationIn: date(`${input.year}-07-24`), finExerciceTransitoireIn: absent, acompteIn: money(0), taxeEstimeeDeLaPeriodeIn: money(0), fractionDeLaPeriodeIn: decimal(1), acomptesDejaVersesIn: money(0), taxeEstimeeDeLExerciceIn: money(0) })
+  const marge = optional(r.marge)
+  if (!r.applicable || !marge) return null
+  return { marginPercent: percentOf4(marge), sources: [CGI_287, CGI_1731] }
 }
 
