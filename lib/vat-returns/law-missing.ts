@@ -17,11 +17,8 @@ const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 export const CIBS_A421_49: TextSource = { label: 'CIBS, art. A. 421-49', url: `${LEGIFRANCE}LEGIARTI000049804002` }
 export const CIBS_D421_48: TextSource = { label: 'CIBS, art. D. 421-48', url: `${LEGIFRANCE}LEGIARTI000049804000` }
 export const CIBS_D454_9: TextSource = { label: 'CIBS, art. D. 454-9', url: `${LEGIFRANCE}LEGIARTI000049804472` }
-// LAW-MISSING: CIBS art. L454-34 (the tax on printed advertising falls due on 31 December) and the note of L454-29 (ordonnance n° 2023-1210, art. 41, 1°: the 2024 expenses under CGI art. 302 bis MA, V): no module of @kledg/law holds them
-export const CIBS_L454_34: TextSource = { label: 'CIBS, art. L454-34', url: `${LEGIFRANCE}LEGIARTI000048626361` }
-export const CIBS_L454_29_NOTE: TextSource = { label: 'CIBS, art. L454-29 (note : ordonnance n° 2023-1210, art. 41, 1°)', url: `${LEGIFRANCE}LEGIARTI000048626351` }
-// LAW-MISSING: CIBS art. L172-3 (instalments of the taxes on waste set by decree): no module of @kledg/law holds it
-export const CIBS_L172_3: TextSource = { label: 'CIBS, art. L172-3', url: `${LEGIFRANCE}LEGIARTI000051214399` }
+// LAW-MISSING: the transition of ordonnance n° 2023-1210, art. 41, 1° (the 2024 expenses stay under CGI art. 302 bis MA, V), printed as a note under CIBS art. L454-29: the ordonnance is not in the LEGI codes @kledg/law compiles
+export const ORDONNANCE_2023_1210_ART_41: TextSource = { label: 'Ordonnance n° 2023-1210, art. 41, 1° (note sous CIBS, art. L454-29)', url: `${LEGIFRANCE}LEGIARTI000048626351` }
 export const CIBS_A161_28: TextSource = { label: 'CIBS, art. A. 161-28', url: `${LEGIFRANCE}LEGIARTI000051359502` }
 export const BOI_VEHICLE_TAXES: TextSource = {
   label: 'BOI-AIS-MOB-10-30-10, § 360 (déclaration et paiement des taxes sur les véhicules)',
@@ -53,7 +50,7 @@ export function vehicleTaxDueMonth(input: { year: number }): { year: number; mon
  * line 26 carries the request.
  */
 export function refund3519Timing(input: { filing: 'interim' | 'yearEnd' }): string {
-  // LAW-MISSING: the timing of a request (CGI ann. II art. 242-0 A and 242-0 C, I, 1 and II) is not a function of @kledg/law; the text below paraphrases the articles
+  // LABELS: the wording of the timing of a request (CGI ann. II art. 242-0 A and 242-0 C, I, 1 and II), which Cgian2_242_0_c.demandeDeLaDeclaration gives (refundRequestOf, compute.ts): the text below paraphrases the articles
   return input.filing === 'yearEnd'
     ? 'Demande annuelle : déposée en janvier avec la déclaration de décembre ou du 4e trimestre, pour le crédit constaté au 31 décembre (CGI, annexe II, art. 242-0 A et 242-0 C, I, 1).'
     : 'Demande en cours d’année (régime réel normal) : déposée avec la déclaration du mois ou du trimestre qui fait apparaître le crédit (CGI, annexe II, art. 242-0 C, II).'
