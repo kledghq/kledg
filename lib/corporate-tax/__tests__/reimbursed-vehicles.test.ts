@@ -19,7 +19,7 @@ vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn() }))
 
 import { reimbursedMinoration, reimbursedShare } from '../reimbursed-vehicles'
 import { vehicleTaxYears, type ReimbursedKm, type VehicleRow } from '../vehicle-register.service'
-import { vehicleStatement, vehicleStatementCsv } from '../vehicle-statement'
+import { vehicleStatement, vehicleStatementCsv, vehicleStatementElements } from '../vehicle-statement'
 import { vehicleTaxes } from '../vehicle-taxes'
 
 const EUR = 100
@@ -106,6 +106,13 @@ describe('the minoration of art. L. 421-111', () => {
 })
 
 describe('the yearly statement of the vehicles (art. L. 421-164)', () => {
+  it('reads what the statement shows from the article, then from the decree (Cibs_l421_164.elementsDeLEtat, CIBS art. D. 421-49-1)', () => {
+    expect(vehicleStatementElements(2024)?.elements).toEqual(['ParametresTechniquesDuTarif', 'DatePremiereImmatriculation', 'DatePremiereImmatriculationEnFrance', 'ConditionsDAffectation', 'PeriodesDAffectation', 'MotifDExoneration'])
+    expect(vehicleStatementElements(2026)?.elements).toContain('PeriodeDExoneration')
+    expect(vehicleStatementElements(2026)?.sources.map((s) => s.label)).toEqual(['CIBS, art. L. 421-164', 'CIBS, art. D. 421-49-1'])
+    expect(vehicleStatementElements(2021)).toBeNull()
+  })
+
   it('lists each vehicle with its days of use, its tariff figure and the two taxes, as PDF rows and CSV', () => {
     const borne = car({})
     const exempt = car({ id: 'v3', registration: 'IJ-789-KL', holding: 'leased', claimantId: null, claimantName: null, exemption: 'rental' })
