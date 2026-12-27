@@ -54,8 +54,8 @@
      "tagged": true,
      "rules": 92,
      "counts": {
-      "calls": 80,
-      "partial": 3,
+      "calls": 82,
+      "partial": 1,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 5,
@@ -63,30 +63,26 @@
      },
      "open": {
       "partial": [
-       "CO-031",
-       "CO-049",
-       "CO-080"
+       "CO-031"
       ],
       "api-unused": [],
       "missing": []
      }
     },
     "corporate-tax": {
-     "state": "partial",
+     "state": "supported",
      "tagged": true,
      "rules": 139,
      "counts": {
-      "calls": 120,
-      "partial": 1,
+      "calls": 121,
+      "partial": 0,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 15,
       "no-rule": 3
      },
      "open": {
-      "partial": [
-       "IS-134"
-      ],
+      "partial": [],
       "api-unused": [],
       "missing": []
      }
@@ -342,8 +338,8 @@
      "tagged": true,
      "rules": 95,
      "counts": {
-      "calls": 83,
-      "partial": 3,
+      "calls": 85,
+      "partial": 1,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 5,
@@ -351,30 +347,26 @@
      },
      "open": {
       "partial": [
-       "CO-031",
-       "CO-049",
-       "CO-080"
+       "CO-031"
       ],
       "api-unused": [],
       "missing": []
      }
     },
     "corporate-tax": {
-     "state": "partial",
+     "state": "supported",
      "tagged": true,
      "rules": 165,
      "counts": {
-      "calls": 146,
-      "partial": 1,
+      "calls": 147,
+      "partial": 0,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 15,
       "no-rule": 3
      },
      "open": {
-      "partial": [
-       "IS-134"
-      ],
+      "partial": [],
       "api-unused": [],
       "missing": []
      }
@@ -784,8 +776,8 @@
      "tagged": true,
      "rules": 95,
      "counts": {
-      "calls": 83,
-      "partial": 3,
+      "calls": 85,
+      "partial": 1,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 5,
@@ -793,30 +785,26 @@
      },
      "open": {
       "partial": [
-       "CO-031",
-       "CO-049",
-       "CO-080"
+       "CO-031"
       ],
       "api-unused": [],
       "missing": []
      }
     },
     "corporate-tax": {
-     "state": "partial",
+     "state": "supported",
      "tagged": true,
      "rules": 165,
      "counts": {
-      "calls": 146,
-      "partial": 1,
+      "calls": 147,
+      "partial": 0,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 15,
       "no-rule": 3
      },
      "open": {
-      "partial": [
-       "IS-134"
-      ],
+      "partial": [],
       "api-unused": [],
       "missing": []
      }
@@ -1227,8 +1215,8 @@
      "tagged": true,
      "rules": 95,
      "counts": {
-      "calls": 83,
-      "partial": 6,
+      "calls": 85,
+      "partial": 4,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 4,
@@ -1238,31 +1226,27 @@
       "partial": [
        "CO-006",
        "CO-031",
-       "CO-049",
        "CO-058",
-       "CO-063",
-       "CO-080"
+       "CO-063"
       ],
       "api-unused": [],
       "missing": []
      }
     },
     "corporate-tax": {
-     "state": "partial",
+     "state": "supported",
      "tagged": true,
      "rules": 165,
      "counts": {
-      "calls": 146,
-      "partial": 1,
+      "calls": 147,
+      "partial": 0,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 15,
       "no-rule": 3
      },
      "open": {
-      "partial": [
-       "IS-134"
-      ],
+      "partial": [],
       "api-unused": [],
       "missing": []
      }
@@ -1678,8 +1662,8 @@
      "tagged": true,
      "rules": 79,
      "counts": {
-      "calls": 70,
-      "partial": 3,
+      "calls": 72,
+      "partial": 1,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 4,
@@ -1687,30 +1671,26 @@
      },
      "open": {
       "partial": [
-       "CO-031",
-       "CO-049",
-       "CO-080"
+       "CO-031"
       ],
       "api-unused": [],
       "missing": []
      }
     },
     "corporate-tax": {
-     "state": "partial",
+     "state": "supported",
      "tagged": true,
      "rules": 165,
      "counts": {
-      "calls": 146,
-      "partial": 1,
+      "calls": 147,
+      "partial": 0,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 15,
       "no-rule": 3
      },
      "open": {
-      "partial": [
-       "IS-134"
-      ],
+      "partial": [],
       "api-unused": [],
       "missing": []
      }
@@ -2126,8 +2106,8 @@
      "tagged": true,
      "rules": 79,
      "counts": {
-      "calls": 70,
-      "partial": 3,
+      "calls": 72,
+      "partial": 1,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 4,
@@ -2135,9 +2115,7 @@
      },
      "open": {
       "partial": [
-       "CO-031",
-       "CO-049",
-       "CO-080"
+       "CO-031"
       ],
       "api-unused": [],
       "missing": []
@@ -2540,8 +2518,8 @@
      "tagged": true,
      "rules": 89,
      "counts": {
-      "calls": 79,
-      "partial": 4,
+      "calls": 81,
+      "partial": 2,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 4,
@@ -2550,30 +2528,26 @@
      "open": {
       "partial": [
        "CO-031",
-       "CO-049",
-       "CO-058",
-       "CO-080"
+       "CO-058"
       ],
       "api-unused": [],
       "missing": []
      }
     },
     "corporate-tax": {
-     "state": "partial",
+     "state": "supported",
      "tagged": true,
      "rules": 165,
      "counts": {
-      "calls": 146,
-      "partial": 1,
+      "calls": 147,
+      "partial": 0,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 15,
       "no-rule": 3
      },
      "open": {
-      "partial": [
-       "IS-134"
-      ],
+      "partial": [],
       "api-unused": [],
       "missing": []
      }
@@ -2984,8 +2958,8 @@
      "tagged": true,
      "rules": 95,
      "counts": {
-      "calls": 83,
-      "partial": 6,
+      "calls": 85,
+      "partial": 4,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 4,
@@ -2995,31 +2969,27 @@
       "partial": [
        "CO-006",
        "CO-031",
-       "CO-049",
        "CO-058",
-       "CO-063",
-       "CO-080"
+       "CO-063"
       ],
       "api-unused": [],
       "missing": []
      }
     },
     "corporate-tax": {
-     "state": "partial",
+     "state": "supported",
      "tagged": true,
      "rules": 165,
      "counts": {
-      "calls": 146,
-      "partial": 1,
+      "calls": 147,
+      "partial": 0,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 15,
       "no-rule": 3
      },
      "open": {
-      "partial": [
-       "IS-134"
-      ],
+      "partial": [],
       "api-unused": [],
       "missing": []
      }
@@ -3435,8 +3405,8 @@
      "tagged": true,
      "rules": 95,
      "counts": {
-      "calls": 83,
-      "partial": 3,
+      "calls": 85,
+      "partial": 1,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 5,
@@ -3444,30 +3414,26 @@
      },
      "open": {
       "partial": [
-       "CO-031",
-       "CO-049",
-       "CO-080"
+       "CO-031"
       ],
       "api-unused": [],
       "missing": []
      }
     },
     "corporate-tax": {
-     "state": "partial",
+     "state": "supported",
      "tagged": true,
      "rules": 165,
      "counts": {
-      "calls": 146,
-      "partial": 1,
+      "calls": 147,
+      "partial": 0,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 15,
       "no-rule": 3
      },
      "open": {
-      "partial": [
-       "IS-134"
-      ],
+      "partial": [],
       "api-unused": [],
       "missing": []
      }
@@ -4288,21 +4254,19 @@
      }
     },
     "corporate-tax": {
-     "state": "partial",
+     "state": "supported",
      "tagged": true,
      "rules": 165,
      "counts": {
-      "calls": 146,
-      "partial": 1,
+      "calls": 147,
+      "partial": 0,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 15,
       "no-rule": 3
      },
      "open": {
-      "partial": [
-       "IS-134"
-      ],
+      "partial": [],
       "api-unused": [],
       "missing": []
      }
@@ -4703,8 +4667,8 @@
      "tagged": true,
      "rules": 61,
      "counts": {
-      "calls": 53,
-      "partial": 2,
+      "calls": 54,
+      "partial": 1,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 4,
@@ -4712,8 +4676,7 @@
      },
      "open": {
       "partial": [
-       "CO-031",
-       "CO-049"
+       "CO-031"
       ],
       "api-unused": [],
       "missing": []
@@ -5104,8 +5067,8 @@
      "tagged": true,
      "rules": 61,
      "counts": {
-      "calls": 53,
-      "partial": 2,
+      "calls": 54,
+      "partial": 1,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 4,
@@ -5113,8 +5076,7 @@
      },
      "open": {
       "partial": [
-       "CO-031",
-       "CO-049"
+       "CO-031"
       ],
       "api-unused": [],
       "missing": []
@@ -5505,8 +5467,8 @@
      "tagged": true,
      "rules": 89,
      "counts": {
-      "calls": 79,
-      "partial": 4,
+      "calls": 81,
+      "partial": 2,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 4,
@@ -5515,30 +5477,26 @@
      "open": {
       "partial": [
        "CO-031",
-       "CO-049",
-       "CO-058",
-       "CO-080"
+       "CO-058"
       ],
       "api-unused": [],
       "missing": []
      }
     },
     "corporate-tax": {
-     "state": "partial",
+     "state": "supported",
      "tagged": true,
      "rules": 165,
      "counts": {
-      "calls": 146,
-      "partial": 1,
+      "calls": 147,
+      "partial": 0,
       "api-unused": 0,
       "missing": 0,
       "not-suited": 15,
       "no-rule": 3
      },
      "open": {
-      "partial": [
-       "IS-134"
-      ],
+      "partial": [],
       "api-unused": [],
       "missing": []
      }
