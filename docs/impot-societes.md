@@ -410,9 +410,9 @@ et jours d'utilisation, barème et émissions ou puissance, catégorie de
 polluants, exonération, kilomètres et part d'un véhicule remboursé, les deux
 taxes ; les véhicules exonérés des deux taxes à part, par motif ; la
 minoration des véhicules remboursés ; les totaux. Depuis le 1er mars 2025
-l'article renvoie le contenu à un décret absent des codes : les colonnes
-suivent sa rédaction de 2022 à 2025 (`vehicleStatementContent`,
-LAW-MISSING), et la date de première immatriculation en France reprend la
+l'article renvoie le contenu au décret (CIBS, art. D. 421-49-1) : les
+éléments de l'état viennent de `Cibs_l421_164.elementsDeLEtat`
+(`vehicleStatementElements`), et la date de première immatriculation en France reprend la
 première immatriculation.
 
 Véhicules dont la société rembourse les frais (art. L. 421-95, 2°,
