@@ -88,7 +88,7 @@ import { formHeading, isOtherMillesime, nearestHeldMillesime } from '@/lib/forms
 import * as A3310 from '@kledg/law/A3310_taxes'
 import { TaxeSurLesVehiculesDeTourisme as TaxeA3310 } from '@kledg/law/A3310_taxes_types'
 import * as Ca12IV from '@kledg/law/Ca12_cadre_iv'
-import { TaxeSurLesVehiculesDeTourisme as TaxeCa12 } from '@kledg/law/Ca12_cadre_iv_types'
+import { type FormulaireDesTaxesSurLesVehicules, TaxeSurLesVehiculesDeTourisme as TaxeCa12 } from '@kledg/law/Ca12_cadre_iv_types'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { UNIT, cents, date, decimal, decimalOf, int, integer, money, textInForce } from '@kledg/law/valeurs'
 
@@ -303,8 +303,21 @@ function vehicleTaxLines(form: '3310-A' | '3517-S', millesime: number): string {
 
 /** The régime déclaratif of CIBS art. D. 161-26 of each VAT regime of the register: a company that files no VAT return is at the annual one. */
 const FILING_REGIMES = { normal: CibsD16127.Regime.Mensuel, simplified: CibsD16127.Regime.Simplifie, none: CibsD16127.Regime.Annuel } as const satisfies Record<VehicleTaxVatRegime, unknown>
-// LAW-IN-KLEDG: the simplified regime declares the vehicle taxes on its yearly return 3517-S (notice 3517-S-NOT-SD, lines 70B and 70C), the other regimes on the annex 3310-A
-const FILING_FORMS = { normal: '3310-A', simplified: '3517-S', none: '3310-A' } as const satisfies Record<VehicleTaxVatRegime, '3310-A' | '3517-S'>
+const FILING_FORMS = { Declaration3517S: '3517-S', Annexe3310A: '3310-A' } as const satisfies Record<FormulaireDesTaxesSurLesVehicules['tag'], '3310-A' | '3517-S'>
+
+/**
+ * The form the taxes are declared on, by the 3517-S of `millesime` (else
+ * the nearest millésime held; `declarationDesTaxesSurLesVehicules` of the
+ * Ca12 cadre IV module, notice 3517-S-NOT-SD, lines 70B and 70C): the
+ * simplified regime on its yearly return 3517-S, the other regimes on the
+ * annex 3310-A.
+ */
+function filingForm(regime: VehicleTaxVatRegime, millesime: number): '3310-A' | '3517-S' {
+  const held = nearestHeldMillesime(millesime, (m) => holdsMillesime(Ca12IV, m))
+  if (!held) throw new LawNotHeldError('le formulaire de déclaration des taxes sur les véhicules', `${millesime}-01-01`)
+  const law = Ca12IV.declarationDesTaxesSurLesVehicules({ millesimeIn: millesimeIn(Ca12IV, held.millesime, '3517-S-SD'), regimeSimplifieIn: regime === 'simplified' })
+  return FILING_FORMS[law.formulaire.tag]
+}
 
 /**
  * Whether the annex 3310-A filed in `millesime` (else the nearest millésime
@@ -338,8 +351,8 @@ export function vehicleTaxDeclaration(year: number, regime: VehicleTaxVatRegime)
   const next = year + 1
   const periodEnd = `${year}-12-31`
   const period = textInForce(CibsD42148, periodEnd) ? CibsD42148.periodeDeclarative({ dateAppreciationIn: date(periodEnd), regimeIn: FILING_REGIMES[regime](UNIT) }).periode : null
-  const filing = { form: FILING_FORMS[regime] }
   if (period?.tag !== 'Present') return { month: null, label: new LawNotHeldError('la période de déclaration des taxes sur les véhicules (CIBS, art. D. 421-48)', periodEnd).message }
+  const filing = { form: filingForm(regime, next) }
   if (filing.form === '3517-S') {
     return { month: null, label: `Avec la déclaration annuelle de TVA 3517-S (CA12), ${vehicleTaxLines('3517-S', next)}, de l’exercice au cours duquel l’année ${year} s’achève.` }
   }

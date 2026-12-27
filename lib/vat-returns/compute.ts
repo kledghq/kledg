@@ -10,8 +10,8 @@
  * (settlement.ts) books the rounding difference. The totals of each form
  * (CA3 cadre B, CA12 cadres III to VII) and the bases of cadre A of the
  * CA3 come from the scopes of the forms in @kledg/law (`decompteTva` of
- * Ca3_2026_cadre_b, the cadres of Ca12_2026_*, `operationsRealisees` of
- * Ca3_2026_cadre_a, for the millésime of forms.ts); each line Kledg fills is rounded here the
+ * Ca3_cadre_b, the cadres of Ca12_cadre_*, `operationsRealisees` of
+ * Ca3_cadre_a, run on the millésime of forms.ts); each line Kledg fills is rounded here the
  * same way (`roundEuros`) to print it next to its cents.
  *
  * CA3 (3310-CA3-SD):
@@ -101,8 +101,8 @@ import { CA12_LINES, CA3_LINES, VAT_FORMS_MILLESIME, ca12DisposalLineDef, ca12Li
 import type { VatForm } from './periods'
 import { lastSimplifiedReturn } from './regime'
 import { reconstitutedImportBaseCents } from './imports'
-import * as Ca3A from '@kledg/law/Ca3_2026_cadre_a'
-import * as Ca3B from '@kledg/law/Ca3_2026_cadre_b'
+import * as Ca3A from '@kledg/law/Ca3_cadre_a'
+import * as Ca3B from '@kledg/law/Ca3_cadre_b'
 import * as Ca12VI from '@kledg/law/Ca12_cadre_vi'
 import { millesimeIn } from '@/lib/law/millesime'
 import * as Cgi287 from '@kledg/law/Cgi_287'
@@ -649,13 +649,14 @@ const CADRE_A_UNTAXED = ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'F1', 'F2', 'F3', '
 
 /**
  * The bases of cadre A of the CA3 as the form takes them
- * (`operationsRealisees` of Ca3_2026_cadre_a): each rounded to the euro, the form adds nothing there, so a
+ * (`operationsRealisees` of Ca3_cadre_a): each rounded to the euro, the form adds nothing there, so a
  * base typed by the user moves no other line.
  */
 function roundCadreA(lines: VatReturnLine[]): void {
   const byCode = new Map(lines.map((l) => [l.code, l]))
   const cents = (code: string) => byCode.get(code)?.baseCents ?? 0
   const law = Ca3A.operationsRealisees({
+    millesimeIn: millesimeIn(Ca3A, VAT_FORMS_MILLESIME, '3310-CA3-SD'),
     operationsTaxeesIn: CADRE_A_TAXED.map((code) => money(cents(code), code)),
     ligneB5In: money(cents('B5'), 'B5'),
     operationsNonTaxeesIn: CADRE_A_UNTAXED.map((code) => money(cents(code), code)),
@@ -731,10 +732,11 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
   const adjustments = input.adjustments ?? {}
   const group = adjustments.groupMember === true
   const annex = input.vehicleTaxes || input.printedAdvertising ? vehicleTaxAnnex('CA3', input.vehicleTaxes ?? null, positive(adjustments.assimilatedTaxesCents), input.printedAdvertising) : null
-  // Cadre B as the form adds it (`decompteTva` of Ca3_2026_cadre_b): every line rounded to the euro, then 16, 23, 25 or TD, 26
+  // Cadre B as the form adds it (`decompteTva` of Ca3_cadre_b): every line rounded to the euro, then 16, 23, 25 or TD, 26
   // (never above 25), AA and 27 (a group member transfers its credit to the head of the group, CGI art. 1693 ter),
   // X5 (excise credit within line TD), 28, 29, Z5, AB and 32
   const law = Ca3B.decompteTva({
+    millesimeIn: millesimeIn(Ca3B, VAT_FORMS_MILLESIME, '3310-CA3-SD'),
     tvaBruteIn: [...rateRows, ...importRows, l15].map((r, i) => money(r.amountCents ?? 0, `tvaBrute[${i}]`)),
     tvaDeductibleIn: [l19, l20, l21, l22].map((l) => money(l.amountCents ?? 0, l.code)),
     remboursementDemandeIn: money(Math.max(input.refundRequestedCents ?? 0, 0), 'refundRequestedCents'),
