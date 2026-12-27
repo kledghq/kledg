@@ -1004,6 +1004,16 @@ describe('CA12, cadres VI and VII as the form adds them (3517-S-SD 2026, totals 
     expect(line(none, 'VII a').hint).toContain('inférieur à 150')
     expect(none.result).toMatchObject({ refundEuros: 0, creditEuros: 300, refundUnderMinimum: false })
   })
+
+  it('says a request that leaves 0 € on line 50 is not admissible (Ca12_cadre_vii.recevabiliteDeLaDemande)', () => {
+    // VAT due, no credit: the request recorded leaves nothing to refund
+    const due = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries([sale(100_000, 20_000)]), creditCarriedCents: 0, refundRequestedCents: 10_000, periodEnd: '2026-12-31' })
+    expect(line(due, '50').amount ?? 0).toBe(0)
+    expect(due.result).toMatchObject({ refundEuros: 0, refundUnderMinimum: true })
+    // No request: nothing to say
+    const none = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries([sale(100_000, 20_000)]), creditCarriedCents: 0, periodEnd: '2026-12-31' })
+    expect(none.result.refundUnderMinimum).toBe(false)
+  })
 })
 
 describe('what the user types for the period (vat_return_adjustments; notices 3310-NOT-CA3-SD and 3517-S-NOT-SD; GAPS 5, 87, 88)', () => {
