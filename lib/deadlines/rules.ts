@@ -21,7 +21,7 @@
 import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
 import { c3sOf, cryptoDeclarationOf, cryptoFineOf, insurancePremiumTaxOf } from '@/lib/other-taxes/law'
 import { printedAdvertisingReturnOf, printedAdvertisingTaxOf } from '@/lib/other-taxes/printed-advertising'
-import { tgapCalendarOf, tgapInstalmentOf } from '@/lib/other-taxes/tgap-law'
+import { tgapCalendarOf, tgapInstalmentOf, wasteTaxCalendarOf } from '@/lib/other-taxes/tgap-law'
 import { developmentTaxOf, tascomOf, wastelandTaxOf } from '@/lib/premises/law'
 import { businessPurchaseDutyOf, corporateActRegistrationOf, registrationDutyPayerOf, shareTransferDutyOf, vatCessationLaw } from '@/lib/registration-duties/law'
 import * as Cvae1329ac from '@kledg/law/Cvae1329ac_releve'
@@ -820,6 +820,8 @@ const TGAP_2018 = heldOf(tgapCalendarOf({ asOf: '2018-06-01', vatRegime: 'normal
 /** The single instalment of the TGAP from 2020 (décret n° 2020-442, art. 5 to 7): its day at the simplified regime and without VAT. */
 const TGAP_INSTALMENT_SIMPLIFIED = heldOf(tgapInstalmentOf({ asOf: `${SUMMARY_YEAR}-10-01`, year: SUMMARY_YEAR, vatRegime: 'simplified', inflationRate: 0, components: [] }), 'décret n° 2020-442, art. 7')
 const TGAP_INSTALMENT_NONE = heldOf(tgapInstalmentOf({ asOf: `${SUMMARY_YEAR}-10-01`, year: SUMMARY_YEAR, vatRegime: 'none', inflationRate: 0, components: [] }), 'décret n° 2020-442, art. 7')
+/** The return of the taxes on waste (CIBS art. L433-70, L433-103, from 1 March 2026), on the day of the summaries: its sources. */
+const WASTE_CALENDAR = SUMMARY_DAY >= '2026-03-01' ? wasteTaxCalendarOf({ asOf: SUMMARY_DAY, kind: 'storage', regime: 'monthly', periodEnd: SUMMARY_DAY, filingDay: 19 }) : null
 const dayMonthOf = (iso: string) => formatLawDay(iso).replace(/\s\d{4}$/, '')
 const m2 = (n: number) => `${n.toLocaleString('fr-FR').replace(/\s/g, '\u00a0')}\u00a0m²`
 const plain = (list: TextSource[]): DeadlineSource[] => list.map((s) => ({ label: s.label, url: s.url }))
@@ -1445,6 +1447,13 @@ export const RULES = {
     form: 'TGAP',
     summary: `Jusqu'en 2019 (2020 pour les déchets), la TGAP de l'année était payée par ${TGAP_2018.instalmentsDueOn.length} acomptes, les ${TGAP_2018.instalmentsDueOn.map(dayMonthOf).join(', ')}, avant la déclaration annuelle (C. douanes, art. 266 undecies). Depuis, un acompte unique égal aux montants de l'année précédente augmentés du taux d'indexation de l'année (l'inflation, que l'entreprise saisit), payé avec la déclaration de TVA déposée en octobre au régime réel normal, au plus tard le ${dayMonthOf(TGAP_INSTALMENT_SIMPLIFIED.dueBy)} au régime simplifié, le ${dayMonthOf(TGAP_INSTALMENT_NONE.dueBy)} sinon (décret n° 2020-442, art. 5 à 7). Kledg le calcule sur l'activité de l'année précédente saisie sur la page Taxes diverses.`,
     sources: plain([...TGAP_2018.sources, ...TGAP_INSTALMENT_SIMPLIFIED.sources]),
+  },
+  'taxes-dechets': {
+    id: 'taxes-dechets',
+    category: 'taxes',
+    form: 'CIBS',
+    summary: `Depuis le 1er mars 2026, les taxes sur le stockage et sur le traitement thermique des déchets sont déclarées sur la déclaration commune des taxes sur les biens et services de la période du régime de l'entreprise (mois, trimestre, année ou exercice), à la date de cette déclaration, et payées par acomptes fixés par décret (CIBS, art. L433-70, L433-103, L172-3, D161-27 et A161-28). Kledg l'affiche quand des opérations sur les déchets sont saisies sur la page Taxes diverses.`,
+    sources: plain(WASTE_CALENDAR?.sources ?? []),
   },
 } as const satisfies Record<string, DeadlineRule>
 

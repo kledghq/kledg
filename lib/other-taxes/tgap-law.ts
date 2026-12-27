@@ -7,11 +7,8 @@
  * The TGAP is read on the day by Cgi_299, Cgi_299_quater and Cgi_299_septies
  * (the customs code before 31 March 2026, the CGI after, the 2026 rates of the
  * arrêté du 13 décembre 2022 when the code gives none); the tax on waste by
- * Cibs_l433_56 and Cibs_l433_85.
- *
- * LAW-IN-KLEDG: the return of the tax on waste, CIBS art. L433-70 and
- * L433-103 with the period of D161-27 and the due date of A161-28
- * (wasteTaxCalendarOf).
+ * Cibs_l433_56 and Cibs_l433_85, its return and due date by the `calendrier`
+ * of Cibs_l433_70 and Cibs_l433_103 (wasteTaxCalendarOf).
  */
 
 import * as A1013 from '@kledg/law/Arrete_2022_12_13_820130_10_13'
@@ -292,31 +289,26 @@ export function wasteTaxCalendarOf(input: { asOf: string; kind: 'storage' | 'the
   const d = date(asOf)
   const m = input.kind === 'storage' ? L70 : L103
   if (!textInForce(m, asOf)) return null
-  const pay = m.paiement({ dateAppreciationIn: d })
   const G = CibsD16127.Regime
-  const p = optional(CibsD16127.periodeDeclarative({ dateAppreciationIn: d, regimeIn: { monthly: G.Mensuel, quarterly: G.Trimestriel, agricultural: G.Agricole, simplified: G.Simplifie, annual: G.Annuel }[input.regime](UNIT), periodePropreIn: false }).periode)
+  const regimeIn = { monthly: G.Mensuel, quarterly: G.Trimestriel, agricultural: G.Agricole, simplified: G.Simplifie, annual: G.Annuel }[input.regime](UNIT)
+  // The period first, to ask only the inputs the due date of A161-28 needs
+  const p = optional(CibsD16127.periodeDeclarative({ dateAppreciationIn: d, regimeIn, periodePropreIn: false }).periode)
   if (p === null || p.tag === 'PeriodePropre') return null
   const period = ({ MoisCivil: 'calendar_month', TrimestreCivil: 'calendar_quarter', AnneeCivile: 'calendar_year', ExerciceComptable: 'exercice' } as const)[p.tag]
+  const needsDay = input.regime === 'monthly' || input.regime === 'quarterly' || (input.regime === 'agricultural' && period === 'calendar_month')
+  // The day itself (15 to 24) is asserted by A161-28; the deadline settings check the day typed
+  if (needsDay && input.filingDay === undefined) throw new TypeError('filingDay is required for this regime and period')
+  const needsExercice = input.regime === 'simplified' || (input.regime === 'agricultural' && (period === 'calendar_year' || period === 'exercice'))
+  if (needsExercice && input.exerciceEnd === undefined) throw new TypeError('exerciceEnd is required for this regime and period')
+  const calendar = (input.kind === 'storage' ? L70.calendrier : L103.calendrier)({
+    dateAppreciationIn: d,
+    regimeIn,
+    finPeriodeIn: date(input.periodEnd),
+    clotureExerciceIn: date(needsExercice ? input.exerciceEnd! : input.periodEnd),
+    jourA161_29In: integer(needsDay ? input.filingDay! : 15),
+  })
   const sources = [...textSources(asOf, [[input.kind === 'storage' ? 'CIBS, art. L433-70' : 'CIBS, art. L433-103', m]]), CIBS_L172_3, ...textSources(asOf, [['CIBS, art. D161-27', CibsD16127]])]
-  let dueOn: string | null = null
-  if (textInForce(CibsA16128, asOf)) {
-    const needsDay = input.regime === 'monthly' || input.regime === 'quarterly' || (input.regime === 'agricultural' && period === 'calendar_month')
-    // The day itself (15 to 24) is asserted by A161-28; the deadline settings check the day typed
-    if (needsDay && input.filingDay === undefined) throw new TypeError('filingDay is required for this regime and period')
-    const needsExercice = input.regime === 'simplified' || (input.regime === 'agricultural' && (period === 'calendar_year' || period === 'exercice'))
-    if (needsExercice && input.exerciceEnd === undefined) throw new TypeError('exerciceEnd is required for this regime and period')
-    const R = CibsA16128.Regime
-    const P = CibsA16128.Periode
-    const r = CibsA16128.echeanceDeclarative({
-      dateAppreciationIn: d,
-      regimeIn: { monthly: R.MensuelOuTrimestriel, quarterly: R.MensuelOuTrimestriel, agricultural: R.Agricole, simplified: R.Simplifie, annual: R.Annuel }[input.regime](UNIT),
-      periodeIn: { calendar_month: P.MoisCivil, calendar_quarter: P.TrimestreCivil, calendar_year: P.AnneeCivile, exercice: P.AutrePeriode }[period](UNIT),
-      finPeriodeIn: date(input.periodEnd),
-      clotureExerciceIn: date(needsExercice ? input.exerciceEnd! : input.periodEnd),
-      jourA161_29In: integer(needsDay ? input.filingDay! : 15),
-    })
-    dueOn = isoOrNull(r.echeance)
-    sources.push(...textSources(asOf, [['CIBS, art. A161-28', CibsA16128]]))
-  }
-  return { paidByInstalments: pay.parAcomptes, instalmentsByRegulation: pay.parAcomptes, period, dueOn, sources }
+  const dueOn = isoOrNull(calendar.echeance)
+  if (textInForce(CibsA16128, asOf)) sources.push(...textSources(asOf, [['CIBS, art. A161-28', CibsA16128]]))
+  return { paidByInstalments: calendar.parAcomptes, instalmentsByRegulation: calendar.parAcomptes, period, dueOn, sources }
 }

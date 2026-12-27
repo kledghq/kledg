@@ -163,6 +163,8 @@ const REGIMES: Record<string, RegimeOf> = {
   // The TGAP is recovered under the procedures and sanctions of the taxes on turnover (CGI art. 299 septies, II).
   tgap: taxReturn('vat', 'vat'),
   'tgap-acompte': taxPayment('vat'),
+  // The taxes on waste of the CIBS go on the common return of the taxes on goods and services (D161-27): Kledg does not compute their sanctions.
+  'taxes-dechets': other('CIBS, art. L433-70, L433-103 et D161-27 (taxes sur les déchets)'),
   // The last VAT return after a cessation is a VAT return (CGI 287); registration declarations bear the interest and surcharges of CGI 1727 and 1728 on the duty, not computed here yet.
   'tva-cessation': taxReturn('vat', 'vat'),
   'enregistrement-cession-titres': other('CGI, art. 1727 et 1728 (droits d’enregistrement, formulaire 2759)'),

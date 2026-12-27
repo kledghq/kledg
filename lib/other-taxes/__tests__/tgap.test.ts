@@ -128,6 +128,11 @@ describe('tgapYear', () => {
       ['storage', '2026-12-31', '2027-01-19'],
     ])
     expect(monthly.notices.some((n) => n.includes('CIBS, art. L172-3'))).toBe(true)
+    // The deadlines calendar shows each return of the taxes on waste (rule taxes-dechets)
+    expect(tgapDeadlines(monthly).filter((d) => d.ruleId === 'taxes-dechets').map((d) => [d.key, d.legalDate])).toEqual([
+      ['taxes-dechets-thermal-2026-06-30', '2026-07-19'],
+      ['taxes-dechets-storage-2026-12-31', '2027-01-19'],
+    ])
     expect(v.calendar).toMatchObject({ return: 'vat-annual-return', dueOn: '2027-05-05', estimated: true })
   })
 
