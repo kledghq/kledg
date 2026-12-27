@@ -242,6 +242,15 @@ describe('reintegrations and deductions read from the accounts', () => {
     expect(line).toMatchObject({ kind: 'reintegration', origin: 'manual', formLine: '330' })
   })
 
+  it('sets the family credit off the IS left and counts its excess as refunded (CGI art. 199 ter E through 220 G, Cgi_199_ter_e.imputationDuCredit)', () => {
+    // IS of 11 250 €: 11 250 € of the 14 500 € set off, the 3 250 € above it refunded (the total goes negative)
+    const family = { id: 'family-credit', label: 'Crédit d’impôt famille', amountCents: k(14_500), family: true }
+    const c = computeCorporateTax(input({ accountingResultCents: k(62_000), credits: [family] }))
+    expect(c.corporateTaxCents).toBe(k(11_250))
+    expect(c.creditsCents).toBe(k(14_500))
+    expect(c.totalCents).toBe(k(11_250) - k(14_500))
+  })
+
   it('lists the lines in the order of the form', () => {
     const adj: Adjustment = { id: 'x', kind: 'deduction', origin: 'books', label: 'D', amountCents: 100, form: { simplified: '350', normal: 'XG' }, source: null, hint: '' }
     const c = computeCorporateTax(input({ adjustments: [adj, ...bookAdjustments([{ accountId: '695', code: '695', label: '', debitCents: 500, creditCents: 0 }], '2026-12-31')] }))

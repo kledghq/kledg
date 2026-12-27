@@ -212,16 +212,17 @@ function exceptionalCheck(input: NonNullable<CheckInput['exceptional']>): Corpor
     }
   }
   items.push(`Assiette\u00a0: ${euros(result.baseCents)}, moyenne de l’impôt sur les sociétés de l’exercice et de l’exercice précédent. Taux\u00a0: ${percentFr(result.ratePercent)}.`)
-  // LAW-MISSING: the figures the copy prints, 98 % (advance payment), 20 % and 1,2 M€ (shortfall threshold) and the 5 % surcharge: exceptionalContributionPayment applies them and returns the amounts, not the rates (loi n° 2025-127, art. 48, VIII; CGI art. 1731)
   if (schedule) {
-    items.push(`Versement anticipé dû\u00a0: ${euros(schedule.advancePaymentCents)}, 98\u00a0% ${schedule.estimateFrom === 'typed' ? `de l’estimation saisie (${euros(schedule.estimatedCents)})` : 'de la contribution calculée par Kledg, faute d’estimation saisie'}, avec le dernier acompte d’impôt sur les sociétés de l’exercice.`)
+    // The figures of loi n° 2025-127, art. 48, VIII (Loi_2025_127_48.versementAnticipe) and of CGI art. 1731 (Cgi_1731.majoration)
+    const { advancePercent, shortfallPercent, shortfallThresholdCents, surchargePercent } = schedule.figures
+    items.push(`Versement anticipé dû\u00a0: ${euros(schedule.advancePaymentCents)}, ${percentFr(advancePercent)} ${schedule.estimateFrom === 'typed' ? `de l’estimation saisie (${euros(schedule.estimatedCents)})` : 'de la contribution calculée par Kledg, faute d’estimation saisie'}, avec le dernier acompte d’impôt sur les sociétés de l’exercice.`)
     if (schedule.releve2571) items.push(`Relevé d’acompte 2571-SD du dernier acompte de l’exercice${schedule.releve2571.millesime !== schedule.releve2571.requestedMillesime ? ` (millésime ${schedule.releve2571.millesime}, le plus proche connu de Kledg)` : ''}\u00a0: ligne B07 ${euros(schedule.releve2571.b07Cents)}, ligne B08 ${euros(schedule.releve2571.b08Cents)} (case 35 de la page 1), ligne B09 ${schedule.releve2571.b09Cents === null ? 'vide (chiffre d’affaires des entreprises de transport maritime soumises à la taxe au tonnage)' : euros(schedule.releve2571.b09Cents)}.`)
     if (schedule.paidFrom === 'due') {
       items.push(`Versement anticipé non saisi\u00a0: le relevé de solde ne le déduit pas. Saisissez-le dans les lignes ajoutées à la main (versement anticipé de la contribution exceptionnelle). S’il est versé tel quel, le solde sera de ${euros(schedule.balanceCents)} au plus tard le ${formatLawDay(schedule.balanceDue)} (cadre V du 2572-SD).`)
     } else {
       items.push(`Versement anticipé saisi\u00a0: ${euros(schedule.paidCents)}, déduit sur le relevé de solde (ligne V-A07). ${schedule.refundCents > 0 ? `Excédent de ${euros(schedule.refundCents)} remboursé au plus tard le ${formatLawDay(schedule.refundBy)}.` : `Solde de ${euros(schedule.balanceCents)} au plus tard le ${formatLawDay(schedule.balanceDue)}.`}`)
     }
-    if (schedule.shortfallCents > 0) items.push(`Versement anticipé inférieur de ${euros(schedule.shortfallCents)} à 98\u00a0% de la contribution due${schedule.lateInterestAndSurcharge ? '\u00a0: l’écart dépasse 20\u00a0% et 1,2 million d’euros, l’intérêt de retard et la majoration de 5\u00a0% s’appliquent (CGI, art. 1727 et 1731)' : ', sans intérêt de retard ni majoration'}.`)
+    if (schedule.shortfallCents > 0) items.push(`Versement anticipé inférieur de ${euros(schedule.shortfallCents)} à ${percentFr(advancePercent)} de la contribution due${schedule.lateInterestAndSurcharge ? `\u00a0: l’écart dépasse ${percentFr(shortfallPercent)} et ${euros(shortfallThresholdCents)}, l’intérêt de retard et la majoration${surchargePercent === null ? '' : ` de ${percentFr(surchargePercent)}`} s’appliquent (CGI, art. 1727 et 1731)` : ', sans intérêt de retard ni majoration'}.`)
   }
   return {
     id: 'exceptional-contribution',

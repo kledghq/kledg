@@ -11,7 +11,6 @@ import * as Cgi1731b from '@kledg/law/Cgi_1731_b'
 import * as Cgian41990 from '@kledg/law/Cgian4_199_0'
 import { date, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { textSources, type TextSource } from '@/lib/law/text-source'
-import type { Occupancy } from '@/lib/premises/law-missing'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const BOFIP = 'https://bofip.impots.gouv.fr/bofip/'
@@ -86,18 +85,6 @@ export function provisionalCfeRollDate(year: number): string {
 }
 
 /**
- * How a premises the company occupies counts for its CFE: an
- * establishment whose base is the rental value of the premises (a lease, a
- * sublease, owned premises), or a place where the company is taxed on the
- * minimum base only, without premises of its own (a domiciliation, the home
- * of the dirigeant or premises lent for free).
- */
-// LAW-MISSING: the base of a domiciliated company (CGI art. 1647 D, II, 1; BOI-IF-CFE-20-20-40-10 § 70: cotisation minimum au lieu de la domiciliation) and of one working at the home of its dirigeant or in premises lent for free (not settled in the texts held): provisional, minimum base only for domiciliation and free occupancy
-export function cfeBaseKind(occupancy: Occupancy): 'rental-value' | 'minimum-only' {
-  return occupancy === 'domiciliation' || occupancy === 'free' ? 'minimum-only' : 'rental-value'
-}
-
-/**
  * The bounds of the minimum base of the first taxed year (the year after
  * the creation), whose base is halved (CGI art. 1478, II): whether the
  * halving reaches the minimum base set by the commune is not settled in the
@@ -116,7 +103,7 @@ export function firstTaxedYearMinimumRange(range: { floorCents: number; ceilingC
  * say that a CFE on a minimum base whose ceiling is under 3 000 € cannot
  * reach the threshold of the acompte (CGI art. 1679 quinquies).
  */
-// LAW-MISSING: the national average rate of CFE of the year before and the rates of the taxes additionnelles (CGI art. 1636 B septies, IV; 1600; 1641; published each year by the DGFiP, not in @kledg/law): provisional, a CFE at most equal to its base
+// LAW-MISSING: no text gives the figures: the national average rate of CFE of the year before and the rates of the taxes additionnelles (CGI art. 1636 B septies, IV; 1600; 1641) are a yearly publication of the DGFiP, not a legal text a module could hold: provisional, a CFE at most equal to its base
 export const CFE_MAX_RATE_OF_BASE = 1
 
 /**
@@ -152,19 +139,4 @@ export function cfeDeclarationFields(form: 'C' | 'M'): string[] {
     'Exonérations ou réductions demandées',
   ]
   return form === 'C' ? common : [...common.slice(0, 1), 'Établissement concerné et nature du changement (surface, activité, exonération)', ...common.slice(3)]
-}
-
-/**
- * The year whose turnover places a company in a band of the minimum base
- * for the CFE of `year`: the year N-2 (CGI art. 1467 A); for the years
- * right after a creation, whose N-2 precedes it, the first year of activity
- * brought to twelve months (art. 1467 A reserves art. 1478, II, which bases
- * the two years after the creation on the first year of activity; art.
- * 1647 D, I, 1 brings a period of reference of another length to twelve
- * months).
- */
-// LAW-MISSING: the turnover of reference of the cotisation minimum in the two years after the creation (CGI art. 1467 A, 1478 II, 1647 D I 1; not in @kledg/law): provisional, the first year of activity when N-2 precedes the creation
-export function cfeReferenceYear(input: { year: number; creationYear: number | null }): number {
-  const n2 = input.year - 2
-  return input.creationYear !== null && n2 < input.creationYear ? input.creationYear : n2
 }

@@ -699,9 +699,11 @@ export function realEstateYear(year: number, premises: RealEstatePremises[], com
     })
   }
 
-  // Tax on offices, shops, storage and parking in Île-de-France (CGI art. 231 ter), owed by the owner or the holder of a real right on 1 January
-  // LAW-MISSING: the debtor of CGI art. 231 ter, VII (owner or holder of a real right on the premises; not in Cgi_231_ter.taxe): provisional, every premises the company owns on 1 January
-  for (const p of ownedOnJan1.filter((x) => x.realEstate?.idf)) {
+  // Tax on offices, shops, storage and parking in Île-de-France (CGI art. 231 ter): its debtor is the owner or the holder of a
+  // real right on the premises on 1 January (II, Cgi_231_ter.redevable), here the company for the premises it owns that day.
+  // Before the first version held (2024-06-02) no rule: idfOfficeLaw says so below.
+  const idfDebtor = Cgi_231_ter.redevable({ dateAppreciationIn: date(`${year}-01-01`), droitIn: Cgi_231_ter.DroitSurLeLocal.Proprietaire(UNIT), disposeAuPremierJanvierIn: true })
+  for (const p of ownedOnJan1.filter((x) => x.realEstate?.idf && (!idfDebtor.applicable || idfDebtor.redevable))) {
     const idf = p.realEstate?.idf as NonNullable<RealEstate['idf']>
     for (const { key, category } of IDF_CATEGORIES) {
       const surface = idf[key] ?? 0

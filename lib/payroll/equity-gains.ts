@@ -214,7 +214,7 @@ export function equityGainObligations(gain: EquityGainFacts, all: readonly Equit
         final: law.liberatoire,
         withheld: payment.withheld,
         dueDate: payment.dueDate,
-        // LAW-MISSING: the return of the withholding of CGI art. 182 A ter, the 2494-BIS-SD
+        // LABELS: the number of the form of the withholding of CGI art. 182 A ter, the 2494-BIS-SD (Cgi_182_a_ter.retenue gives the rate and the amount, not the form)
         form: '2494-BIS-SD',
         sources: [...textSources(gain.soldOn, [['CGI, art. 182 A ter', Cgi_182_a_ter]]), ...payment.sources],
       }

@@ -10,8 +10,10 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import * as Cgian4_4_j from '@kledg/law/Cgian4_4_j'
+import { date, integer, money } from '@kledg/law/valeurs'
 import { generalExpensesAccounts } from '../law-missing'
-import { bestPaidPersons, EMPTY_INPUTS, generalExpensesStatement, type GeneralExpensesFacts, type PaidPerson } from '../rules'
+import { bestPaidPersons, EMPTY_INPUTS, payRanking, generalExpensesStatement, type GeneralExpensesFacts, type PaidPerson } from '../rules'
 import { parseInputs } from '../schemas'
 import { ORIGIN_TEXT, STATUS_TEXT } from '../labels'
 
@@ -49,8 +51,10 @@ describe('thresholds of CGI ann. IV art. 4 J', () => {
 })
 
 describe('best-paid persons', () => {
-  it('ranks by direct pay plus benefits in kind, then by name', () => {
-    const ranked = bestPaidPersons([person('a', 'Zoé', 10_000), person('b', 'Anne', 10_000), person('c', 'Marc', 9_000, 2_000), person('d', 'Nul', 0)], 5)
+  it('ranks by direct pay plus benefits in kind, then by name (Cgian4_4_j.releveDesFraisGeneraux, classement)', () => {
+    const persons = payRanking([person('a', 'Zoé', 10_000), person('b', 'Anne', 10_000), person('c', 'Marc', 9_000, 2_000), person('d', 'Nul', 0)])
+    const law = Cgian4_4_j.releveDesFraisGeneraux({ dateAppreciationIn: date('2025-12-31'), entrepriseConcerneeIn: true, effectifIn: integer(3), remunerationsIn: persons.map((p, i) => ({ rang: integer(i), montant: money(p.totalCents) })), fraisDeVoyageIn: money(0), vehiculesEtImmeublesIn: money(0), cadeauxIn: money(0), fraisDeReceptionIn: money(0) })
+    const ranked = bestPaidPersons(persons, law.classement)
     expect(ranked.map((p) => [p.rank, p.name, p.totalCents])).toEqual([
       [1, 'Marc', 1_100_000],
       [2, 'Anne', 1_000_000],

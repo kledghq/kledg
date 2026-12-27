@@ -858,7 +858,7 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
   // Family credit (CGI art. 244 quater F): refundable, computed from the expenses and grants typed by base (`Cgi_244_quater_f.creditImpotFamille`)
   const family = context ? familyCreditOf(lines, context.closing) : null
   const familyCreditCents = family?.creditCents ?? 0
-  if (familyCreditCents > 0) credits.push({ id: 'family-credit', label: 'Crédit d’impôt famille (CGI, art. 244 quater F)', amountCents: familyCreditCents })
+  if (familyCreditCents > 0) credits.push({ id: 'family-credit', label: 'Crédit d’impôt famille (CGI, art. 244 quater F)', amountCents: familyCreditCents, family: true })
 
   // Waivers of art. 39, 1, 9°: counted when the text of art. 209, I in force at the closing raises its limit by them (Cgi_209.parametresImputationDeficits).
   let article39Waivers: ManualResult['article39Waivers'] = null

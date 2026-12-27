@@ -351,7 +351,7 @@ function columnOf(year: number, territory: PayrollTaxTerritory, rates: { base: n
     const formBase = territory === 'mainland' ? form.lineA : territory === 'guadeloupe_martinique_reunion' ? form.lineB : form.lineC
     return { A: euros(formBase), A1: euros(form.lineA1), A2: euros(form.lineA2), d0: euros(form.lineD0 + form.lineE + form.lineF), d1: euros(form.lineD1), d2: euros(form.lineD2), gross: euros(form.lineG), afterRatio: euros(form.lineI) }
   }
-  // LAW-MISSING: the lines of the 2502-SD of a millésime other than 2025 and 2026 (bases rounded, each line rounded, rapport applied), notice 2502-SD section C (payrollTax2502 holds those two)
+  // LAW-MISSING: the lines of the 2502-SD of a millésime other than 2025 and 2026 (bases rounded, each line rounded, rapport applied), notice 2502-SD section C (payrollTax2502 holds those two; the other millésimes cannot be downloaded now, impots.gouv.fr in maintenance)
   const A = roundEuro(b.base)
   const A1 = roundEuro(b.first)
   const A2 = roundEuro(b.second)
@@ -488,25 +488,79 @@ function computeBySectors(input: {
   const { year, territory, rates } = input
   let increase = 0
   let regularised = true
-  const totals = { A: 0, A1: 0, A2: 0, d0: 0, d1: 0, d2: 0, gross: 0, afterRatio: 0 }
-  const columns: PayrollTaxColumn[] = []
-  for (const s of input.sectors) {
+  const sectorBases = input.sectors.map((s) => {
     const bases = bracketBases(year, territory, s.employeeBasesCents)
     if (bases.regularisation) increase += bases.regularisation.increaseCents
     else if (bases.base > 0) regularised = false
-    const col = columnOf(year, territory, rates, bases, s.ratioPercent)
+    return bases
+  })
+  const regularisation = territory === 'mainland' && regularised ? { months: HIGHER_RATES_MONTHS, increaseCents: increase } : null
+  const common = input.sectors.find((s) => s.sectorId === null)
+  // The 2502 of the year when @kledg/law holds its form: the columns, their total and lines 14 to 23 (`liquidationParSecteurs`)
+  if (holdsMillesime(Ts2502_declaration, year)) {
+    const zero = money(0)
+    const r = Ts2502_declaration.liquidationParSecteurs({
+      millesimeIn: millesimeIn(Ts2502_declaration, year, '2502-SD'),
+      colonnesIn: input.sectors.map((s, i) => {
+        const b = { baseACents: 0, baseA1Cents: 0, baseA2Cents: 0, baseBCents: 0, baseCCents: 0, ...formBases(territory, sectorBases[i]) }
+        return { baseA: money(b.baseACents, 'baseACents'), baseA1: money(b.baseA1Cents, 'baseA1Cents'), baseA2: money(b.baseA2Cents, 'baseA2Cents'), baseB: money(b.baseBCents, 'baseBCents'), baseC: money(b.baseCCents, 'baseCCents'), pourcentageDImposition: decimal(s.ratioPercent) }
+      }),
+      employeurArticle1679AIn: input.association,
+      acomptesVersesIn: money(Math.max(input.instalmentsPaidCents ?? 0, 0), 'instalmentsPaidCents'),
+      soldeDejaVerseIn: zero,
+      remboursementDejaDemandeIn: zero,
+    })
+    const baseOf = (l: { ligneA: Parameters<typeof cents>[0]; ligneB: Parameters<typeof cents>[0]; ligneC: Parameters<typeof cents>[0] }) => cents(territory === 'mainland' ? l.ligneA : territory === 'guadeloupe_martinique_reunion' ? l.ligneB : l.ligneC)
+    const columns: PayrollTaxColumn[] = input.sectors.map((s, i) => {
+      const l = r.lignesDesColonnes[i]
+      return { sectorId: s.sectorId, label: s.label, baseCents: baseOf(l), firstBracketCents: cents(l.ligneA1), secondBracketCents: cents(l.ligneA2), grossCents: cents(l.ligneG), ratioPercent: s.ratioPercent, afterRatioCents: cents(l.ligneI) }
+    })
+    const surplus = input.surplus
+      ? Ts2502_declaration.excedentDeVersement({
+          millesimeIn: millesimeIn(Ts2502_declaration, year, '2502-SD'),
+          ligneQIn: r.ligneQ,
+          remboursementIn: money(Math.max(input.surplus.refundCents ?? 0, 0), 'refundCents'),
+          imputationIn: money(Math.max(input.surplus.imputationCents ?? 0, 0), 'imputationCents'),
+          reportIn: money(Math.max(input.surplus.carryForwardCents ?? 0, 0), 'carryForwardCents'),
+        })
+      : null
+    // Line J (franchise) takes the whole tax of line I; a nil tax is within the franchise too.
+    const franchise = cents(r.ligneJ) > 0 || cents(r.ligneI) === 0
+    return {
+      baseCents: baseOf(r),
+      firstBracketCents: cents(r.ligneA1),
+      secondBracketCents: cents(r.ligneA2),
+      baseRateHundredths: rates.base,
+      taxBaseCents: cents(r.ligneD0) + cents(r.ligneE) + cents(r.ligneF),
+      taxFirstCents: cents(r.ligneD1),
+      taxSecondCents: cents(r.ligneD2),
+      grossCents: cents(r.ligneG),
+      ratioPercent: common?.ratioPercent ?? 0,
+      afterRatioCents: cents(r.ligneI),
+      franchise,
+      decoteCents: cents(franchise ? r.ligneJ : r.ligneK),
+      afterDecoteCents: cents(r.ligneI) - cents(r.ligneJ) - cents(r.ligneK),
+      abatementCents: cents(r.ligneL),
+      dueCents: cents(r.ligneM),
+      regularisation,
+      columns,
+      balance: {
+        instalmentsPaidCents: cents(r.ligneN),
+        toPayCents: cents(r.ligneP),
+        surplusCents: cents(r.ligneQ),
+        surplusUse: surplus ? { refundCents: cents(surplus.ligne22), imputationCents: cents(surplus.ligne22Bis), carryForwardCents: cents(surplus.ligne23), fullyAllocated: surplus.excedentReparti } : null,
+      },
+    }
+  }
+  // A year whose 2502 @kledg/law does not hold: the columns of the notice (line H) at the rates of the year, lines 14 to 17 on their total
+  const totals = { A: 0, A1: 0, A2: 0, d0: 0, d1: 0, d2: 0, gross: 0, afterRatio: 0 }
+  const columns: PayrollTaxColumn[] = []
+  for (const [i, s] of input.sectors.entries()) {
+    const col = columnOf(year, territory, rates, sectorBases[i], s.ratioPercent)
     for (const k of Object.keys(totals) as Array<keyof typeof totals>) totals[k] += col[k]
     columns.push({ sectorId: s.sectorId, label: s.label, baseCents: col.A, firstBracketCents: col.A1, secondBracketCents: col.A2, grossCents: col.gross, ratioPercent: s.ratioPercent, afterRatioCents: col.afterRatio })
   }
   const relief = reliefOf(year, totals.afterRatio, input.association)
-  // Lines 18 to 23 on the total column. LAW-MISSING: the columns of several sectors of the 2502-SD (payrollTax2502 takes one column), notice 2502-SD, line H: the balance and the use of the surplus are read here
-  const known = holdsMillesime(Ts2502_declaration, year)
-  const paid = roundEuro(Math.max(input.instalmentsPaidCents ?? 0, 0))
-  const surplusCents = Math.max(paid - relief.dueCents, 0)
-  const use = input.surplus
-    ? { refundCents: roundEuro(Math.max(input.surplus.refundCents ?? 0, 0)), imputationCents: roundEuro(Math.max(input.surplus.imputationCents ?? 0, 0)), carryForwardCents: roundEuro(Math.max(input.surplus.carryForwardCents ?? 0, 0)) }
-    : null
-  const common = input.sectors.find((s) => s.sectorId === null)
   return {
     baseCents: totals.A,
     firstBracketCents: totals.A1,
@@ -519,16 +573,9 @@ function computeBySectors(input: {
     ratioPercent: common?.ratioPercent ?? 0,
     afterRatioCents: totals.afterRatio,
     ...relief,
-    regularisation: territory === 'mainland' && regularised ? { months: HIGHER_RATES_MONTHS, increaseCents: increase } : null,
+    regularisation,
     columns,
-    balance: known
-      ? {
-          instalmentsPaidCents: paid,
-          toPayCents: Math.max(relief.dueCents - paid, 0),
-          surplusCents,
-          surplusUse: use ? { ...use, fullyAllocated: !(use.refundCents > 0 && use.imputationCents > 0) && use.refundCents + use.imputationCents + use.carryForwardCents === surplusCents } : null,
-        }
-      : null,
+    balance: null,
   }
 }
 

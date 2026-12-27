@@ -228,6 +228,23 @@ describe('distinct sectors (PAY-119; BOI-TPS-TS-20-30 § 190, notice 2502 line H
     // The regularisation of the higher rates adds the employees of every column
     expect(c.regularisation?.months).toBe(12)
   })
+
+  it('gives lines 18 to 23 of the columns from the form (Ts2502_declaration.liquidationParSecteurs, excedentDeVersement)', () => {
+    const c = computePayrollTax({
+      rules: Y2026,
+      employeeBasesCents: [],
+      ratioPercent: 0,
+      association: false,
+      instalmentsPaidCents: euro(5_000),
+      surplus: { refundCents: euro(739), imputationCents: 0, carryForwardCents: 0 },
+      sectors: [
+        { sectorId: 'fin', label: 'Secteur financier', ratioPercent: 100, employeeBasesCents: [euro(30_000)] },
+        { sectorId: null, label: 'Personnel commun', ratioPercent: 49, employeeBasesCents: [euro(30_000), euro(8_000)] },
+      ],
+    })
+    expect(c.dueCents).toBe(euro(4_261))
+    expect(c.balance).toEqual({ instalmentsPaidCents: euro(5_000), toPayCents: 0, surplusCents: euro(739), surplusUse: { refundCents: euro(739), imputationCents: 0, carryForwardCents: 0, fullyAllocated: true } })
+  })
 })
 
 // CGI art. 231, 2 bis, second paragraph and 5 (LEGIARTI000054370158): "Les taux majorés ne sont pas applicables aux

@@ -22,7 +22,7 @@ import * as Lpf_l102_b from '@kledg/law/Lpf_l102_b'
 import * as Lpf_l47_a from '@kledg/law/Lpf_l47_a'
 import { UNIT, cents, date, integer, money, type Versioned } from '@kledg/law/valeurs'
 import { pcgCitation } from '@/lib/accounting/pcg-labels'
-import { taxRetentionOn } from '@/lib/accounting-procedures/law-missing'
+import { taxRetentionOn } from '@/lib/accounting-procedures/retention'
 import { textSource, versionSource, type TextSource } from '@/lib/law/text-source'
 
 /** Citations used only when @kledg/law holds no version on the day: a version the module holds. */

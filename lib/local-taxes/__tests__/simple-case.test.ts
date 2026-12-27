@@ -24,11 +24,11 @@ import { describe, expect, it } from 'vitest'
 import { computeDeadlines, type DeadlineCompany, type DeadlineInput } from '@/lib/deadlines/engine'
 import { DEFAULT_DEADLINE_SETTINGS, type DeadlineSettings } from '@/lib/deadlines/settings'
 import type { Deadline } from '@/lib/deadlines/types'
-import { cfeMinimum } from '../cfe'
+import { cfeMinimum, cfeReferenceYear } from '../cfe'
 import { checkCfe, cfeBasis, cfeInstalmentNotDueYears } from '../cfe-check'
 import { computeCvae, cvaeDeclaration1330 } from '../cvae'
-import { cfeDeclarationEvents, communeOf, establishmentsOn, type CfePremises } from '../establishments'
-import { cfeBaseKind, cfeChangeForm, cfeDeclarationFields, cfePaymentDeadlines, cfeReferenceYear, firstTaxedYearMinimumRange } from '../law-missing'
+import { cfeBaseKind, cfeDeclarationEvents, communeOf, establishmentsOn, type CfePremises } from '../establishments'
+import { cfeChangeForm, cfeDeclarationFields, cfePaymentDeadlines, firstTaxedYearMinimumRange } from '../law-missing'
 import { cvaeObligation, type CvaeObligationInput } from '../cvae-obligation'
 
 const e = (euros: number) => Math.round(euros * 100)
@@ -78,11 +78,18 @@ describe('establishments from the premises', () => {
     expect(establishmentsOn([DOMICILIATION], '2025-01-01')).toEqual([])
   })
 
-  it('taxes a domiciliation or premises lent for free on the minimum base only', () => {
-    expect(cfeBaseKind('domiciliation')).toBe('minimum-only')
-    expect(cfeBaseKind('free')).toBe('minimum-only')
-    expect(cfeBaseKind('lease')).toBe('rental-value')
-    expect(cfeBaseKind('owned')).toBe('rental-value')
+  it('taxes a domiciliation on the minimum base only, premises lent for free on their rental value (CGI art. 1647 D, II, 1)', () => {
+    expect(cfeBaseKind('domiciliation', '2026-01-01')).toBe('minimum-only')
+    expect(cfeBaseKind('free', '2026-01-01')).toBe('minimum-only')
+    expect(cfeBaseKind('lent', '2026-01-01')).toBe('rental-value')
+    expect(cfeBaseKind('lease', '2026-01-01')).toBe('rental-value')
+    expect(cfeBaseKind('owned', '2026-01-01')).toBe('rental-value')
+  })
+
+  it('taxes a domiciliated company on the rental value when it also disposes of premises in the commune', () => {
+    const lent = premises('lent', { occupancy: 'lent' })
+    expect(establishmentsOn([DOMICILIATION, lent], '2026-06-01').map((x) => x.minimumBaseOnly)).toEqual([false])
+    expect(establishmentsOn([DOMICILIATION], '2026-06-01').map((x) => x.minimumBaseOnly)).toEqual([true])
   })
 })
 

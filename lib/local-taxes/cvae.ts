@@ -98,7 +98,7 @@ import * as Cgi_223 from '@kledg/law/Cgi_223'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import type { CvaePeriod } from './period'
 
-// LAW-MISSING: dispense of an instalment of CVAE of 750 € at most for the years whose relevé 1329-AC @kledg/law does not hold (it holds 2025 and 2026, line 19; no article holds the rule)
+// LAW-MISSING: dispense of an instalment of CVAE of 750 € at most for the years whose relevé 1329-AC @kledg/law does not hold (it holds 2025 and 2026, line 19; no article holds the rule): the other millésimes of the form cannot be downloaded now (impots.gouv.fr in maintenance)
 /**
  * No payment for an instalment of 750 € at most: "Vous êtes dispensé du
  * paiement de l'acompte si celui-ci est inférieur ou égal à 750 €" (forms
@@ -323,7 +323,7 @@ function settlementOfLaw(input: SettlementFigures, wholeValueAddedExempt = false
 
 type LawSettlement = NonNullable<ReturnType<typeof settlementOfLaw>>
 
-// LAW-MISSING: the box layout of the relevé 1329-AC (F = 50 % of E less the dégrèvement, I = F - G - H) for the years @kledg/law holds no relevé of (it holds 2025 and 2026); boxes B to E come from settlementOfLaw (CGI art. 1586 sexies and 1586 quater)
+// LAW-MISSING: the box layout of the relevé 1329-AC (F = 50 % of E less the dégrèvement, I = F - G - H) for the years @kledg/law holds no relevé of (it holds 2025 and 2026; the other millésimes cannot be downloaded now, impots.gouv.fr in maintenance); boxes B to E come from settlementOfLaw (CGI art. 1586 sexies and 1586 quater)
 /** Boxes B to F as `settlementOfLaw` gives them, shared by the liquidation and the instalments. */
 function baseOfLaw(law: LawSettlement, noValueAddedCap = false): Base {
   const capCents = noValueAddedCap ? 0 : (law.capCents ?? 0)

@@ -11,8 +11,8 @@ import * as Lpf_l102_b from '@kledg/law/Lpf_l102_b'
 import { date, int, isoDate } from '@kledg/law/valeurs'
 import { renderMarkdown } from '@/lib/approval/documents/markdown'
 import { buildProcedures, type ProceduresData } from '../build-procedures'
-import { proceduresDocument, proceduresTopics, taxRetentionWithTransition } from '../law-missing'
-import { retentionSchedule } from '../retention'
+import { proceduresDocument, proceduresTopics } from '../law-missing'
+import { retentionSchedule, taxRetentionWithTransition } from '../retention'
 
 const YEARS = [
   { id: 'fy25', year: 2025, startDate: '2025-01-01', endDate: '2025-12-31' },
@@ -69,7 +69,7 @@ describe('retention schedule of each fiscal year (C. com. L123-22, LPF L102 B)',
   it('keeps the period of the version of its day for a document whose period expired before 2027', () => {
     const own = Lpf_l102_b.conservation({ dateAppreciationIn: date('2020-12-31') })
     expect(isoDate(own.finDeConservation) <= '2027-01-01').toBe(true)
-    expect(taxRetentionWithTransition({ asOf: '2020-12-31' })).toMatchObject({ version: 'Lpfl102b2017_03_31', years: int(own.dureeAnnees), keepUntil: isoDate(own.finDeConservation), sources: [{ label: 'LPF, art. L102 B, I (version 2017-2021)' }] })
+    expect(taxRetentionWithTransition({ asOf: '2020-12-31', readOn: '2026-12-14' })).toMatchObject({ version: 'Lpfl102b2017_03_31', years: int(own.dureeAnnees), keepUntil: isoDate(own.finDeConservation), sources: [{ label: 'LPF, art. L102 B, I (version 2017-2021)' }] })
   })
 
   it('reads the version of LPF L102 B in force on the closing day for a year closed from 2027', () => {

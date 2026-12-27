@@ -82,6 +82,7 @@ import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import * as Cgi_1668 from '@kledg/law/Cgi_1668'
 import * as Cgi_1668_d from '@kledg/law/Cgi_1668_d'
 import * as Cgi_1681_septies from '@kledg/law/Cgi_1681_septies'
+import * as Cgi_1731 from '@kledg/law/Cgi_1731'
 import * as Cgi_219 from '@kledg/law/Cgi_219'
 import * as Cgi_235_ter_zc from '@kledg/law/Cgi_235_ter_zc'
 import * as Cgian3_359 from '@kledg/law/Cgian3_359'
@@ -89,6 +90,7 @@ import * as Cgian3_366_l from '@kledg/law/Cgian3_366_l'
 import * as Loi_2025_127_48 from '@kledg/law/Loi_2025_127_48'
 import { UNIT, absent, cents, date, integer, isoDate, money, percentOf, present, textInForce } from '@kledg/law/valeurs'
 import { formatEuros } from '@/lib/utils/law-format'
+import { addIsoDays } from '@/lib/utils/date'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { corporateTaxAsFiled, dureeOf, largeCompanyTurnoverCents, lastAcompteFloor, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
 import { heldScope, LawNotHeldError } from '@/lib/law/held'
@@ -824,6 +826,12 @@ export interface ExceptionalContributionSchedule {
   shortfallCents: number
   lateInterestAndSurcharge: boolean
   /**
+   * The figures the text applies (`Loi_2025_127_48.versementAnticipe`): the share of the estimate paid in advance (98 %),
+   * the shortfall above which interest and surcharge apply (20 % of the contribution and 1,2 M€), and the surcharge of
+   * CGI art. 1731 on a sum paid late (5 %, `Cgi_1731.majoration`; null when no version is held that day).
+   */
+  figures: { advancePercent: number; shortfallPercent: number; shortfallThresholdCents: number; surchargePercent: number | null }
+  /**
    * The lines of the relevé 2571-SD of the last acompte of the exercice the advance payment is paid with
    * (`releveDAcompte` of the 2571 modules): B07 the contribution estimated, B08 its 98 % (box 35 of page 1), B09 the turnover of a
    * shipping company under the tonnage tax (CGI art. 209-0 B) and whether it exceeds 1 milliard € (null, the line
@@ -862,8 +870,21 @@ export function exceptionalContributionSchedule(asOf: string, dueCents: number, 
     refundBy: isoDate(paid.dateLimiteRestitution),
     shortfallCents: cents(paid.insuffisance),
     lateInterestAndSurcharge: paid.interetEtMajoration,
+    figures: {
+      advancePercent: percentOf(paid.tauxVersementAnticipe),
+      shortfallPercent: percentOf(paid.seuilInsuffisanceProportion),
+      shortfallThresholdCents: cents(paid.seuilInsuffisanceMontant),
+      surchargePercent: surchargePercentOn(isoDate(paid.dateLimiteSolde)),
+    },
     releve2571: exceptionalReleveLines(asOf, estimatedCents),
   }
+}
+
+/** The rate of the surcharge of CGI art. 1731, 1 on a sum paid after `dueOn` (`Cgi_1731.majoration`); null when no version is held that day. */
+function surchargePercentOn(dueOn: string): number | null {
+  if (textInForce(Cgi_1731, dueOn) === null) return null
+  const r = Cgi_1731.majoration({ dateAppreciationIn: date(dueOn), versementIn: Cgi_1731.Versement.ImpositionAutreQueLArticle1730(UNIT), dateLimiteIn: date(dueOn), datePaiementIn: date(addIsoDays(dueOn, 1)), montantIn: money(0), depotTardifAvecPaiementIntegralIn: false, inexactsDePlusDuDixiemeIn: false })
+  return r.concerne ? percentOf(r.taux) : null
 }
 
 /**

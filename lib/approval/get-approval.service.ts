@@ -16,7 +16,8 @@ import { cents, date, money, UNIT, int, textInForce } from '@kledg/law/valeurs'
 import * as Cgi_243_bis from '@kledg/law/Cgi_243_bis'
 import { classDigit, isListedOn, roleAccountOn } from '@/lib/accounting/pcg-labels'
 import { sumptuaryExpensesOf } from '@/lib/corporate-tax/load-corporate-tax.service'
-import { eligibleToDividendAllowance } from '@/lib/corporate-tax/law-missing'
+import { eligibleToDividendAllowance } from '@/lib/dividends/law'
+import { LawNotHeldError } from '@/lib/law/held'
 import { parseBeneficiaries } from '@/lib/dividends/schemas'
 import { ValidationError } from '@/lib/accounting/errors'
 import { equityOfBalances } from '@/lib/accounting/equity-accounts'
@@ -344,18 +345,27 @@ async function prefillFromBooks(companyId: string, context: ApprovalContext, det
   const recall = textInForce(Cgi_243_bis, recallDay) ? Cgi_243_bis.rappelDividendes({ dateAppreciationIn: date(recallDay), dividendesDistribuesIn: money(0), revenusEligiblesIn: money(0) }) : null
   if (next.priorDividends == null && recall && next.shareCategories.length <= 1) {
     const years = Array.from({ length: int(recall.exercicesARappeler) }, (_, i) => context.fiscalYear.year - 1 - i)
-    const held = await prisma.fiscalYear.findMany({ where: { companyId, year: { in: years } }, select: { id: true, year: true, startDate: true } })
+    const held = await prisma.fiscalYear.findMany({ where: { companyId, year: { in: years } }, select: { id: true, year: true, startDate: true, endDate: true } })
     const earliest = held.reduce<Date | null>((min, y) => (min === null || y.startDate < min ? y.startDate : min), null)
     const founded = context.company.foundedOn ?? null
     const complete = held.length === years.length || (held.length > 0 && founded !== null && earliest !== null && day(earliest) <= founded)
     if (complete) {
       const distributions = await prisma.dividendDistribution.findMany({ where: { companyId, fiscalYearId: { in: held.map((y) => y.id) } }, select: { fiscalYearId: true, beneficiaries: true }, take: 50 })
       const yearOf = new Map(held.map((y) => [y.id, y.year]))
+      const endOf = new Map(held.map((y) => [y.year, day(y.endDate)]))
+      // The eligible part on the closing day of the exercice; unknown (asked) before the first version of art. 158 held
+      const eligibleOf = (list: ReturnType<typeof parseBeneficiaries>, year: number): number | null => {
+        try {
+          return list.filter((b) => eligibleToDividendAllowance(b, endOf.get(year) ?? `${year}-12-31`)).reduce((s, b) => s + b.grossCents, 0)
+        } catch (error) {
+          if (error instanceof LawNotHeldError) return null
+          throw error
+        }
+      }
       next.priorDividends = years.map((year) => {
         const ofYear = distributions.filter((d) => yearOf.get(d.fiscalYearId) === year).flatMap((d) => parseBeneficiaries(d.beneficiaries))
         const amountCents = ofYear.reduce((s, b) => s + b.grossCents, 0)
-        const eligibleCents = ofYear.filter((b) => eligibleToDividendAllowance(b)).reduce((s, b) => s + b.grossCents, 0)
-        return { year, amountCents, eligibleCents: amountCents > 0 ? eligibleCents : null, byCategory: [] }
+        return { year, amountCents, eligibleCents: amountCents > 0 ? eligibleOf(ofYear, year) : null, byCategory: [] }
       })
       prefilled.priorDividends = true
     }

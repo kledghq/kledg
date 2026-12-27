@@ -149,7 +149,7 @@ function feeWithholdingOf(input: { asOf: string; kind: NonResidentFeeKind; gross
 
 /** Departments of France with their own ISO code (taxed as France): Guadeloupe, Martinique, Guyane, La Réunion, Mayotte. */
 const FRANCE = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT'])
-// LAW-MISSING: the States of the EEA outside the Union with an administrative assistance agreement with France (CGI 182 B, I bis): provisional Iceland, Norway, Liechtenstein
+// LAW-MISSING: the States of the EEA outside the Union with an administrative assistance agreement with France (CGI 182 B, I bis): @kledg/law holds neither the EEA agreement nor the tax conventions: provisional Iceland, Norway, Liechtenstein
 const EEA_OUTSIDE_EU = new Set(['IS', 'NO', 'LI'])
 
 /** The supplier's country: its address, else the prefix of its VAT number; null when neither says. */

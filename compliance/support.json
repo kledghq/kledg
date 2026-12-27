@@ -32,9 +32,9 @@
     "accounting": {
      "state": "supported",
      "tagged": true,
-     "rules": 200,
+     "rules": 201,
      "counts": {
-      "calls": 150,
+      "calls": 151,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -68,9 +68,9 @@
     "corporate-tax": {
      "state": "supported",
      "tagged": true,
-     "rules": 139,
+     "rules": 141,
      "counts": {
-      "calls": 121,
+      "calls": 123,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -122,9 +122,9 @@
     "local-taxes": {
      "state": "supported",
      "tagged": true,
-     "rules": 49,
+     "rules": 51,
      "counts": {
-      "calls": 43,
+      "calls": 45,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -308,9 +308,9 @@
     "accounting": {
      "state": "supported",
      "tagged": true,
-     "rules": 200,
+     "rules": 201,
      "counts": {
-      "calls": 150,
+      "calls": 151,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -344,9 +344,9 @@
     "corporate-tax": {
      "state": "supported",
      "tagged": true,
-     "rules": 165,
+     "rules": 168,
      "counts": {
-      "calls": 147,
+      "calls": 150,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -398,9 +398,9 @@
     "local-taxes": {
      "state": "supported",
      "tagged": true,
-     "rules": 71,
+     "rules": 73,
      "counts": {
-      "calls": 64,
+      "calls": 66,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -728,9 +728,9 @@
     "accounting": {
      "state": "supported",
      "tagged": true,
-     "rules": 200,
+     "rules": 201,
      "counts": {
-      "calls": 150,
+      "calls": 151,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -764,9 +764,9 @@
     "corporate-tax": {
      "state": "supported",
      "tagged": true,
-     "rules": 165,
+     "rules": 168,
      "counts": {
-      "calls": 147,
+      "calls": 150,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -818,9 +818,9 @@
     "local-taxes": {
      "state": "supported",
      "tagged": true,
-     "rules": 71,
+     "rules": 73,
      "counts": {
-      "calls": 64,
+      "calls": 66,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -1149,9 +1149,9 @@
     "accounting": {
      "state": "supported",
      "tagged": true,
-     "rules": 200,
+     "rules": 201,
      "counts": {
-      "calls": 150,
+      "calls": 151,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -1189,9 +1189,9 @@
     "corporate-tax": {
      "state": "supported",
      "tagged": true,
-     "rules": 165,
+     "rules": 168,
      "counts": {
-      "calls": 147,
+      "calls": 150,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -1245,9 +1245,9 @@
     "local-taxes": {
      "state": "supported",
      "tagged": true,
-     "rules": 71,
+     "rules": 73,
      "counts": {
-      "calls": 64,
+      "calls": 66,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -1580,9 +1580,9 @@
     "accounting": {
      "state": "supported",
      "tagged": true,
-     "rules": 200,
+     "rules": 201,
      "counts": {
-      "calls": 150,
+      "calls": 151,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -1616,9 +1616,9 @@
     "corporate-tax": {
      "state": "supported",
      "tagged": true,
-     "rules": 165,
+     "rules": 168,
      "counts": {
-      "calls": 147,
+      "calls": 150,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -1672,9 +1672,9 @@
     "local-taxes": {
      "state": "supported",
      "tagged": true,
-     "rules": 71,
+     "rules": 73,
      "counts": {
-      "calls": 64,
+      "calls": 66,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -2007,9 +2007,9 @@
     "accounting": {
      "state": "supported",
      "tagged": true,
-     "rules": 198,
+     "rules": 199,
      "counts": {
-      "calls": 148,
+      "calls": 149,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -2043,9 +2043,9 @@
     "corporate-tax": {
      "state": "supported",
      "tagged": true,
-     "rules": 51,
+     "rules": 53,
      "counts": {
-      "calls": 37,
+      "calls": 39,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -2099,9 +2099,9 @@
     "local-taxes": {
      "state": "supported",
      "tagged": true,
-     "rules": 49,
+     "rules": 51,
      "counts": {
-      "calls": 43,
+      "calls": 45,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -2406,9 +2406,9 @@
     "accounting": {
      "state": "supported",
      "tagged": true,
-     "rules": 200,
+     "rules": 201,
      "counts": {
-      "calls": 150,
+      "calls": 151,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -2444,9 +2444,9 @@
     "corporate-tax": {
      "state": "supported",
      "tagged": true,
-     "rules": 165,
+     "rules": 168,
      "counts": {
-      "calls": 147,
+      "calls": 150,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -2498,9 +2498,9 @@
     "local-taxes": {
      "state": "supported",
      "tagged": true,
-     "rules": 71,
+     "rules": 73,
      "counts": {
-      "calls": 64,
+      "calls": 66,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -2830,9 +2830,9 @@
     "accounting": {
      "state": "supported",
      "tagged": true,
-     "rules": 200,
+     "rules": 201,
      "counts": {
-      "calls": 150,
+      "calls": 151,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -2870,9 +2870,9 @@
     "corporate-tax": {
      "state": "supported",
      "tagged": true,
-     "rules": 165,
+     "rules": 168,
      "counts": {
-      "calls": 147,
+      "calls": 150,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -2926,9 +2926,9 @@
     "local-taxes": {
      "state": "supported",
      "tagged": true,
-     "rules": 71,
+     "rules": 73,
      "counts": {
-      "calls": 64,
+      "calls": 66,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -3261,9 +3261,9 @@
     "accounting": {
      "state": "supported",
      "tagged": true,
-     "rules": 200,
+     "rules": 201,
      "counts": {
-      "calls": 150,
+      "calls": 151,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -3297,9 +3297,9 @@
     "corporate-tax": {
      "state": "supported",
      "tagged": true,
-     "rules": 165,
+     "rules": 168,
      "counts": {
-      "calls": 147,
+      "calls": 150,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -3351,9 +3351,9 @@
     "local-taxes": {
      "state": "supported",
      "tagged": true,
-     "rules": 71,
+     "rules": 73,
      "counts": {
-      "calls": 64,
+      "calls": 66,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -3683,9 +3683,9 @@
     "accounting": {
      "state": "supported",
      "tagged": true,
-     "rules": 198,
+     "rules": 199,
      "counts": {
-      "calls": 148,
+      "calls": 149,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -3721,9 +3721,9 @@
     "corporate-tax": {
      "state": "supported",
      "tagged": true,
-     "rules": 51,
+     "rules": 53,
      "counts": {
-      "calls": 37,
+      "calls": 39,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -3777,9 +3777,9 @@
     "local-taxes": {
      "state": "supported",
      "tagged": true,
-     "rules": 49,
+     "rules": 51,
      "counts": {
-      "calls": 43,
+      "calls": 45,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -4065,9 +4065,9 @@
     "accounting": {
      "state": "supported",
      "tagged": true,
-     "rules": 200,
+     "rules": 201,
      "counts": {
-      "calls": 150,
+      "calls": 151,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -4103,9 +4103,9 @@
     "corporate-tax": {
      "state": "supported",
      "tagged": true,
-     "rules": 165,
+     "rules": 168,
      "counts": {
-      "calls": 147,
+      "calls": 150,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -4159,9 +4159,9 @@
     "local-taxes": {
      "state": "supported",
      "tagged": true,
-     "rules": 71,
+     "rules": 73,
      "counts": {
-      "calls": 64,
+      "calls": 66,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -4479,9 +4479,9 @@
     "accounting": {
      "state": "supported",
      "tagged": true,
-     "rules": 198,
+     "rules": 199,
      "counts": {
-      "calls": 148,
+      "calls": 149,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -4515,9 +4515,9 @@
     "corporate-tax": {
      "state": "supported",
      "tagged": true,
-     "rules": 51,
+     "rules": 53,
      "counts": {
-      "calls": 37,
+      "calls": 39,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -4571,9 +4571,9 @@
     "local-taxes": {
      "state": "supported",
      "tagged": true,
-     "rules": 49,
+     "rules": 51,
      "counts": {
-      "calls": 43,
+      "calls": 45,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -4866,9 +4866,9 @@
     "accounting": {
      "state": "supported",
      "tagged": true,
-     "rules": 198,
+     "rules": 199,
      "counts": {
-      "calls": 148,
+      "calls": 149,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -4902,9 +4902,9 @@
     "corporate-tax": {
      "state": "supported",
      "tagged": true,
-     "rules": 51,
+     "rules": 53,
      "counts": {
-      "calls": 37,
+      "calls": 39,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -4958,9 +4958,9 @@
     "local-taxes": {
      "state": "supported",
      "tagged": true,
-     "rules": 49,
+     "rules": 51,
      "counts": {
-      "calls": 43,
+      "calls": 45,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -5253,9 +5253,9 @@
     "accounting": {
      "state": "supported",
      "tagged": true,
-     "rules": 200,
+     "rules": 201,
      "counts": {
-      "calls": 150,
+      "calls": 151,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -5291,9 +5291,9 @@
     "corporate-tax": {
      "state": "supported",
      "tagged": true,
-     "rules": 165,
+     "rules": 168,
      "counts": {
-      "calls": 147,
+      "calls": 150,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -5347,9 +5347,9 @@
     "local-taxes": {
      "state": "supported",
      "tagged": true,
-     "rules": 71,
+     "rules": 73,
      "counts": {
-      "calls": 64,
+      "calls": 66,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -5681,9 +5681,9 @@
     "accounting": {
      "state": "supported",
      "tagged": true,
-     "rules": 198,
+     "rules": 199,
      "counts": {
-      "calls": 148,
+      "calls": 149,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -5717,9 +5717,9 @@
     "corporate-tax": {
      "state": "supported",
      "tagged": true,
-     "rules": 51,
+     "rules": 53,
      "counts": {
-      "calls": 37,
+      "calls": 39,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
@@ -5773,9 +5773,9 @@
     "local-taxes": {
      "state": "supported",
      "tagged": true,
-     "rules": 50,
+     "rules": 52,
      "counts": {
-      "calls": 44,
+      "calls": 46,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,

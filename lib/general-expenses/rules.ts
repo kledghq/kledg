@@ -195,17 +195,20 @@ export interface GeneralExpensesStatement {
 const euros = (amountCents: number) => formatEuros(Math.round(amountCents / 100) * 100)
 
 /**
- * The best-paid persons: highest total first, then by name (ties keep a stable order). Used when @kledg/law holds
- * no 2067-SD of the millésime; otherwise the form ranks them (`releveDeFraisGeneraux`, by column 5).
+ * The best-paid persons of CGI ann. IV art. 4 J, 1° (`Cgian4_4_j.releveDesFraisGeneraux`, `classement`): highest total
+ * first, ties in the order given, the persons with pay in the order of their name (`payRanking`). Used when @kledg/law
+ * holds no 2067-SD of the millésime; otherwise the form ranks them (`releveDeFraisGeneraux`, by column 5).
  */
-// LAW-MISSING: the ranking of the best-paid persons of CGI ann. IV art. 4 J, 1° for a millésime the Releve2067 modules do not hold (it holds 2026): provisional, by direct pay and benefits in kind, as column 5 of the form when Kledg has no allowances nor reimbursements
-export function bestPaidPersons(persons: PaidPerson[], count: number): BestPaidPerson[] {
+export function bestPaidPersons(ranked: readonly (PaidPerson & { totalCents: number })[], classement: readonly Cgian4_4_j.PersonneClassee[]): BestPaidPerson[] {
+  return [...classement].sort((a, b) => int(a.place) - int(b.place)).map((c) => ({ ...ranked[int(c.rang)], rank: int(c.place) }))
+}
+
+/** The persons with pay, by name: the order of `rang` in `Cgian4_4_j.releveDesFraisGeneraux` (ties broken by name), their total direct pay and benefits in kind. */
+export function payRanking(persons: readonly PaidPerson[]): Array<PaidPerson & { totalCents: number }> {
   return persons
     .map((p) => ({ ...p, totalCents: p.directPayCents + p.benefitsInKindCents }))
     .filter((p) => p.totalCents > 0)
-    .sort((a, b) => b.totalCents - a.totalCents || a.name.localeCompare(b.name, 'fr'))
-    .slice(0, count)
-    .map((p, i) => ({ ...p, rank: i + 1 }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
 }
 
 const pick = (entered: number | null, books: number) => (entered !== null ? { cents: entered, origin: 'entered' as const } : { cents: books, origin: 'books' as const })
@@ -216,14 +219,14 @@ export function generalExpensesStatement(facts: GeneralExpensesFacts): GeneralEx
   const gifts = pick(facts.inputs.giftsCents, facts.books.giftsCents)
   const reception = pick(facts.inputs.receptionCents, facts.books.receptionCents)
   const vehicles = facts.inputs.vehiclesAndPropertyCents
-  const totals = facts.persons.map((p) => p.directPayCents + p.benefitsInKindCents).filter((cents) => cents > 0)
+  const ranked = payRanking(facts.persons)
   const notHeld: GeneralExpensesStatement = { status: 'not-held', thresholds: null, bestPaid: [], form: null, unattributedPayCents: 0, categories: [], reasons: [], returnStatements: null }
   if (!textInForce(Cgian4_4_j, facts.closing)) return notHeld
   const r = Cgian4_4_j.releveDesFraisGeneraux({
     dateAppreciationIn: date(facts.closing),
     entrepriseConcerneeIn: true,
     effectifIn: integer(Math.max(0, Math.trunc(facts.employees)), 'employees'),
-    remunerationsIn: totals.map((c, i) => ({ rang: integer(i), montant: money(c, `payCents[${i}]`) })),
+    remunerationsIn: ranked.map((p, i) => ({ rang: integer(i), montant: money(p.totalCents, `payCents[${i}]`) })),
     fraisDeVoyageIn: money(travel.cents, 'travelCents'),
     vehiculesEtImmeublesIn: money(vehicles ?? 0, 'vehiclesAndPremisesCents'),
     cadeauxIn: money(gifts.cents, 'giftsCents'),
@@ -246,12 +249,12 @@ export function generalExpensesStatement(facts: GeneralExpensesFacts): GeneralEx
   }
 
   const form = form2067Of(facts, gifts.cents, reception.cents)
-  const bestPaid = form ? bestPaidOfForm(facts.persons, form) : bestPaidPersons(facts.persons, thresholds.persons)
+  const bestPaid = form ? bestPaidOfForm(facts.persons, form) : bestPaidPersons(ranked, r.classement)
   const totalPay = cents(r.totalMieuxRemunerees)
   const highest = bestPaid[0]?.totalCents ?? 0
   const payslipDirect = facts.persons.reduce((sum, p) => sum + p.directPayCents, 0)
   const unattributedPayCents = Math.max(0, facts.booksPayCents - payslipDirect)
-  const paidCount = totals.length
+  const paidCount = ranked.length
 
   const line = (category: GeneralExpensesCategory, amountCents: number, thresholdCents: number, exceeded: boolean, origin: CategoryOrigin, upperBound = false): CategoryLine => {
     const frame = titles.get(category)
