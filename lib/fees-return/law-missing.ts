@@ -64,7 +64,7 @@ export type FeeNature = 'fees' | 'commissions' | 'brokerage' | 'rebates' | 'dire
 /** The ids of the columns Kledg fills, in the order of the form (colonnesDeLEtat). */
 export const FEE_NATURES = ['fees', 'commissions', 'brokerage', 'rebates', 'directorsFees', 'authorRights', 'inventorRights', 'other', 'benefitsInKind', 'allowances'] as const satisfies readonly FeeNature[]
 
-// LAW-IN-KLEDG: the words of each column of the état, as printed on the form (DAS2-T-SD, zones 4 to 9)
+// LABELS: the words of each column of the état, as printed on the form (DAS2-T-SD, zones 4 to 9)
 const NATURE_COLUMNS: Record<Nature['tag'], { nature: FeeNature; label: string }> = {
   HonorairesEtVacations: { nature: 'fees', label: 'Honoraires et vacations' },
   Commissions: { nature: 'commissions', label: 'Commissions' },

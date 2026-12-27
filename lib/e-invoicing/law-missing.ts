@@ -14,7 +14,7 @@
  * (Cgian2_242_nonies_o and p) and their due days (Cgian4_41_septies_m and
  * p). The wordings of the texts the modules name by enumeration cases (the
  * mentions, formats, data, statuses and categories) are held here, word for
- * word (LAW-IN-KLEDG).
+ * word (LABELS).
  *
  * Local, because no text holds them (CGI ann. IV art. 41 septies C, H and J
  * send to the EN 16931 standard and the DGFiP's external specifications):
@@ -232,7 +232,7 @@ export const MENTION_BUSINESS_TERMS: Record<ReformMentionId, string> = {
   debitsOption: 'BT-8 et note BT-22',
 }
 
-// LAW-IN-KLEDG: the words of CGI ann. II art. 242 nonies A, I, 1°, 7° bis, 8° bis and 11° bis for each mention the module names.
+// LABELS: the words of CGI ann. II art. 242 nonies A, I, 1°, 7° bis, 8° bis and 11° bis for each mention the module names.
 const REFORM_MENTIONS: Record<Cgian2242noniesA.MentionAjoutee['tag'], { id: ReformMentionId; paragraph: string; label: string }> = {
   NumeroDIdentificationDuClient: {
     id: 'customerSiren',
@@ -306,7 +306,7 @@ export function billingFrameworkCode(input: { issueDate: string; goods: boolean;
   return `${FRAMEWORK_LETTER[code]}${input.deposit ? '4' : '1'}`
 }
 
-// LAW-IN-KLEDG: the words of CGI ann. IV art. 41 septies D, I and II for each datum the module names.
+// LABELS: the words of CGI ann. IV art. 41 septies D, I and II for each datum the module names.
 const INVOICE_DATA: Record<Cgian441septiesD.Donnee['tag'], { id: string; label: string }> = {
   SirenAssujetti: { id: 'sellerSiren', label: "Numéro d'identification mentionné au premier alinéa de l'article R. 123-221 du code de commerce (SIREN)-assujetti" },
   TvaAssujettiOuAssujettiUnique: { id: 'sellerVatNumber', label: "Numéro individuel d'identification prévu à l'article 286 ter du code général des impôts (n° TVA intracommunautaire)-assujetti ou assujetti unique" },
@@ -399,7 +399,7 @@ export const NO_DISCOUNT_MENTION = 'Pas d’escompte pour paiement anticipé.'
 /** The specification identifier (BT-24) of an invoice at the EN 16931 profile: the standard's, not a text's. */
 export const EN16931_SPECIFICATION_ID = 'urn:cen.eu:en16931:2017'
 
-// LAW-IN-KLEDG: the names of the formats of CGI ann. IV art. 41 septies C for each case the module names.
+// LABELS: the names of the formats of CGI ann. IV art. 41 septies C for each case the module names.
 const FORMATS: Record<Cgian441septiesC.FormatDeFacture['tag'], { id: EInvoiceFormat; label: string }> = {
   Cii: { id: 'cii', label: '« Cross Industry Invoice » CII (UN/CEFACT)' },
   Ubl: { id: 'ubl', label: '« Universal Business Language » (UBL)' },
@@ -593,7 +593,7 @@ export type TransactionCategory = (typeof TRANSACTION_CATEGORIES)[number]
  */
 export const TRANSACTION_CATEGORY_CODES: Record<EReportingTransactionCategory, TransactionCategory> = { goods: 'TLB1', services: 'TPS1', notLocatedInFrance: 'TNT1', margin: 'TMA1' }
 
-// LAW-IN-KLEDG: the words of CGI ann. II art. 242 nonies M, I, 4°, a to d for each category the module names.
+// LABELS: the words of CGI ann. II art. 242 nonies M, I, 4°, a to d for each category the module names.
 const CATEGORIES: Record<Cgian2242noniesM.CategorieDeTransaction['tag'], { id: EReportingTransactionCategory; label: string }> = {
   LivraisonsDeBiensSoumises: { id: 'goods', label: 'Livraisons de biens soumises à la taxe sur la valeur ajoutée' },
   PrestationsDeServicesSoumises: { id: 'services', label: 'Prestations de services soumises à la taxe sur la valeur ajoutée' },
