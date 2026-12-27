@@ -11,7 +11,7 @@
  * frame C and counts only in the global turnover.
  */
 
-// LAW-IN-KLEDG: the lines of frame C and their labels as printed on the form (cerfa 10443*17, cadre C)
+// LABELS: the lines of frame C and their labels as printed on the form (cerfa 10443*17, cadre C)
 export const TRAINING_REPORT_C_LINES = [
   { line: '1', label: 'des entreprises pour la formation de leurs salariés' },
   { line: 'a', label: 'des contrats d’apprentissage' },

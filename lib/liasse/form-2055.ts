@@ -59,7 +59,7 @@ export interface Form2055Input {
   answers?: LiasseAnswers
 }
 
-// LAW-IN-KLEDG: the headings of the origins of the columns of cadre B of the 2055-SD, as the form prints them
+// LABELS: the headings of the origins of the columns of cadre B of the 2055-SD, as the form prints them
 const DEROGATORY_ORIGINS = {
   DifferentielDeDureeEtAutres: 'Différentiel de durée et autres',
   ModeDegressif: 'Mode dégressif',

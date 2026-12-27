@@ -82,7 +82,7 @@ export interface SmeStatementView {
 /** A condition of CGI 199 terdecies-0 A, I, A, 1° (a to c) and C (1° to 10°), as the état individuel lists them. */
 export type SmeSubscriptionCondition = Cgi_199_terdecies_0_a.Condition['tag']
 
-// LAW-IN-KLEDG: the short labels of the conditions of CGI art. 199 terdecies-0 A, I, A and C, after the text (not in the Catala).
+// LABELS: the short labels of the conditions of CGI art. 199 terdecies-0 A, I, A and C, after the text (not in the Catala).
 const CONDITION_LABELS: Record<SmeSubscriptionCondition, string> = {
   A1a: 'Souscription en numéraire au capital initial de la société (A, 1°, a)',
   A1b: 'Souscription à une augmentation de capital d’une société dont le souscripteur n’est ni associé ni actionnaire (A, 1°, b)',

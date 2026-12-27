@@ -91,7 +91,7 @@ export function fecSens(value: string | undefined): Lpf_a47_a_1.ValeurDeSens {
   return tag ? Lpf_a47_a_1.ValeurDeSens[tag](UNIT) : Lpf_a47_a_1.ValeurDeSens.AutreValeur(UNIT)
 }
 
-// LAW-IN-KLEDG: the characters of a date and of a number of the FEC (LPF art. A47 A-1, XII 2° and 4°): Catala has no
+// TECHNICAL: the characters of a date and of a number of the FEC (LPF art. A47 A-1, XII 2° and 4°): Catala has no
 // strings, so Kledg cuts the digits out of the zone; the law reads them (`dateAAAAMMJJ`, `valeurNumerique`).
 
 /** A date AAAAMMJJ, no separator, that is a calendar day (XII 4°, `Lpf_a47_a_1.dateAAAAMMJJ` read on `asOf`, default today). */

@@ -10,7 +10,7 @@
 /** A table whose lines the modules give with their accounts. */
 export type LinesTable = '2033-D' | '2055' | '2056' | '2057' | '2058-C'
 
-// LAW-IN-KLEDG: the label of each line of the 2033-D-SD (cadre I), 2055-SD (cadre C), 2056-SD, 2057-SD and 2058-C-SD (renseignements divers) as the forms of 2025 and 2026 print it; the modules name the lines only
+// LABELS: the label of each line of the 2033-D-SD (cadre I), 2055-SD (cadre C), 2056-SD, 2057-SD and 2058-C-SD (renseignements divers) as the forms of 2025 and 2026 print it; the modules name the lines only
 const LINE_LABELS: Record<LinesTable, Record<string, string>> = {
   "2033-D": {
     "AmortissementsDerogatoires": "Amortissements dérogatoires",

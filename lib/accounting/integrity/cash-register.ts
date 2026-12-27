@@ -145,7 +145,8 @@ function fineOf(asOf: string): { perSoftwareCents: number; complyWithinDays: num
 interface AttestationField { id: string; label: string; optional?: boolean }
 interface AttestationPart { part: 1 | 2; filledBy: 'publisher' | 'user'; signedBy: string; fields: AttestationField[]; statement: string }
 
-// LAW-IN-KLEDG: the model of the publisher's attestation (BOI-LETTRE-000242, doctrine) and the penalty of a false one (C. pén. art. 441-1): no Catala holds them.
+// DOCTRINE: the model of the publisher's attestation (BOI-LETTRE-000242), no Catala holds it.
+// LAW-IN-KLEDG: the penalty of a false attestation (C. pén. art. 441-1, three years and 45 000 €), law no module of @kledg/law holds.
 /**
  * The model of the individual attestation of the publisher of a cash
  * register software (BOI-LETTRE-000242, in force from 25 March 2026,

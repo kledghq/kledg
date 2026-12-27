@@ -51,7 +51,7 @@ const contributionRateOf = (c: WordingContext): string => {
   return c.contributionRate
 }
 
-// LAW-IN-KLEDG: the wording printed on each box of the 1329-DEF-SD (2024, 2025) and of the relevé 1329-AC-SD (2025, 2026), quoted from the forms, keyed by the letter of @kledg/law (the modules give no labels); which boxes a millésime has, their line and nature come from the law (casesDeLaDeclaration, casesDuReleve)
+// LABELS: the wording printed on each box of the 1329-DEF-SD (2024, 2025) and of the relevé 1329-AC-SD (2025, 2026), quoted from the forms, keyed by the letter of @kledg/law (the modules give no labels); which boxes a millésime has, their line and nature come from the law (casesDeLaDeclaration, casesDuReleve)
 const CA_WORDING = {
   A1: 'Montant du CA de la période de référence',
   A2: 'Montant du CA réel si la période de référence est différente de 12 mois',

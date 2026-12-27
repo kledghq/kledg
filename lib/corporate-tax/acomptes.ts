@@ -201,7 +201,7 @@ export function referenceTax(reference: FiledReference, asOf: string): number {
 }
 
 /** The lines of the relevé 2571-SD an acompte is computed on. */
-// LAW-IN-KLEDG: the names of lines A01, A02 and A04 of the relevé 2571-SD (aide au calcul)
+// LABELS: the names of lines A01, A02 and A04 of the relevé 2571-SD (aide au calcul)
 export const ACOMPTE_LINES = { a01: 'A01', a02: 'A02', a04: 'A04' } as const
 
 /** Lines A01, A02 and A04 of the aide au calcul of the relevé 2571-SD: each base and each amount in whole euros. */

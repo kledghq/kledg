@@ -84,7 +84,7 @@ function firstFrom(versions: readonly Versions[]): string | null {
   return days.length ? days.reduce((a, b) => (b < a ? b : a)) : null
 }
 
-// LAW-IN-KLEDG: the agreements Kledg holds (C. trav. art. L2261-2), their name, their text on KALI (KALICONT), the
+// PRODUCT: the agreements Kledg holds (C. trav. art. L2261-2), their name, their text on KALI (KALICONT), the
 // classification fields of their grid, and the modules of each clause: IDCC 1486 (Syntec: salaires minimaux, CCN
 // art. 15, 18, 19 of 1987 and 4.2, 4.5 of the avenant n° 46, accord du 22 juin 1999 chap. II art. 3 and 4.4), IDCC
 // 1979 (HCR: salaires) and IDCC 2216 (commerce alimentaire: salaires). The spans come from the modules' versions.

@@ -653,7 +653,7 @@ const EQUITY_STATEMENT = (() => {
   return { dueDate: isoDate(r.dateLimite), sources: [heldTextSource('CGI, ann. III, art. 38 septdecies', Cgian3_38_septdecies, WITHHOLDING_DAY)] }
 })()
 /** The 2257-SD (CGI art. 223 quinquies B) and the 2083-SD (CGI art. 242 sexies), on an exercice closed on 31 December. */
-// LAW-IN-KLEDG: the numbers of the forms 2257-SD (CGI art. 223 quinquies B) and 2083-SD (CGI art. 242 sexies, model of CGI ann. III art. 46 quaterdecies Y), not in the Catala
+// LABELS: the numbers of the forms 2257-SD (CGI art. 223 quinquies B) and 2083-SD (CGI art. 242 sexies, model of CGI ann. III art. 46 quaterdecies Y), not in the Catala
 const TRANSFER_PRICING_RETURN = { form: '2257-SD', applicable: true as const, sources: [heldTextSource('CGI, art. 223 quinquies B', Cgi_223_quinquies_b, '2026-12-31')] }
 const OVERSEAS_DECLARATION = { form: '2083-SD', applicable: true as const, sources: [heldTextSource('CGI, art. 242 sexies', Cgi_242_sexies, '2026-12-31')] }
 /** The payment of the taxe sur les actifs non professionnels (CGI art. 235 ter C, V and VII; CGI art. 1668, 2) of the first exercice it concerns, closed on 31 December 2026. */
