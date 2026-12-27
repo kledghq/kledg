@@ -11,12 +11,13 @@
  * Kledg decides from the activity the company declares (Informations,
  * secteur d'activité): a construction company supplies its materials, its
  * works are goods (FD, 214); any other company's works are services (FG,
- * 218): `classementDesTravaux` of the module F2050_2026_2052 gives the heading.
+ * 218): `classementDesTravaux` of the module F2050_2052 (millésime 2026) gives the heading.
  * The default layout is created that way; the user can still move the
  * accounts in the layout editor.
  */
 
-import { classementDesTravaux } from '@kledg/law/F2050_2026_2052'
+import { classementDesTravaux, millesimesDeClassementDesTravaux } from '@kledg/law/F2050_2052'
+import { millesimeIn } from '@/lib/law/millesime'
 import type { DefaultIncomeStatementConfigEntry } from './default-pcg-config-complete-2026'
 
 const WORKS_ACCOUNTS = ['704', '7094'] as const
@@ -27,12 +28,15 @@ const WORKS_ACCOUNTS = ['704', '7094'] as const
  */
 const WORKS_LINES_2033B = { goods: '214', services: '218' } as const
 
+/** The millésime of the forms of the default layouts. */
+const LAYOUT_MILLESIME = 2026
+
 /** Sectors whose works supply the materials (construction, building trades): Kledg's reading of the declared activity. */
 const WORKS_AS_GOODS_SECTORS = new Set(['construction'])
 
 /** The heading of the works sold (`classementDesTravaux`, millésime 2026): the boxes of the 2052-SD and the line of the 2033-B-SD. */
 function worksHeading(suppliesLabourAndMaterials: boolean): { heading: 'goods' | 'services'; codes: ReadonlySet<string> } {
-  const r = classementDesTravaux({ fournitMainDOeuvreEtMateriauxIn: suppliesLabourAndMaterials })
+  const r = classementDesTravaux({ millesimeIn: millesimeIn({ millesimesDisponibles: millesimesDeClassementDesTravaux }, LAYOUT_MILLESIME, '2052-SD'), fournitMainDOeuvreEtMateriauxIn: suppliesLabourAndMaterials })
   const heading = r.rubrique.tag === 'ProductionVendueDeBiens' ? 'goods' : 'services'
   return { heading, codes: new Set([...r.cases.map((c) => c.tag.replace(/^Case/, '')), WORKS_LINES_2033B[heading]]) }
 }

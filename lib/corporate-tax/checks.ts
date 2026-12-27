@@ -62,8 +62,8 @@
  *   missing one (`Cgi_54_septies.etatDeSuivi` and `registre`, `Cgi_1763.amendeDocument`).
  */
 
-import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
-import * as F2058B2026 from '@kledg/law/F2050_2026_2058_b'
+import type * as F2033D from '@kledg/law/F2033_2033_d'
+import type * as F2058B from '@kledg/law/F2050_2058_b'
 import * as Cgi1763 from '@kledg/law/Cgi_1763'
 import * as Cgi201 from '@kledg/law/Cgi_201'
 import { integrationFiscale, Nature as TaxGroupNature } from '@kledg/law/Pcg_1221_69'
@@ -94,8 +94,8 @@ import { nonProfessionalAssetsFigures, passiveSharePercent, type NonProfessional
  * name them (notices 2033-NOT-SD and 2032-NOT-SD).
  */
 type LineOf<K> = K extends `ligne${infer L}` ? L : never
-const DEFICITS_CARRIED_2033D = '870' satisfies LineOf<keyof F2033D2026.DeficitsReportables>
-const DEFICITS_CARRIED_2058B = 'YK' satisfies Uppercase<LineOf<keyof F2058B2026.SuiviDesDeficits>>
+const DEFICITS_CARRIED_2033D = '870' satisfies LineOf<keyof F2033D.DeficitsReportables>
+const DEFICITS_CARRIED_2058B = 'YK' satisfies Uppercase<LineOf<keyof F2058B.SuiviDesDeficits>>
 
 /** The lines of the 2033-B-SD and 2058-A-SD where an excess of depreciation is added back (`liasseAdjustmentLine`), "318" and "WE" in 2026. */
 function excessDepreciationLinesFr(closingDate: string): string {

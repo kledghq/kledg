@@ -19,23 +19,34 @@ import * as CssL1367 from '@kledg/law/Securite_sociale_l136_7'
 import * as CssL1368 from '@kledg/law/Securite_sociale_l136_8'
 import { UNIT, absent, cents, date, decimalOf, int, integer, isoDate, money, present, textInForce } from '@kledg/law/valeurs'
 import { textSources, type TextSource } from '@/lib/law/text-source'
-import { formulaire as form2777 } from '@kledg/law/Rcm2777_2026_declaration'
-import { formulaire as form2561 } from '@kledg/law/Ifu2561_2026_feuillet'
+import * as Rcm2777 from '@kledg/law/Rcm2777_declaration'
+import * as Ifu2561 from '@kledg/law/Ifu2561_feuillet'
+import { formulaireOf, holdsMillesime } from '@/lib/law/millesime'
 
-// LAW-IN-KLEDG: the millésimes of the 2777-SD held (2026, Rcm2777_2026_declaration), with the form and its notice (from its `formulaire`)
-export const FORM_2777_SOURCES: Record<number, TextSource[]> = {
-  2026: [
-    { label: `Formulaire ${form2777.form} (cerfa n° ${form2777.cerfa}), 01-2026`, url: form2777.url },
-    { label: `Notice 2777-NOT-SD (n° ${form2777.notice}), 01-2024`, url: form2777.noticeUrl },
-  ],
+/** Whether @kledg/law holds the 2777-SD of the millésime (`millesimesDisponibles` of Rcm2777_declaration). */
+export const holds2777 = (millesime: number): boolean => holdsMillesime(Rcm2777, millesime)
+
+/** Whether @kledg/law holds the IFU 2561 of the millésime (`millesimesDisponibles` of Ifu2561_feuillet). */
+export const holds2561 = (millesime: number): boolean => holdsMillesime(Ifu2561, millesime)
+
+/** The 2777-SD of the millésime and its notice (`formulaires` of Rcm2777_declaration); empty when it is not held. */
+export function form2777Sources(millesime: number): TextSource[] {
+  const form = formulaireOf(Rcm2777.formulaires, millesime)
+  if (!form) return []
+  return [
+    { label: `Formulaire ${form.form} (cerfa n° ${form.cerfa}), millésime ${form.millesime}`, url: form.url },
+    { label: `Notice 2777-NOT-SD (n° ${form.notice})`, url: form.noticeUrl },
+  ]
 }
 
-// LAW-IN-KLEDG: the millésimes of the IFU 2561 held (2026, Ifu2561_2026_feuillet), with the form and its notice (from its `formulaire`)
-export const FORM_2561_SOURCES: Record<number, TextSource[]> = {
-  2026: [
-    { label: `Formulaire ${form2561.form} (cerfa n° ${form2561.cerfa}), 2026`, url: form2561.url },
-    { label: `Notice 2561-NOT (n° ${form2561.notice})`, url: form2561.noticeUrl },
-  ],
+/** The IFU 2561 of the millésime and its notice (`formulaires` of Ifu2561_feuillet); empty when it is not held. */
+export function form2561Sources(millesime: number): TextSource[] {
+  const form = formulaireOf(Ifu2561.formulaires, millesime)
+  if (!form) return []
+  return [
+    { label: `Formulaire ${form.form} (cerfa n° ${form.cerfa}), millésime ${form.millesime}`, url: form.url },
+    { label: `Notice 2561-NOT (n° ${form.notice})`, url: form.noticeUrl },
+  ]
 }
 
 /** The last day to ask the exemption from the prélèvement forfaitaire for the payments of the year of `asOf` (CGI art. 242 quater), and whether `requestedOn` is in time; null when the article holds no rule that day. */

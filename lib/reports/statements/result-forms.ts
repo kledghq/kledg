@@ -20,23 +20,34 @@
  * cents, without rounding.
  */
 
-import * as F2053_2025 from '@kledg/law/F2050_2025_2053'
-import * as F2053_2026 from '@kledg/law/F2050_2026_2053'
 import * as F2033BForm from '@kledg/law/F2033_2033_b'
 import * as F2052Form from '@kledg/law/F2050_2052'
 import * as F2053Form from '@kledg/law/F2050_2053'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
-import { cents, money, type Money } from '@kledg/law/valeurs'
+import { absent, cents, money, optional, present, type Money } from '@kledg/law/valeurs'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { FORM_2033B, FORM_2052_2053 } from './official-boxes'
 
-// LAW-IN-KLEDG: `beneficeOuPerte` of the 2053-SD, each millésime held (2025 and 2026) to its module, and the boxes of the 2052-SD it takes (FR, GF, GH, GI, GP, GU; liasse 2050 cerfa 15949): its inputs differ by millésime (HD and HH are boxes it takes in 2026 and totals it gives in 2025), F2050_2053 does not dispatch it
-const T2053_FROM_2052 = ['FR', 'GH', 'GP', 'GF', 'GI', 'GU'] as const
 /** The boxes of the 2053-SD the table takes on a millésime (`casesDuTableau` of the 2053 module, the amount boxes). */
 const boxes2053 = (millesime: number) =>
   F2053Form.casesDuTableau({ millesimeIn: millesimeIn(F2053Form, millesime, '2053-SD') })
     .cases.filter((c) => c.role.tag === 'Montant')
     .map((c) => c.caseDuTableau.tag)
+/**
+ * `beneficeOuPerte` of the 2053-SD on a millésime (F2050_2053), with the boxes of the table and of the 2052-SD
+ * it takes (`casesDu2052`: FR, GF, GH, GI, GP, GU); HD and HH are given as boxes on the millésimes whose table takes them.
+ */
+function beneficeOuPerte(millesime: number, b: ReturnType<typeof reader>) {
+  const takes = new Set<string>(boxes2053(millesime))
+  const optional = (box: string) => (takes.has(box) ? present(b.one(box)) : absent)
+  return F2053Form.beneficeOuPerte({
+    millesimeIn: millesimeIn(F2053Form, millesime, '2053-SD'),
+    ligneFrIn: b.one('FR'), ligneGhIn: b.one('GH'), ligneGpIn: b.one('GP'), ligneGfIn: b.one('GF'), ligneGiIn: b.one('GI'), ligneGuIn: b.one('GU'),
+    ligneHaIn: b.one('HA'), ligneHbIn: b.one('HB'), ligneHcIn: b.one('HC'), ligneHeIn: b.one('HE'), ligneHfIn: b.one('HF'), ligneHgIn: b.one('HG'),
+    ligneHdIn: optional('HD'), ligneHhIn: optional('HH'),
+    ligneHjIn: b.one('HJ'), ligneHkIn: b.one('HK'),
+  })
+}
 /** The boxes of the 2033-B-SD, cadre A, `resultatComptable` takes one by one (its inputs ligne280In to ligne306In). */
 const B33_OTHER = ['280', '290', '294', '300', '306'] as const
 
@@ -104,16 +115,13 @@ const TABLES: ReadonlyArray<{ name: string } & Table> = [
   {
     name: '2053-SD',
     held: (m) => holdsMillesime(F2053Form, m),
-    takes: (m) => new Set<string>([...T2053_FROM_2052, ...boxes2053(m)]),
+    takes: (m) => new Set<string>([...beneficeOuPerte(m, reader({})).casesDu2052.map(boxOf), ...boxes2053(m)]),
     read: (m, boxes): Record<string, number> => {
-      const b = reader(boxes)
-      const common = { ligneFrIn: b.one('FR'), ligneGhIn: b.one('GH'), ligneGpIn: b.one('GP'), ligneGfIn: b.one('GF'), ligneGiIn: b.one('GI'), ligneGuIn: b.one('GU'), ligneHjIn: b.one('HJ'), ligneHkIn: b.one('HK') }
-      if (m !== 2026) {
-        const r = F2053_2025.beneficeOuPerte({ ...common, ligneHaIn: b.one('HA'), ligneHbIn: b.one('HB'), ligneHcIn: b.one('HC'), ligneHeIn: b.one('HE'), ligneHfIn: b.one('HF'), ligneHgIn: b.one('HG') })
-        return { HD: euros(r.ligneHd), HH: euros(r.ligneHh), HI: euros(r.ligneHi), HL: euros(r.ligneHl), HM: euros(r.ligneHm), HN: euros(r.ligneHn) }
-      }
-      const r = F2053_2026.beneficeOuPerte({ ...common, ligneHdIn: b.one('HD'), ligneHhIn: b.one('HH') })
-      return { HI: euros(r.ligneHi), HL: euros(r.ligneHl), HM: euros(r.ligneHm), HN: euros(r.ligneHn) }
+      const r = beneficeOuPerte(m, reader(boxes))
+      // HD and HH: boxes the table takes on some millésimes (2026), totals it gives on others (2025)
+      const totals = { HD: optional(r.totalHd), HH: optional(r.totalHh) }
+      const given = Object.fromEntries(Object.entries(totals).flatMap(([box, total]) => (total === null ? [] : [[box, euros(total)]])))
+      return { ...given, HI: euros(r.ligneHi), HL: euros(r.ligneHl), HM: euros(r.ligneHm), HN: euros(r.ligneHn) }
     },
   },
   {

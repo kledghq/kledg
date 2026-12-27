@@ -13,12 +13,13 @@ import type { CorporateTaxComputation, CorporateTaxRegime } from './compute'
 import { CORPORATE_TAX_SOURCES, type CorporateTaxSource } from './sources'
 import * as Cgi219 from '@kledg/law/Cgi_219'
 import * as Cgi220quinquies from '@kledg/law/Cgi_220_quinquies'
-import * as Rad2039_2027 from '@kledg/law/Rad2039_2027_declaration'
+import * as Rad2039 from '@kledg/law/Rad2039_declaration'
 import { cents, date, isoDate, money, percentOf, UNIT } from '@kledg/law/valeurs'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
 import { releve2571Rates } from './acomptes'
 import { applyRate, carryBackCap, corporateTaxRates, inForce, largeCompanyTurnoverCents, LawNotHeldError, mulDivRound, nonProfitAcompteTurnoverCents, parentSubsidiaryNonProfitThresholds, parentSubsidiaryThresholdBp, roundTaxToEuro } from './rules'
 import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 
 export const FORM_TITLES: Record<CorporateTaxRegime, string> = {
   simplified: 'Déclaration 2065-SD et tableau 2033-B-SD (régime simplifié)',
@@ -159,9 +160,6 @@ export interface CarryBackForm {
  * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053560738);
  * BOI-IS-DEF-20-10 § 180.
  */
-// LAW-IN-KLEDG: the millésimes of the 2039-SD held (2027), each to its module
-const DECLARATION_2039: Record<number, typeof Rad2039_2027.declaration> = { 2027: Rad2039_2027.declaration }
-
 export function carryBackForm2039(
   carryBack: CorporateTaxComputation['carryBack'],
   closing: string,
@@ -187,9 +185,10 @@ export function carryBackForm2039(
   const credits = { normal: roundTaxToEuro(applyRate(excluded.normal, rates.normalBp), previous.closingDate), reduced: roundTaxToEuro(applyRate(excluded.reduced, rates.reducedBp), previous.closingDate) }
   // The form of the year after the closing, else the nearest one held (said in `millesime`)
   const year = Number(closing.slice(0, 4)) + 1
-  const heldMillesime = nearestHeldMillesime(year, (millesime) => millesime in DECLARATION_2039)
+  const heldMillesime = nearestHeldMillesime(year, (millesime) => holdsMillesime(Rad2039, millesime))
   const r = heldMillesime
-    ? DECLARATION_2039[heldMillesime.millesime]({
+    ? Rad2039.declaration({
+        millesimeIn: millesimeIn(Rad2039, heldMillesime.millesime, '2039-SD'),
         dateClotureIn: date(closing),
         beneficeNormalIn: money(previous.normalProfitCents, 'normalProfitCents'),
         distributionsNormalIn: money(distributed.normal, 'distributed.normal'),
@@ -208,7 +207,7 @@ export function carryBackForm2039(
       })
     : null
   const euros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
-  const columnOf = (c: Rad2039_2027.Colonne, l13: Parameters<typeof cents>[0], l14: Parameters<typeof cents>[0]) => ({
+  const columnOf = (c: Rad2039.Colonne, l13: Parameters<typeof cents>[0], l14: Parameters<typeof cents>[0]) => ({
     line6: euros(c.ligne6), line7: euros(c.ligne7), line9: euros(c.ligne9), line10: euros(c.ligne10),
     line11: euros(c.ligne11), line12: euros(c.ligne12), line13: euros(l13), line14: euros(l14),
   })

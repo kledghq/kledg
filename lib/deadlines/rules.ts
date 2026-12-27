@@ -25,7 +25,6 @@ import { tgapCalendarOf, tgapInstalmentOf } from '@/lib/other-taxes/tgap-law'
 import { developmentTaxOf, tascomOf, wastelandTaxOf } from '@/lib/premises/law'
 import { businessPurchaseDutyOf, corporateActRegistrationOf, registrationDutyPayerOf, shareTransferDutyOf, vatCessationLaw } from '@/lib/registration-duties/law'
 import * as Cvae1329ac from '@kledg/law/Cvae1329ac_releve'
-import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { cents as centsOf, money, date, integer, isoDate, textInForce, cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, UNIT, type Versioned, absent, cents, decimal, optional, percentOf, decimal as lawDecimal, decimalOf, int } from '@kledg/law/valeurs'
 import * as Cgi240 from '@kledg/law/Cgi_240'
@@ -545,7 +544,7 @@ const CGI_1586_SEPTIES = { label: `CGI, art. 1586 septies (pas de CVAE de ${euro
 const CGI_1600 = { label: 'CGI, art. 1600, III (taxe additionnelle à la CVAE)', url: `${LEGIFRANCE}LEGIARTI000053562172` }
 const FORM_1329_AC = {
   label: 'impots.gouv.fr : relevé d’acompte 1329-AC-SD 2026',
-  url: Cvae1329ac2026.formulaire.noticeUrl,
+  url: Cvae1329ac.formulaires[2026].noticeUrl,
 }
 const BOI_CVAE_DECLA = { label: 'BOI-CVAE-DECLA-10 (déclaration 1330-CVAE)', url: `${BOFIP}1091-PGP.html/identifiant=BOI-CVAE-DECLA-10-20240424` }
 const LF_2025_ART_62 = {

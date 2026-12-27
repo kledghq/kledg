@@ -21,7 +21,6 @@ import * as Cgi_158 from '@kledg/law/Cgi_158'
 import * as Cgi219 from '@kledg/law/Cgi_219'
 import { date, integer, money, percentOf, textInForce, UNIT, absent, present } from '@kledg/law/valeurs'
 import { DureeExercice } from '@kledg/law/Cgi_219'
-import * as F2065_2026 from '@kledg/law/F2065_2026_2065'
 import * as F2065 from '@kledg/law/F2065_2065'
 import * as F2065Bis from '@kledg/law/F2065_2065_bis'
 import { RegimeDImposition, Visa } from '@kledg/law/F2065_2065_types'
@@ -34,8 +33,8 @@ import { formatBp } from '@/lib/utils/law-format'
 import { addressLine, type CompanyIdentity } from './capital'
 import { amount, cell, check, field, flag, lawEuros, manual, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseSection } from './cells'
 
-// LAW-IN-KLEDG: cadre F (CES) of the 2065-SD, printed from the millésime 2026 only: `contributionExceptionnelleGrandesEntreprises` of the 2065-SD 2026, which F2065_2065 does not dispatch
-const F2065_CES: Record<number, { contributionExceptionnelleGrandesEntreprises: typeof F2065_2026.contributionExceptionnelleGrandesEntreprises }> = { 2026: { contributionExceptionnelleGrandesEntreprises: F2065_2026.contributionExceptionnelleGrandesEntreprises } }
+/** Cadre F (CES) of the 2065-SD: the millésimes that hold `contributionExceptionnelleGrandesEntreprises` (`millesimesDeContributionExceptionnelleGrandesEntreprises` of F2065_2065). */
+const F2065_CES = { millesimesDisponibles: F2065.millesimesDeContributionExceptionnelleGrandesEntreprises }
 
 export interface CoverInput {
   regime: CorporateTaxRegime
@@ -96,9 +95,9 @@ function exceptionalContributionCell(closing: string, figures: CoverInput['excep
   }
   const millesime = liasseMillesimeOf(closing)
   // No fallback to another millésime: the contribution is temporary, its rates and the exercices it covers are those of the loi de finances of each year
-  const cesModule = F2065_CES[millesime]
-  if (!cesModule) return manual(null, CES_LABEL, `Kledg ne tient pas ce cadre du formulaire 2065-SD du millésime ${millesime}\u00a0: la contribution, temporaire, suit la loi de finances de chaque année, Kledg ne la calcule pas sur le formulaire d'une autre année. Remplissez-le à la main d'après la notice 2065-SD de l'année.`)
-  const r = cesModule.contributionExceptionnelleGrandesEntreprises({
+  if (!holdsMillesime(F2065_CES, millesime)) return manual(null, CES_LABEL, `Kledg ne tient pas ce cadre du formulaire 2065-SD du millésime ${millesime}\u00a0: la contribution, temporaire, suit la loi de finances de chaque année, Kledg ne la calcule pas sur le formulaire d'une autre année. Remplissez-le à la main d'après la notice 2065-SD de l'année.`)
+  const r = F2065.contributionExceptionnelleGrandesEntreprises({
+    millesimeIn: millesimeIn(F2065_CES, millesime, '2065-SD, cadre F'),
     chiffreDAffairesExerciceIn: money(turnoverCents, 'turnoverCents'),
     chiffreDAffairesExercicePrecedentIn: money(previousTurnoverCents, 'previousTurnoverCents'),
     impotExerciceIn: money(corporateTaxCents, 'corporateTaxCents'),

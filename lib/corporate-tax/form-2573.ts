@@ -34,16 +34,18 @@
 import type { TextSource } from '@/lib/law/text-source'
 import * as Cgi1668 from '@kledg/law/Cgi_1668'
 import * as Cgi220quinquies from '@kledg/law/Cgi_220_quinquies'
-import * as Remb2573_2026 from '@kledg/law/Remb2573_2026_demande'
+import * as Remb2573 from '@kledg/law/Remb2573_demande'
+import * as Remb2573Types from '@kledg/law/Remb2573_demande_types'
 import { UNIT, cents, date, decimal, integer, isoDate, money } from '@kledg/law/valeurs'
 import { formatLawDay } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
+import { formulaireOf, holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { inForce } from './rules'
 
 /** The case of a claim on the 2573-SD (`CasDeRemboursement`). */
 type Form2573Case = 'notRefundable' | 'nonReportableRefundable' | 'periodExpired' | 'immediateRefund' | 'immediateRefundInDifficulty'
 
-const CASES: Record<Remb2573_2026.CasDeRemboursement['tag'], Form2573Case> = {
+const CASES: Record<Remb2573Types.CasDeRemboursement['tag'], Form2573Case> = {
   NonRemboursable: 'notRefundable',
   NonReportableRestituable: 'nonReportableRefundable',
   ReportablePeriodeEchue: 'periodExpired',
@@ -51,15 +53,10 @@ const CASES: Record<Remb2573_2026.CasDeRemboursement['tag'], Form2573Case> = {
   RestitutionImmediateEntrepriseEnDifficulte: 'immediateRefundInDifficulty',
 }
 
-// LAW-IN-KLEDG: the millésimes of the 2573-SD held (2026), each to its module, with the form
-const DEMANDE_2573: Record<number, { demande: typeof Remb2573_2026.demande; NatureDeLaCreance: typeof Remb2573_2026.NatureDeLaCreance; Motif: typeof Remb2573_2026.Motif; Procedure: typeof Remb2573_2026.Procedure; sources: TextSource[] }> = {
-  2026: {
-    demande: Remb2573_2026.demande,
-    NatureDeLaCreance: Remb2573_2026.NatureDeLaCreance,
-    Motif: Remb2573_2026.Motif,
-    Procedure: Remb2573_2026.Procedure,
-    sources: [{ label: `Formulaire ${Remb2573_2026.formulaire.form} (cerfa n° ${Remb2573_2026.formulaire.cerfa}) et ses précisions, page 3`, url: Remb2573_2026.formulaire.url }],
-  },
+/** The 2573-SD of the millésime (`formulaires` of Remb2573_demande); empty when it is not held. */
+function form2573Sources(millesime: number): TextSource[] {
+  const form = formulaireOf(Remb2573.formulaires, millesime)
+  return form ? [{ label: `Formulaire ${form.form} (cerfa n° ${form.cerfa}) et ses précisions, page 3`, url: form.url }] : []
 }
 
 export interface RefundClaim {
@@ -130,16 +127,16 @@ export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
     const refund = { term: isoDate(refundRule.dateTerme), refundableCents: cents(refundRule.montantRemboursable) }
     const requestYear = Number(input.asOf.slice(0, 4))
     // The form of the year of the request, else the nearest one held: the 2573-SD of a year comes out during it
-    const heldMillesime = nearestHeldMillesime(requestYear, (millesime) => millesime in DEMANDE_2573)
-    const form = heldMillesime ? DEMANDE_2573[heldMillesime.millesime] : null
-    const d = form?.demande({
+    const heldMillesime = nearestHeldMillesime(requestYear, (millesime) => holdsMillesime(Remb2573, millesime))
+    const d = heldMillesime && Remb2573.demande({
+      millesimeIn: millesimeIn(Remb2573, heldMillesime.millesime, '2573-SD'),
       creancesIn: [
         {
-          nature: form.NatureDeLaCreance.ReportEnArriereDesDeficits(UNIT),
+          nature: Remb2573Types.NatureDeLaCreance.ReportEnArriereDesDeficits(UNIT),
           anneeDOrigine: integer(Number(input.closing.slice(0, 4))),
           periodeDImputationEchue: input.asOf > refund.term,
-          motif: form.Motif.AucunMotif(UNIT),
-          procedure: form.Procedure.AucuneProcedure(UNIT),
+          motif: Remb2573Types.Motif.AucunMotif(UNIT),
+          procedure: Remb2573Types.Procedure.AucuneProcedure(UNIT),
           dateDOuvertureDeLaProcedure: date(input.asOf),
           montant: money(input.asOf > refund.term ? refund.refundableCents : carryBack, 'carryBack'),
           dateDeLaDemande: date(input.asOf),
@@ -149,7 +146,7 @@ export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
       ],
       imputationsIn: [],
     })
-    const line = d?.lignes[0] ?? null
+    const line = d ? (d.lignes[0] ?? null) : null
     const useRule = Cgi220quinquies.utilisationDeLaCreance({ dateAppreciationIn: date(input.closing), creanceDisponibleIn: money(carryBack), dateClotureExerciceIn: date(input.closing), impotDuIn: money(0) })
     const use = { firstClosing: isoDate(useRule.premiereCloture), lastClosing: isoDate(useRule.derniereCloture) }
     claims.push({
@@ -160,7 +157,7 @@ export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
       refundableCents: refund.refundableCents,
       refundBy: null,
       refundableAfter: refund.term,
-      form: heldMillesime && form && line ? { ...heldMillesime, case: CASES[line.cas.tag], refundable: line.remboursable, refund: cents(line.remboursementDemande) / 100, legalInterest: cents(line.interetLegal) / 100, sources: form.sources } : null,
+      form: heldMillesime && line ? { ...heldMillesime, case: CASES[line.cas.tag], refundable: line.remboursable, refund: cents(line.remboursementDemande) / 100, legalInterest: cents(line.interetLegal) / 100, sources: form2573Sources(heldMillesime.millesime) } : null,
       note: `La créance paie l’impôt sur les sociétés des exercices clos du ${formatLawDay(use.firstClosing)} au ${formatLawDay(use.lastClosing)} (relevés 2571-SD ligne A08 et 2572-SD). Ce qui n’a pas été utilisé est remboursé après le ${formatLawDay(refund.term)}, sur demande au formulaire 2573-SD (CGI, art. 220 quinquies, I).`,
     })
   }

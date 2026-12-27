@@ -6,10 +6,9 @@
  * art. 302 bis MA, V before). Pure, usable on both sides.
  */
 
-import * as A3310_2025 from '@kledg/law/A3310_2025_taxes'
 import * as A3310 from '@kledg/law/A3310_taxes'
 import * as Ca12IV from '@kledg/law/Ca12_cadre_iv'
-import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
+import { formulaireOf, holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import * as Cgi302BisMa from '@kledg/law/Cgi_302_bis_ma'
 import * as Cgian2242SeptiesA from '@kledg/law/Cgian2_242_septies_a'
 import * as Cgian2242Sexies from '@kledg/law/Cgian2_242_sexies'
@@ -20,7 +19,7 @@ import * as CibsL45436 from '@kledg/law/Cibs_l454_36'
 import * as CibsL45437 from '@kledg/law/Cibs_l454_37'
 import { UNIT, cents, date, integer, isoDate, money, optional, type CDate, type Option } from '@kledg/law/valeurs'
 import { textSources, type TextSource } from '@/lib/law/text-source'
-import { FORM_SOURCES, printedLine } from '@/lib/vat-returns/forms'
+import { printedLine } from '@/lib/vat-returns/forms'
 import { CIBS_L454_29_NOTE, CIBS_L454_34 } from '@/lib/vat-returns/law-missing'
 
 const isoOf = (d: Option<CDate>): string | null => {
@@ -126,13 +125,13 @@ export function printedAdvertisingReturnOf(input: { expensesYear: number; vatReg
 export function annex3310ALine47(millesime: number, baseCents: number): { line47: number; sources: TextSource[] } | null {
   if (!holdsMillesime(A3310, millesime)) return null
   const line47 = cents(A3310.taxePubliciteImprimes({ millesimeIn: millesimeIn(A3310, millesime, '3310-A-SD'), baseImposableIn: money(baseCents, 'printedAdvertisingBaseCents') }).ligne47) / 100
-  // LAW-IN-KLEDG: the form and the notice of each millésime of the annex 3310-A-SD held (2025, 2026), as sources: the `formulaire` of the millésime modules, which A3310_taxes does not dispatch
-  const sources: TextSource[] =
-    millesime === 2025
-      ? [
-          { label: `Formulaire ${A3310_2025.formulaire.form} (cerfa n° ${A3310_2025.formulaire.cerfa})`, url: A3310_2025.formulaire.url },
-          { label: `Notice 3310-NOT-CA3-SD (n° ${A3310_2025.formulaire.notice}), VI`, url: A3310_2025.formulaire.noticeUrl },
-        ]
-      : [...FORM_SOURCES.a3310]
+  // The form and the notice of the millésime (`formulaires` of A3310_taxes)
+  const form = formulaireOf(A3310.formulaires, millesime)
+  const sources: TextSource[] = form
+    ? [
+        { label: `Formulaire ${form.form} (cerfa n° ${form.cerfa})`, url: form.url },
+        { label: `Notice 3310-NOT-CA3-SD (n° ${form.notice}), VI`, url: form.noticeUrl },
+      ]
+    : []
   return { line47, sources }
 }

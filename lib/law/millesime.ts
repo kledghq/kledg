@@ -28,3 +28,8 @@ export function millesimeIn(module: MillesimeDispatch, millesime: number, form: 
   if (!holdsMillesime(module, millesime)) throw new Error(`Kledg ne connaît pas les règles du formulaire ${form} (millésime ${millesime}).`)
   return integer(millesime)
 }
+
+/** The `formulaire` of the millésime in the `formulaires` of a form-level module (the form, its cerfa, its URL...), null when the module does not hold it. */
+export function formulaireOf<F>(formulaires: Readonly<Record<string, F>>, millesime: number): F | null {
+  return formulaires[String(millesime)] ?? null
+}

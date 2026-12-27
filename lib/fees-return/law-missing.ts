@@ -19,11 +19,9 @@ import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import type { TextSource } from '@/lib/law/text-source'
 import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
 import { listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
-import * as Das2_2025 from '@kledg/law/Das2_2025_etat'
-import * as Das2_2026 from '@kledg/law/Das2_2026_etat'
 import * as Das2 from '@kledg/law/Das2_etat'
 import type { Nature, Zone } from '@kledg/law/Das2_etat_types'
-import { millesimeIn } from '@/lib/law/millesime'
+import { formulaireOf, holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const BOFIP = 'https://bofip.impots.gouv.fr/bofip/8661-PGP.html/identifiant=BOI-BIC-DECLA-30-70-20-20250212'
@@ -36,7 +34,7 @@ export const BOI_DAS2 = (paragraphs: string): TextSource => ({ label: `BOI-BIC-D
 
 /**
  * The état DAS2-T-SD of the sums paid in a year (the millésime is the year
- * of payment), with the form it fills (the `formulaire` of its module). The
+ * of payment), with the form it fills (its `formulaire` in `formulaires` of Das2_etat). The
  * columns, the amounts and the beneficiaries listed come from the dispatch
  * module Das2_etat (`colonnesDeLEtat`, `caseNat`, `montantADeclarer`,
  * `sommesAIndiquer`).
@@ -49,15 +47,10 @@ export interface Das2Form {
 /** The form of a Das2 module, as a source: « Formulaire DAS2-T-SD (cerfa n° 10144*31), état et remarques ». */
 const formSource = (f: { form: string; cerfa: string; url: string }): TextSource => ({ label: `Formulaire ${f.form} (cerfa n° ${f.cerfa}), état et remarques`, url: f.url })
 
-// LAW-IN-KLEDG: the form of each millésime of the DAS2-T-SD held (2025 and 2026), as a source: the `formulaire` of the millésime modules, which Das2_etat does not dispatch
-const DAS2_FORMS: Record<number, Das2Form> = {
-  2025: { millesime: 2025, source: formSource(Das2_2025.formulaire) },
-  2026: { millesime: 2026, source: formSource(Das2_2026.formulaire) },
-}
-
-/** The état of the sums paid in `millesime`, null when @kledg/law holds none for it. */
+/** The état of the sums paid in `millesime` (`formulaires` of Das2_etat), null when @kledg/law holds none for it (`millesimesDisponibles`). */
 export function das2Form(millesime: number): Das2Form | null {
-  return DAS2_FORMS[millesime] ?? null
+  const form = holdsMillesime(Das2, millesime) ? formulaireOf(Das2.formulaires, millesime) : null
+  return form ? { millesime, source: formSource(form) } : null
 }
 
 

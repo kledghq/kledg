@@ -5,8 +5,12 @@
  * the 2026 VAT return notices. Pure data, usable on both sides.
  */
 
-import { formulaire as ca3Formulaire } from '@kledg/law/Ca3_2026_cadre_a'
-import { formulaire as ca12Formulaire } from '@kledg/law/Ca12_2026_cadre_i'
+import { formulaires as ca3FormulaireByMillesime } from '@kledg/law/Ca3_cadre_a'
+import { formulaires as ca12FormulaireByMillesime } from '@kledg/law/Ca12_cadre_i'
+
+/** The forms cited, of the millésime of each (`formulaires` of the form-level modules). */
+const ca3Formulaire = ca3FormulaireByMillesime[2026]
+const ca12Formulaire = ca12FormulaireByMillesime[2026]
 
 export interface VatDeductionSource {
   label: string

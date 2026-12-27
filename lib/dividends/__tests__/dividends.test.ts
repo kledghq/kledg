@@ -163,7 +163,7 @@ describe('2777-SD', () => {
     expect(june).toMatchObject({ month: '2026-06', dueDate: '2026-07-15', millesime: 2026, notice: null, totalCents: 314_000, paymentIds: ['p1', 'p2'] })
     // In the books, to the cent: 12,8 % of 4 000,50 € is 512,06 €
     expect(june?.withheld).toEqual({ incomeTaxCents: 128_006, socialCents: 186_009, nonResidentCents: 0 })
-    expect(june?.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CGI, art. 1671 C', 'Formulaire 2777-SD (cerfa n° 10024*35), 01-2026']))
+    expect(june?.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CGI, art. 1671 C', 'Formulaire 2777-SD (cerfa n° 10024*35), millésime 2026']))
     expect(form2777Of('2026-07', payments, KINDS)).toBeNull()
     expect(form2777Months(payments, KINDS).map((f) => f.month)).toEqual(['2026-06'])
     // Its payment on the due day: 4422 and 4423 debited with what was withheld, the bank credited with the form, the rounding to 758
