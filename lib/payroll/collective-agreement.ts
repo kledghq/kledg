@@ -33,12 +33,13 @@ import { textSource, type TextSource } from '@/lib/law/text-source'
 import { minimumWage } from '@/lib/payroll/minimum-wage'
 import { socialSecurityCeiling } from '@/lib/payroll/social-security-ceiling'
 import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
+import { LEGIFRANCE } from '@/lib/law/unheld-texts'
 
 /** IDCC of the DSN for an employer without collective agreement (S21.G00.40.017). */
 export const NO_AGREEMENT = '9999'
 
 /** The page of KALI that lists the agreements by IDCC, for an agreement Kledg does not hold. */
-export const KALI_IDCC_LIST_URL = 'https://www.legifrance.gouv.fr/liste/idcc'
+export const KALI_IDCC_LIST_URL = LEGIFRANCE.kaliIdccList
 
 export const WORKING_TIME_ARRANGEMENTS = ['standard', 'missions', 'forfait-jours'] as const
 export type WorkingTimeArrangement = (typeof WORKING_TIME_ARRANGEMENTS)[number]
@@ -91,7 +92,7 @@ const AGREEMENTS: readonly { idcc: string; name: string; url: string; period: 'm
   {
     idcc: '1486',
     name: "Bureaux d'études techniques, cabinets d'ingénieurs-conseils et sociétés de conseils (Syntec)",
-    url: 'https://www.legifrance.gouv.fr/conv_coll/id/KALICONT000005635173',
+    url: LEGIFRANCE.kaliIdcc1486,
     period: 'month',
     fields: ['category', 'coefficient', 'arrangement'],
     minimumWage: [Idcc1486_salaires_etam.versions, Idcc1486_salaires_ingenieurs_et_cadres.versions],
@@ -99,8 +100,8 @@ const AGREEMENTS: readonly { idcc: string; name: string; url: string; period: 'm
     dismissal: [Idcc1486_ccn_1987_19.versions, Idcc1486_ccn_4_5.versions],
     workingTime: [Idcc1486_duree_travail_3_1.versions, Idcc1486_duree_travail_4_4.versions],
   },
-  { idcc: '1979', name: 'Hôtels, cafés, restaurants (HCR)', url: 'https://www.legifrance.gouv.fr/conv_coll/id/KALICONT000005635534', period: 'hour', fields: ['level', 'echelon'], minimumWage: [Idcc1979_salaires_grille.versions], notice: [], dismissal: [], workingTime: [] },
-  { idcc: '2216', name: 'Commerce de détail et de gros à prédominance alimentaire', url: 'https://www.legifrance.gouv.fr/conv_coll/id/KALICONT000005635085', period: 'month', fields: ['level', 'welcomePeriod'], minimumWage: [Idcc2216_salaires_grille.versions], notice: [], dismissal: [], workingTime: [] },
+  { idcc: '1979', name: 'Hôtels, cafés, restaurants (HCR)', url: LEGIFRANCE.kaliIdcc1979, period: 'hour', fields: ['level', 'echelon'], minimumWage: [Idcc1979_salaires_grille.versions], notice: [], dismissal: [], workingTime: [] },
+  { idcc: '2216', name: 'Commerce de détail et de gros à prédominance alimentaire', url: LEGIFRANCE.kaliIdcc2216, period: 'month', fields: ['level', 'welcomePeriod'], minimumWage: [Idcc2216_salaires_grille.versions], notice: [], dismissal: [], workingTime: [] },
 ]
 
 const HELD: readonly HeldAgreement[] = AGREEMENTS.map((a) => ({

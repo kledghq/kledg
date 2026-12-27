@@ -80,4 +80,15 @@ export const LEGIFRANCE = {
   ccomR225_100: article('LEGIARTI000006261145'),
   /** Décret n° 78-704 du 3 juillet 1978 (sociétés civiles). */
   decret78_704: loda('JORFTEXT000000886605'),
+  /** C. pén., art. 441-1 (faux). */
+  cpen441_1: article('LEGIARTI000006418753'),
+  // Collective agreements on KALI: the agreements Kledg holds, and the list by IDCC for the others
+  /** IDCC 1486 (Syntec). */
+  kaliIdcc1486: kali('KALICONT000005635173'),
+  /** IDCC 1979 (Hôtels, cafés, restaurants). */
+  kaliIdcc1979: kali('KALICONT000005635534'),
+  /** IDCC 2216 (commerce de détail et de gros à prédominance alimentaire). */
+  kaliIdcc2216: kali('KALICONT000005635085'),
+  /** The list of the agreements by IDCC. */
+  kaliIdccList: 'https://www.legifrance.gouv.fr/liste/idcc',
 } as const

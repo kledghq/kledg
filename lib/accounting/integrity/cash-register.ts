@@ -23,6 +23,7 @@ import * as Cibs_l216_40 from '@kledg/law/Cibs_l216_40'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { cents, date, integer, int, textInForce } from '@kledg/law/valeurs'
 import type { TextSource } from '@/lib/law/text-source'
+import { LEGIFRANCE } from '@/lib/law/unheld-texts'
 
 export type CashRegisterCondition = 'inalterability' | 'security' | 'conservation' | 'archiving'
 
@@ -165,7 +166,7 @@ const CASH_REGISTER_ATTESTATION_MODEL: {
   source: { label: 'BOI-LETTRE-000242 (doctrine)', url: 'https://bofip.impots.gouv.fr/bofip/10692-PGP.html/identifiant=BOI-LETTRE-000242-20260325' },
   inForceFrom: '2026-03-25',
   validOnlyWithPart2: true,
-  falseAttestationPenalty: { prisonYears: 3, fineCents: 4_500_000, source: { label: 'C. pén., art. 441-1', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006418753' } },
+  falseAttestationPenalty: { prisonYears: 3, fineCents: 4_500_000, source: { label: 'C. pén., art. 441-1', url: LEGIFRANCE.cpen441_1 } },
   parts: [
     {
       part: 1, filledBy: 'publisher', signedBy: 'Représentant légal de l’éditeur du logiciel ou système de caisse',
