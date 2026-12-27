@@ -174,7 +174,7 @@
           "lib/vat-returns/settlement.ts",
           "lib/vat-returns/record-vat-filing.service.ts"
         ],
-        "note": "Simple case: a 3519 worksheet for any CA3 with a credit on line 25: amount requested, the 760 € or 150 € minimum, admissibility, credit left for line 27, notarised mandate above 5 300 €, timing; vatRefund3519 and Cgian2_242_0_e.creditApresDemande are called (annexes.test.ts). The kind of request (annual, periodic, simplified) comes from Cgian2_242_0_c.demandeDeLaDeclaration (CGI ann. II 242-0 C with 242-0 A, lib/vat-returns/annexes.ts). The timing text and the 5 300 € mandate amount are still local (LAW-MISSING)."
+        "note": "Simple case: a 3519 worksheet for any CA3 with a credit on line 25: amount requested, the 760 € or 150 € minimum, admissibility, credit left for line 27, notarised mandate above 5 300 €, timing; vatRefund3519 and Cgian2_242_0_e.creditApresDemande are called (annexes.test.ts). The kind of request (annual, periodic, simplified) comes from Cgian2_242_0_c.demandeDeLaDeclaration (CGI ann. II 242-0 C with 242-0 A, lib/vat-returns/annexes.ts). The timing text is the wording of that request (LABELS); the 5 300 € mandate amount is still local."
       },
       "law": [
         "Demande3519_2017_demande.demandeDeRemboursement",
@@ -579,7 +579,7 @@
           "lib/fixed-assets/business-transfers.service.ts",
           "lib/deadlines/engine.ts"
         ],
-        "note": "vatCessation gives the tva-cessation deadline (30 days, 60 at the simplified regime); a transfer of a universality is stored on the disposal (migration 20270323090000) and vatBusinessTransfer then exempts the regularisation and says the buyer continues. The regularisation of stocks and other goods on cessation is VAT-REGULARISATION's (LAW-MISSING)."
+        "note": "vatCessation gives the tva-cessation deadline (30 days, 60 at the simplified regime); a transfer of a universality is stored on the disposal (migration 20270323090000) and vatBusinessTransfer then exempts the regularisation and says the buyer continues. Without a transfer that dispenses it, the goods still held are a deemed supply taxed on their purchase value (Ordonnance_2025_1247_49.taxeDetentionALaCessation, CGI 257, II, 1, 4° and 266; CIBS L211-45, 2° and L213-59 from 2027): the deadline says so and sends to the stock regularisations (GAPS 296)."
       },
       "law": [
         "Cgi_287.declarationDeCessation",

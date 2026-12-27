@@ -888,9 +888,15 @@
           "components/features/deadlines/deadlines-view.tsx",
           "lib/liasse/tables.ts"
         ],
-        "note": "Kledg prepares the returns for the espace professionnel. Each deadline that must be filed online says so in the record dialog; the tracker records how a return was filed (filingMethod online / edi / other), and a return filed otherwise shows the surcharge of CGI 1738 (0,2 % of the duties, 60 € at least) from electronicFilingSurcharge of @kledg/law. Also via mark_declaration and list_declarations_status (MCP). Tests: lib/declarations/__tests__/electronic-means.test.ts, declarations.db.test.ts 'records how a return was filed and a tax paid...', deadlines-view.test.tsx, local-tax-tools.test.ts. The list of deadlines filed online is LAW-MISSING (ELECTRONIC_FILING_RULES, lib/declarations/law-missing.ts). No EDI transmission; the espace professionnel onboarding checklist is not built."
+        "note": "Kledg prepares the returns for the espace professionnel. Each deadline that must be filed online says so in the record dialog; the tracker records how a return was filed (filingMethod online / edi / other), and a return filed otherwise shows the surcharge of CGI 1738 (0,2 % of the duties, 60 € at least) from Cgi_1738.majorationTeleprocedure of @kledg/law. Also via mark_declaration and list_declarations_status (MCP). Tests: lib/declarations/__tests__/electronic-means.test.ts, declarations.db.test.ts 'records how a return was filed and a tax paid...', deadlines-view.test.tsx, local-tax-tools.test.ts. Which deadlines are filed online comes from the article that requires it on the day (Cgi_1649_quater_b_quater.declarationElectronique, Cgi_89_a.transmissionInformatique for the DAS2, Cgi_242_ter.declarationIFU, Ordonnance_2025_1247_49.declarationTVAElectronique: CIBS D161-10 from 2027); the 2062 is not among them (GAPS 297). No EDI transmission; the espace professionnel onboarding checklist is not built."
       },
-      "law": []
+      "law": [
+        "Cgi_1649_quater_b_quater.declarationElectronique",
+        "Cgi_89_a.transmissionInformatique",
+        "Cgi_242_ter.declarationIFU",
+        "Ordonnance_2025_1247_49.declarationTVAElectronique",
+        "Cgi_1738.majorationTeleprocedure"
+      ]
     },
     {
       "id": "OTH-E-PAYMENT",
@@ -915,9 +921,14 @@
           "components/features/deadlines/mark-declaration-dialog.tsx",
           "components/features/deadlines/deadlines-view.tsx"
         ],
-        "note": "Each payment deadline (IS, CA3, CFE, CVAE...) says it is paid by télérèglement or direct debit; the tracker records how it was paid (paymentMethod online / debit / other) and a payment made otherwise shows the CGI 1738 surcharge (electronicFilingSurcharge of @kledg/law). Tests: electronic-means.test.ts 'applies the surcharge of CGI 1738 to a tax paid otherwise', declarations.db.test.ts, deadlines-view.test.tsx 'records how a tax was paid...', local-tax-tools.test.ts. The list of deadlines paid online is LAW-MISSING (ELECTRONIC_PAYMENT_RULES). The SEPA B2B mandate checklist item is not built."
+        "note": "Each payment deadline (IS, CA3, CFE, CVAE...) says it is paid by télérèglement or direct debit; the tracker records how it was paid (paymentMethod online / debit / other) and a payment made otherwise shows the CGI 1738 surcharge (Cgi_1738.majorationTeleprocedure of @kledg/law). Tests: electronic-means.test.ts 'applies the surcharge of CGI 1738 to a tax paid otherwise', declarations.db.test.ts, deadlines-view.test.tsx 'records how a tax was paid...', local-tax-tools.test.ts. Which deadlines are paid online comes from Cgi_1681_septies.telereglement, Cgi_1681_sexies.modeDePaiement (CFE by direct debit) and Ordonnance_2025_1247_49.telereglementTVA (CIBS D171-2 from 2027). The SEPA B2B mandate checklist item is not built."
       },
-      "law": []
+      "law": [
+        "Cgi_1681_septies.telereglement",
+        "Cgi_1681_sexies.modeDePaiement",
+        "Ordonnance_2025_1247_49.telereglementTVA",
+        "Cgi_1738.majorationTeleprocedure"
+      ]
     },
     {
       "id": "OTH-RIGHT-OF-COMMUNICATION",
