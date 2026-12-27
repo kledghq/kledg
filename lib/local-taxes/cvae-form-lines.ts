@@ -4,11 +4,17 @@
  * the forms ("Ligne 12, case J : Augmentation"): each box with its
  * numbered line, the wording quoted from the form and its kind, for the
  * millésime of the year, else the nearest one held (lib/forms/millesime.ts):
- * the letters do not move from one millésime to the next. Pure and
- * client-safe.
+ * the letters do not move from one millésime to the next. The rates printed
+ * in the wording (taxe additionnelle, contribution complémentaire) come
+ * from @kledg/law (`liquidation` of Cvae1329def_declaration,
+ * `releveDAcompte` of Cvae1329ac_releve). Pure and client-safe.
  */
 
+import * as Cvae1329def from '@kledg/law/Cvae1329def_declaration'
+import * as Cvae1329ac from '@kledg/law/Cvae1329ac_releve'
+import { money, optional, percentOf, type Decimal } from '@kledg/law/valeurs'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 
 export type CvaeForm = '1329-AC' | '1329-DEF'
 
@@ -21,7 +27,7 @@ export interface CvaeFormBox {
   kind: 'amount' | 'rate' | 'checkbox' | 'reserved'
 }
 
-// LAW-IN-KLEDG: the boxes of the 1329-DEF-SD (2024, 2025) and of the relevé 1329-AC-SD (2025, 2026), their lines and wording as printed, with the rate of the taxe additionnelle of each millésime (CGI art. 1600, III) and the contribution complémentaire of 2025 (loi n° 2025-127, art. 62, V)
+// LAW-IN-KLEDG: the boxes of the 1329-DEF-SD (2024, 2025) and of the relevé 1329-AC-SD (2025, 2026), their lines and wording as printed
 type BoxRow = [box: string, line: string | null, label: string, kind?: CvaeFormBox['kind']]
 const boxesOf = (rows: BoxRow[]): CvaeFormBox[] => rows.map(([box, line, label, kind]) => ({ box, line, label, kind: kind ?? 'amount' }))
 
@@ -36,7 +42,7 @@ const CA_ROWS: BoxRow[] = [
   ['E', '07', 'MONTANT DE LA CVAE BRUTE'],
 ]
 
-const DEF_ROWS = (chamberRate: string, contribution: boolean): BoxRow[] => [
+const DEF_ROWS = (chamberRate: string, contributionRate: string | null): BoxRow[] => [
   ...CA_ROWS,
   ['F', '08', 'Cotisation avant réduction'],
   ['G', '09', 'Exonérations'],
@@ -52,9 +58,9 @@ const DEF_ROWS = (chamberRate: string, contribution: boolean): BoxRow[] => [
   ['J4', '18', 'Excédent de taxe additionnelle constaté (J2 - J1)'],
   ['K0', null, 'CADRE RÉSERVÉ', 'reserved'],
   ['K', '19', 'CADRE RÉSERVÉ', 'reserved'],
-  ...(contribution
+  ...(contributionRate !== null
     ? [
-        ['L1', '20', 'Contribution complémentaire due (I1 x 47,4 %)'],
+        ['L1', '20', `Contribution complémentaire due (I1 x ${contributionRate} %)`],
         ['L2', '21', 'Acompte de contribution complémentaire versé'],
         ['L3', '22', 'Solde de contribution complémentaire à payer (L1 – L2)'],
         ['L4', '23', 'Excédent de contribution complémentaire constaté (L2 - L1)'],
@@ -75,7 +81,7 @@ const DEF_ROWS = (chamberRate: string, contribution: boolean): BoxRow[] => [
   ['Z', '28', 'EXCÉDENT DE VERSEMENT (Ligne 26 - ligne 25)'],
 ]
 
-const AC_ROWS = (chamberRate: string, contribution: boolean): BoxRow[] => [
+const AC_ROWS = (chamberRate: string, contributionRate: string | null): BoxRow[] => [
   ['JUIN', null, 'PÉRIODE DE L\'ACOMPTE : JUIN', 'checkbox'],
   ['SEPTEMBRE', null, 'PÉRIODE DE L\'ACOMPTE : SEPTEMBRE', 'checkbox'],
   ['Z', '19', 'MONTANT TOTAL À PAYER (*) Report de la ligne 18, page 3'],
@@ -91,14 +97,45 @@ const AC_ROWS = (chamberRate: string, contribution: boolean): BoxRow[] => [
   ['M', '15', `Taxe additionnelle (L x ${chamberRate} %)`],
   ['N0', null, 'CADRE RÉSERVÉ', 'reserved'],
   ['N', '16', 'CADRE RÉSERVÉ', 'reserved'],
-  contribution ? ['O', '17', 'Acompte de contribution complémentaire (L x 2 x 47,4 %)'] : ['O', '17', 'CADRE RÉSERVÉ', 'reserved'],
-  ['P', '18', contribution ? 'TOTAL À PAYER (L + M + O)' : 'TOTAL À PAYER (L + M)'],
+  contributionRate !== null ? ['O', '17', `Acompte de contribution complémentaire (L x 2 x ${contributionRate} %)`] : ['O', '17', 'CADRE RÉSERVÉ', 'reserved'],
+  ['P', '18', contributionRate !== null ? 'TOTAL À PAYER (L + M + O)' : 'TOTAL À PAYER (L + M)'],
 ]
 
-const BOXES: Record<CvaeForm, Record<number, CvaeFormBox[]>> = {
-  '1329-DEF': { 2024: boxesOf(DEF_ROWS('9,23', false)), 2025: boxesOf(DEF_ROWS('13,84', true)) },
-  '1329-AC': { 2025: boxesOf(AC_ROWS('13,84', true)), 2026: boxesOf(AC_ROWS('9,23', false)) },
+/** The millésimes whose boxes and wording above were read on the form. */
+const WORDED_MILLESIMES: Record<CvaeForm, readonly number[]> = { '1329-DEF': [2024, 2025], '1329-AC': [2025, 2026] }
+
+/** A rate as the forms print it, in percent with a decimal comma: 9,23, 13,84, 47,4. */
+const printedRate = (rate: Decimal) => percentOf(rate).toLocaleString('fr-FR', { maximumFractionDigits: 2 })
+
+/** The rates the form of `millesime` prints: the taxe additionnelle (CGI art. 1600, III) and the contribution complémentaire, null on a millésime without it. */
+function printedRates(form: CvaeForm, millesime: number): { chamber: string; contribution: string | null } {
+  // The rates do not depend on the amounts: the scopes run on a nil declaration
+  const nil = money(0)
+  const common = {
+    chiffreDAffairesA1In: nil,
+    periodeDifferenteDeDouzeMoisIn: false,
+    chiffreDAffairesReelA2In: nil,
+    membreDUnGroupeIn: false,
+    chiffreDAffairesGroupeA3In: nil,
+    valeurAjouteeIn: nil,
+    caseD0In: false,
+    exonerationsIn: nil,
+    reductionSupplementaireIn: nil,
+  }
+  const law =
+    form === '1329-DEF'
+      ? Cvae1329def.liquidation({ ...common, millesimeIn: millesimeIn(Cvae1329def, millesime, '1329-DEF-SD'), acomptesCvaeIn: nil, acomptesTaxeAdditionnelleIn: nil, acompteContributionComplementaireIn: nil, caseJ0In: false })
+      : Cvae1329ac.releveDAcompte({ ...common, millesimeIn: millesimeIn(Cvae1329ac, millesime, '1329-AC-SD'), acompteDeSeptembreIn: false, augmentationIn: nil, diminutionIn: nil, caseM0In: false })
+  const contribution = optional(law.tauxContributionComplementaire)
+  return { chamber: printedRate(law.tauxTaxeAdditionnelle), contribution: contribution === null ? null : printedRate(contribution) }
 }
+
+function boxesOfMillesime(form: CvaeForm, millesime: number): CvaeFormBox[] {
+  const rates = printedRates(form, millesime)
+  return boxesOf(form === '1329-DEF' ? DEF_ROWS(rates.chamber, rates.contribution) : AC_ROWS(rates.chamber, rates.contribution))
+}
+
+const MODULES = { '1329-DEF': Cvae1329def, '1329-AC': Cvae1329ac } as const satisfies Record<CvaeForm, unknown>
 
 const cache = new Map<string, CvaeFormBox[] | null>()
 
@@ -106,8 +143,8 @@ const cache = new Map<string, CvaeFormBox[] | null>()
 export function cvaeFormBoxes(form: CvaeForm, millesime: number): CvaeFormBox[] | null {
   const key = `${form}:${millesime}`
   if (!cache.has(key)) {
-    const held = nearestHeldMillesime(millesime, (m) => m in BOXES[form])
-    cache.set(key, held ? BOXES[form][held.millesime] : null)
+    const held = nearestHeldMillesime(millesime, (m) => WORDED_MILLESIMES[form].includes(m) && holdsMillesime(MODULES[form], m))
+    cache.set(key, held ? boxesOfMillesime(form, held.millesime) : null)
   }
   return cache.get(key) ?? null
 }
