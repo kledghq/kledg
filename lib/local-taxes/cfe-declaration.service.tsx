@@ -38,15 +38,11 @@ import { renderToStream } from '@react-pdf/renderer'
 import { z } from 'zod'
 import type { TextSource } from '@/lib/law/text-source'
 import * as Cgi1477 from '@kledg/law/Cgi_1477'
-import * as Cfe1447c2025 from '@kledg/law/Cfe1447c_2025_declaration'
-import * as Cfe1447c2026 from '@kledg/law/Cfe1447c_2026_declaration'
-import * as Cfe1447m2025 from '@kledg/law/Cfe1447m_2025_declaration'
-import * as Cfe1447m2026 from '@kledg/law/Cfe1447m_2026_declaration'
 import * as Cfe1447c from '@kledg/law/Cfe1447c_declaration'
 import { Occupation as Occupation1447C, OrigineDeLEtablissement } from '@kledg/law/Cfe1447c_declaration_types'
 import * as Cfe1447m from '@kledg/law/Cfe1447m_declaration'
 import { MotifDuDepot, Occupation as Occupation1447M } from '@kledg/law/Cfe1447m_declaration_types'
-import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
+import { formulaireOf, holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { UNIT, absent, cents, date, decimal, integer, isoDate, money, present, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
@@ -183,25 +179,14 @@ const REASON_LABELS: Record<'areaIncrease' | 'areaDecrease' | 'employeesChange' 
 
 const day = (value: Date) => calendarDayOf(value) as string
 
-// LAW-IN-KLEDG: the form and the notice of each millésime of the 1447-C-SD and 1447-M-SD held (2025 and 2026), as sources: the `formulaire` of the millésime modules gives the form only, and the form-level modules give neither
-const CFE_1447_SOURCES = {
-  C: {
-    2025: [formSource(Cfe1447c2025.formulaire), noticeSource('Notice 1447-C-NOT-SD (n° 51447#15)', '1447-c-sd/2025/1447-c-sd_5228.pdf')],
-    2026: [formSource(Cfe1447c2026.formulaire), noticeSource('Notice 1447-C-NOT-SD (n° 51447#16)', '1447-c-sd/2026/1447-c-sd_5570.pdf')],
-  },
-  M: {
-    2025: [formSource(Cfe1447m2025.formulaire), noticeSource('Notice 1447-M-NOT-SD (n° 51410#15)', '1447-m-sd/2025/1447-m-sd_5078.pdf')],
-    2026: [formSource(Cfe1447m2026.formulaire), noticeSource('Notice 1447-M-NOT-SD (n° 51410#16)', '1447-m-sd/2026/1447-m-sd_5439.pdf')],
-  },
-} as const
-
-/** The form of a 1447 module, as a source: « Formulaire 1447-C-SD (cerfa n° 14187*17) ». */
-function formSource(f: { form: string; cerfa: string; url: string }): TextSource {
-  return { label: `Formulaire ${f.form} (cerfa n° ${f.cerfa})`, url: f.url }
-}
-
-function noticeSource(label: string, path: string): TextSource {
-  return { label, url: `https://www.impots.gouv.fr/sites/default/files/formulaires/${path}` }
+/** The form and the notice of a millésime of the 1447-C-SD or 1447-M-SD, as sources (`formulaires` of Cfe1447c_declaration and Cfe1447m_declaration); null when it is not held. */
+function form1447Sources(form: 'C' | 'M', millesime: number): TextSource[] | null {
+  const f = form === 'C' ? formulaireOf(Cfe1447c.formulaires, millesime) : formulaireOf(Cfe1447m.formulaires, millesime)
+  if (!f) return null
+  return [
+    { label: `Formulaire ${f.form} (cerfa n° ${f.cerfa})`, url: f.url },
+    { label: `Notice 1447-${form}-NOT-SD (n° ${f.notice})`, url: f.noticeUrl },
+  ]
 }
 
 /** Cadre C, lines 16 to 20 (1447-C) or 17 to 25 (1447-M): how the company occupies the premises. */
@@ -242,7 +227,7 @@ function b1In(b1: Cfe1447B1) {
 }
 
 /** The checks of the cadres of the 1447-C or of the 1447-M (`casesDeLaDeclaration`), with the module of the millésime. */
-function checksOf(millesime: 2025 | 2026, cadres: Cfe1447Cadres): Cfe1447Checks {
+function checksOf(millesime: number, cadres: Cfe1447Cadres): Cfe1447Checks {
   const common = { millesimeIn: millesimeIn(cadres.form === 'C' ? Cfe1447c : Cfe1447m, millesime, `1447-${cadres.form}-SD`), inscriteAuRegistreDeLArtisanatIn: false, surfaceAuDomicileIn: absent, exonerationIn: absent }
   if (cadres.form === 'C') {
     const r = Cfe1447c.casesDeLaDeclaration({
@@ -280,10 +265,10 @@ function checksOf(millesime: 2025 | 2026, cadres: Cfe1447Cadres): Cfe1447Checks 
 /** The 1447 of a filing in `year`, else of the nearest millésime held, with the receipts and the exemption it prints (`recettesDeReference`), and the checks of the cadres given. */
 function form1447(year: number, form: 'C' | 'M', receiptsCents: number, cadres?: Cfe1447Cadres) {
   const dispatch = form === 'C' ? Cfe1447c : Cfe1447m
-  const held = nearestHeldMillesime(year, (m) => holdsMillesime(dispatch, m) && m in CFE_1447_SOURCES[form])
-  if (!held) return null
-  const millesime = held.millesime as 2025 | 2026
-  const sources = CFE_1447_SOURCES[form][millesime]
+  const held = nearestHeldMillesime(year, (m) => holdsMillesime(dispatch, m))
+  const sources = held ? form1447Sources(form, held.millesime) : null
+  if (!held || !sources) return null
+  const millesime = held.millesime
   const receipts = { millesimeIn: millesimeIn(dispatch, millesime, `1447-${form}-SD`), recettesIn: money(Math.max(receiptsCents, 0), 'receiptsCents'), dureeEnMoisIn: integer(12) }
   const r = form === 'C' ? Cfe1447c.recettesDeReference(receipts) : Cfe1447m.recettesDeReference(receipts)
   return {

@@ -13,28 +13,30 @@
  * The lines rounded to the euro, line 2 (a to h), the total (lines 1 to 11)
  * and the share of the global turnover realised in vocational training
  * (whole percent, 1 % when below 1 % with some activity) come from
- * `cadreC` of the module Bpf_2026_cadre_c (notice 50199#17); Kledg takes the
+ * `cadreC` of the module Bpf_cadre_c (notice 50199#17); Kledg takes the
  * 70 accounts as the global turnover.
  *
  * Frame D: total charges of the training activity, of which trainers'
  * salaries (account 6411 per the notice) and purchases of training and
  * training fees (604 and 6226 per the notice), rounded by
- * `cadreD` of Bpf_2026_cadre_d. Read from the books (class 6
+ * `cadreD` of Bpf_cadre_d. Read from the books (class 6
  * without 69 for the total) unless the user entered the figure: the books
  * cannot tell which charges belong to the training activity.
  *
  * Frames E, F-1 to F-4 and G: entered by the organisation, filled by
- * `cadreE`, `cadreF` and `cadreG` of the modules Bpf_2026_cadre_e, _f and _g (hours rounded to the whole hour, totals (1), (3) and (4),
+ * `cadreE`, `cadreF` and `cadreG` of the modules Bpf_cadre_e, _f and _g (hours rounded to the whole hour, totals (1), (3) and (4),
  * the five main specialities and the rest, line (5)).
  */
 
-import * as BpfC2026 from '@kledg/law/Bpf_2026_cadre_c'
-import * as BpfD2026 from '@kledg/law/Bpf_2026_cadre_d'
-import * as BpfE2026 from '@kledg/law/Bpf_2026_cadre_e'
-import * as BpfF2026 from '@kledg/law/Bpf_2026_cadre_f'
-import * as BpfG2026 from '@kledg/law/Bpf_2026_cadre_g'
+import * as BpfC from '@kledg/law/Bpf_cadre_c'
+import * as BpfD from '@kledg/law/Bpf_cadre_d'
+import * as BpfE from '@kledg/law/Bpf_cadre_e'
+import * as BpfF from '@kledg/law/Bpf_cadre_f'
+import type * as BpfFTypes from '@kledg/law/Bpf_cadre_f_types'
+import * as BpfG from '@kledg/law/Bpf_cadre_g'
 import { cents as centsOf, decimal, decimalOf, integer, int, money } from '@kledg/law/valeurs'
 import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
+import { formulaireOf, holdsMillesime } from '@/lib/law/millesime'
 import { settingFor } from '@/lib/vat-deduction/revenue'
 import { TRAINING_ORIGINS, type TrainingOrigin, type TrainingReportCLine } from './origins'
 import type { CountHours, TrainingReportData } from './schemas'
@@ -84,30 +86,21 @@ export interface FrameC {
   sharePercent: number | null
 }
 
-// LAW-IN-KLEDG: the frames of the bilan pédagogique et financier held for each millésime, each to its modules (the cerfa number from their `formulaire`)
-export const BPF_FORMS = {
-  2026: {
-    cerfa: `cerfa n° ${BpfC2026.formulaire.cerfa}`,
-    cadreC: BpfC2026.cadreC,
-    cadreD: BpfD2026.cadreD,
-    comptesDuCadreD: BpfD2026.comptesDuCadreD,
-    cadreE: BpfE2026.cadreE,
-    cadreF: BpfF2026.cadreF,
-    cadreG: BpfG2026.cadreG,
-  },
-} as const
+/** The modules of the frames of the bilan pédagogique et financier, each dispatched on the millésime. */
+const BPF_FRAMES = [BpfC, BpfD, BpfE, BpfF, BpfG]
 
-type BpfForm = (typeof BPF_FORMS)[keyof typeof BPF_FORMS]
+/** Whether @kledg/law holds every frame of the bilan of the millésime (`millesimesDisponibles` of Bpf_cadre_c to Bpf_cadre_g). */
+const holdsBpf = (millesime: number): boolean => BPF_FRAMES.every((frame) => holdsMillesime(frame, millesime))
 
 /**
  * The millésime of the bilan pédagogique et financier filed in `filingYear`
  * (the year after the closing of the fiscal year, Code du travail R6352-23):
- * the form of that year when @kledg/law holds its frames (`BPF_FORMS`), else
+ * the form of that year when @kledg/law holds its frames (`holdsBpf`), else
  * the nearest one it holds, with the millésime asked for, so the page says
  * which form it filled. One is always held, so none is a bug.
  */
 export function bpfMillesime(filingYear: number): MillesimeChoice {
-  const choice = nearestHeldMillesime(filingYear, (millesime) => millesime in BPF_FORMS)
+  const choice = nearestHeldMillesime(filingYear, holdsBpf)
   if (!choice) throw new Error('Kledg ne connaît aucun formulaire du bilan pédagogique et financier.')
   return choice
 }
@@ -115,11 +108,20 @@ export function bpfMillesime(filingYear: number): MillesimeChoice {
 /** The year the bilan of a fiscal year closed on `endDate` is filed: the year after (R6352-23). */
 export const bpfFilingYear = (endDate: string) => Number(endDate.slice(0, 4)) + 1
 
-/** The frames of the millésime; every millésime Kledg fills is held (`bpfMillesime`), so a missing one is a bug. */
-export function bpfForm(millesime: number): BpfForm {
-  const form = (BPF_FORMS as Record<number, BpfForm | undefined>)[millesime]
+/** The frames of the millésime, each module called with it, and the cerfa number (`formulaires` of Bpf_cadre_c); every millésime Kledg fills is held (`bpfMillesime`), so a missing one is a bug. */
+export function bpfForm(millesime: number) {
+  const form = holdsBpf(millesime) ? formulaireOf(BpfC.formulaires, millesime) : null
   if (!form) throw new Error(`Kledg ne connaît pas les règles du bilan pédagogique et financier (millésime ${millesime}).`)
-  return form
+  const millesimeIn = integer(millesime)
+  return {
+    cerfa: `cerfa n° ${form.cerfa}`,
+    cadreC: (input: Omit<BpfC.CadreCIn, 'millesimeIn'>) => BpfC.cadreC({ millesimeIn, ...input }),
+    cadreD: (input: Omit<BpfD.CadreDIn, 'millesimeIn'>) => BpfD.cadreD({ millesimeIn, ...input }),
+    comptesDuCadreD: (input: Omit<BpfD.ComptesDuCadreDIn, 'millesimeIn'>) => BpfD.comptesDuCadreD({ millesimeIn, ...input }),
+    cadreE: (input: Omit<BpfE.CadreEIn, 'millesimeIn'>) => BpfE.cadreE({ millesimeIn, ...input }),
+    cadreF: (input: Omit<BpfF.CadreFIn, 'millesimeIn'>) => BpfF.cadreF({ millesimeIn, ...input }),
+    cadreG: (input: Omit<BpfG.CadreGIn, 'millesimeIn'>) => BpfG.cadreG({ millesimeIn, ...input }),
+  }
 }
 
 /** A Catala amount in whole euros (the frames round to the euro). */
@@ -127,7 +129,7 @@ const euros = (m: bigint) => centsOf(m) / 100
 
 /**
  * The accounts of the two « dont » lines of frame D the notice names
- * (`comptesDuCadreD` of Bpf_2026_cadre_d: 6411, 604 and 6226 for the
+ * (`comptesDuCadreD` of Bpf_cadre_d: 6411, 604 and 6226 for the
  * millésime 2026), read as prefixes of the chart. A company in Kledg keeps
  * the plan comptable général, never the accounts of a body governed by
  * public law, so the accounts are matched by number, not by label.
@@ -219,7 +221,7 @@ export function frameD(books: ChargesFromBooks, entered: TrainingReportData['cha
 
 /** A line of frames E to G as Kledg stores it (count, hours) to the modules (stagiaires, heures), and back. */
 const lawLine = (p: CountHours) => ({ stagiaires: integer(p.count, 'count'), heures: decimal(p.hours) })
-const pairOf = (l: BpfF2026.Ligne): CountHours => ({ count: int(l.stagiaires), hours: decimalOf(l.heures) })
+const pairOf = (l: BpfFTypes.Ligne): CountHours => ({ count: int(l.stagiaires), hours: decimalOf(l.heures) })
 
 /** A speciality code as typed (three digits once saved); anything else counts as code 0 so a form being edited still totals. */
 const specialityCode = (code: string) => (/^\d{1,3}$/.test(code.trim()) ? Number(code.trim()) : 0)
@@ -307,7 +309,7 @@ export function pedagogicalFrames(data: TrainingReportData, millesime: number): 
     specialitesIn: [...byCode.entries()].map(([code, s]) => ({ code: integer(code, 'code'), ...lawLine(s) })),
   })
   const g = form.cadreG({ formationsConfieesIn: lawLine(data.entrusted), produitsLigne10In: money(0) })
-  // LAW-MISSING: « Autres spécialités » of F-4 entered as one total without codes (saved before Kledg took one row per code; cerfa 10443*17, notice 50199#17), cadreF of Bpf_2026_cadre_f takes one line per speciality code
+  // LAW-MISSING: « Autres spécialités » of F-4 entered as one total without codes (saved before Kledg took one row per code; cerfa 10443*17, notice 50199#17), cadreF of Bpf_cadre_f takes one line per speciality code
   const undetailed = data.otherSpecialities
   const other = pairOf(f.autresSpecialites)
   const total4 = pairOf(f.total4)
@@ -367,7 +369,7 @@ export function trainingReportChecks(frames: PedagogicalFrames, c: FrameC, unass
   if (frames.undetailedSpecialities) {
     checks.push('Des spécialités sont saisies sans code (« Autres spécialités ») : détaillez-les une par code NSF, Kledg retient les cinq principales et regroupe les autres.')
   }
-  // Cadre G and line 10 of cadre C go together (notice 50199#17, cadre G; `cadreG` of Bpf_2026_cadre_g)
+  // Cadre G and line 10 of cadre C go together (notice 50199#17, cadre G; `cadreG` of Bpf_cadre_g)
   const g = bpfForm(frames.millesime).cadreG({ formationsConfieesIn: lawLine(frames.entrusted), produitsLigne10In: money(c.lines.find((l) => l.code === 'c10')!.cents, 'line10Cents') })
   if (g.stagiairesRequis && !g.coherentAvecLigne10) {
     checks.push('Des produits viennent d’autres organismes de formation (ligne 10) : indiquez les stagiaires correspondants au cadre G.')
