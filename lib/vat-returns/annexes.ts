@@ -8,7 +8,7 @@
  *   the CA12: the annual taxes on the passenger vehicles of the register
  *   (lib/corporate-tax/vehicle-taxes.ts), on lines 117 (CO2, code 4323) and
  *   118 (air pollutants, code 4313) of the annex, 70B and 70C of the CA12
- *   (`ligneDeTaxeSurLesVehicules` of A3310_2026_taxes and Ca12_2026_cadre_iv), each tax rounded to the euro
+ *   (`ligneDeTaxeSurLesVehicules` of A3310_2026_taxes and Ca12_cadre_iv), each tax rounded to the euro
  *   (CIBS art. L. 171-3, `Cibs_l171_3.arrondiMontantAcquitte`), plus the other taxes of
  *   the annex the user typed; the total (`totalDeLAnnexe` of A3310_2026_taxes) goes to line 29 of
  *   the CA3, line 55 of the CA12. The taxes of a calendar year are declared
@@ -40,14 +40,15 @@
 import type { TextSource } from '@/lib/law/text-source'
 import * as A3310 from '@kledg/law/A3310_2026_taxes'
 import * as Avis3514 from '@kledg/law/Avis3514_2015_avis'
-import * as Ca12IV from '@kledg/law/Ca12_2026_cadre_iv'
+import * as Ca12IV from '@kledg/law/Ca12_cadre_iv'
+import { TaxeSurLesVehiculesDeTourisme as TaxeCa12 } from '@kledg/law/Ca12_cadre_iv_types'
 import * as Demande3519 from '@kledg/law/Demande3519_2017_demande'
 import * as Cgian22420C from '@kledg/law/Cgian2_242_0_c'
 import * as Cgian22420E from '@kledg/law/Cgian2_242_0_e'
 import { UNIT, cents as centsOf, date, money, textInForce } from '@kledg/law/valeurs'
 import * as CibsL1713 from '@kledg/law/Cibs_l171_3'
 import { printedAdvertisingReturnOf } from '@/lib/other-taxes/printed-advertising'
-import { FORM_SOURCES, VAT_RETURN_LINES, printedLine } from './forms'
+import { FORM_SOURCES, VAT_RETURN_LINES, printedLine, vatFormsMillesimeIn } from './forms'
 import { formatCentsFr } from '@/lib/utils/money'
 import { BOI_VEHICLE_TAXES, CGI_ANN2_242_0_A, CGI_ANN2_242_0_C, CIBS_A161_28, CIBS_A421_49, CIBS_D421_48, CIBS_D454_9, refund3519Timing } from './law-missing'
 import type { VatForm } from './periods'
@@ -139,7 +140,7 @@ export function vehicleTaxAnnex(form: VatForm, vehicles: VehicleTaxesOfYear | nu
       const r =
         form === 'CA3'
           ? A3310.ligneDeTaxeSurLesVehicules({ taxeIn: tax === 'co2' ? A3310.TaxeSurLesVehiculesDeTourisme.EmissionsDeDioxydeDeCarbone(UNIT) : A3310.TaxeSurLesVehiculesDeTourisme.EmissionsDePolluantsAtmospheriques(UNIT) })
-          : Ca12IV.ligneDeTaxeSurLesVehicules({ taxeIn: tax === 'co2' ? Ca12IV.TaxeSurLesVehiculesDeTourisme.EmissionsDeDioxydeDeCarbone(UNIT) : Ca12IV.TaxeSurLesVehiculesDeTourisme.EmissionsDePolluantsAtmospheriques(UNIT) })
+          : Ca12IV.ligneDeTaxeSurLesVehicules({ millesimeIn: vatFormsMillesimeIn(Ca12IV, '3517-S-SD'), taxeIn: tax === 'co2' ? TaxeCa12.EmissionsDeDioxydeDeCarbone(UNIT) : TaxeCa12.EmissionsDePolluantsAtmospheriques(UNIT) })
       return { line: printedLine(r.ligne), code: Number(r.code) }
     }
     const co2 = taxLine('co2')
@@ -158,7 +159,7 @@ export function vehicleTaxAnnex(form: VatForm, vehicles: VehicleTaxesOfYear | nu
   if (printedAdvertising) {
     const expenses = `Dépenses ${printedAdvertising.expensesYear} de catalogues et imprimés (compte 6236) de ${formatCentsFr(printedAdvertising.baseCents)}, à 1 %`
     // Line 47, code 4213, on the annex 3310-A and on the CA12 (`ligneDeTaxeSurLaPubliciteImprimee`)
-    const r = form === 'CA3' ? A3310.ligneDeTaxeSurLaPubliciteImprimee({}) : Ca12IV.ligneDeTaxeSurLaPubliciteImprimee({})
+    const r = form === 'CA3' ? A3310.ligneDeTaxeSurLaPubliciteImprimee({}) : Ca12IV.ligneDeTaxeSurLaPubliciteImprimee({ millesimeIn: vatFormsMillesimeIn(Ca12IV, '3517-S-SD') })
     const taxLine = { line: printedLine(r.ligne), code: Number(r.code) }
     const box = String(taxLine.code).padStart(4, '0')
     if (form === 'CA3') {
