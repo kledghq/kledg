@@ -450,21 +450,23 @@
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 218,
+     "rules": 221,
      "counts": {
-      "calls": 182,
+      "calls": 183,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-222"
+      ]
      }
     }
    },
@@ -870,21 +872,23 @@
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 218,
+     "rules": 221,
      "counts": {
-      "calls": 182,
+      "calls": 183,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-222"
+      ]
      }
     }
    },
@@ -1297,21 +1301,23 @@
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 218,
+     "rules": 221,
      "counts": {
-      "calls": 182,
+      "calls": 183,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-222"
+      ]
      }
     }
    },
@@ -1724,21 +1730,23 @@
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 218,
+     "rules": 221,
      "counts": {
-      "calls": 182,
+      "calls": 183,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-222"
+      ]
      }
     }
    },
@@ -2151,21 +2159,23 @@
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 213,
+     "rules": 216,
      "counts": {
-      "calls": 177,
+      "calls": 178,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-222"
+      ]
      }
     }
    },
@@ -2550,21 +2560,23 @@
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 218,
+     "rules": 221,
      "counts": {
-      "calls": 182,
+      "calls": 183,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-222"
+      ]
      }
     }
    },
@@ -2978,21 +2990,23 @@
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 218,
+     "rules": 221,
      "counts": {
-      "calls": 182,
+      "calls": 183,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-222"
+      ]
      }
     }
    },
@@ -3403,21 +3417,23 @@
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 218,
+     "rules": 221,
      "counts": {
-      "calls": 182,
+      "calls": 183,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-222"
+      ]
      }
     }
    },
@@ -3829,21 +3845,23 @@
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 213,
+     "rules": 216,
      "counts": {
-      "calls": 177,
+      "calls": 178,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-222"
+      ]
      }
     }
    },
@@ -4211,21 +4229,23 @@
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 218,
+     "rules": 221,
      "counts": {
-      "calls": 182,
+      "calls": 183,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-222"
+      ]
      }
     }
    },
@@ -4623,21 +4643,23 @@
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 213,
+     "rules": 216,
      "counts": {
-      "calls": 177,
+      "calls": 178,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-222"
+      ]
      }
     }
    },
@@ -5010,21 +5032,23 @@
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 213,
+     "rules": 216,
      "counts": {
-      "calls": 177,
+      "calls": 178,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-222"
+      ]
      }
     }
    },
@@ -5399,21 +5423,23 @@
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 218,
+     "rules": 221,
      "counts": {
-      "calls": 182,
+      "calls": 183,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-222"
+      ]
      }
     }
    },
@@ -5825,21 +5851,23 @@
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 213,
+     "rules": 216,
      "counts": {
-      "calls": 177,
+      "calls": 178,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-222"
+      ]
      }
     }
    },

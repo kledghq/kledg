@@ -171,6 +171,23 @@ describe('TaxRegimeHistory', () => {
     })
   })
 
+  it('reads the provision of a ground of exemption from the law: CGI until 2026, CIBS from 2027, none for hospitals', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-04T10:00:00.000Z') })
+    const user = userEvent.setup()
+    render(<TaxRegimeHistory companyId="alpha" />)
+    await screen.findByText('Franchise en base')
+    await user.click(within(vatCard()).getByRole('button', { name: /Ajouter un régime/ }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Exonération de TVA' }))
+    const reason = within(dialog).getAllByRole('combobox')[2]!
+    await choose(reason, 'Activités médicales et paramédicales')
+    expect(within(dialog).getByText(/Exonération prévue par article 261, 4, 1° du CGI\./)).toBeInTheDocument()
+    await choose(reason, 'Export / Opérations intracommunautaires')
+    expect(within(dialog).getByText(/Exonération prévue par article 262, I du CGI, article 262 ter, I du CGI\./)).toBeInTheDocument()
+    await choose(reason, 'Établissement de santé / Hospitalisation')
+    expect(within(dialog).queryByText(/Exonération prévue par/)).toBeNull()
+  })
+
   it('sends no exemption for a corporate tax regime', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-04T10:00:00.000Z') })
     const user = userEvent.setup()

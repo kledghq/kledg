@@ -18,20 +18,20 @@ fails when a `calls` row's file no longer imports the function named.
 - **not-suited**: doctrine that cannot be quoted, or a judgment call.
 - **no-rule**: a product choice or a UI limit that looks like a legal value.
 
-**1180 rules: 996 call `@kledg/law`.**
+**1183 rules: 997 call `@kledg/law`.**
 
 | Domain | Calls @kledg/law | Partly calls | @kledg/law has it, unused | Missing in @kledg/law | Not suited | No rule | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Accounting (PCG)](#accounting-pcg) | 152 | 0 | 0 | 0 | 31 | 20 | 203 |
 | [Bookkeeping and FEC](#bookkeeping-and-fec) | 52 | 0 | 0 | 0 | 9 | 6 | 67 |
-| [VAT](#vat) | 182 | 0 | 0 | 0 | 25 | 11 | 218 |
+| [VAT](#vat) | 183 | 0 | 0 | 1 | 26 | 11 | 221 |
 | [Corporate tax](#corporate-tax) | 151 | 0 | 0 | 0 | 18 | 3 | 172 |
 | [Local taxes](#local-taxes) | 67 | 0 | 0 | 0 | 6 | 1 | 74 |
 | [Forms](#forms) | 101 | 1 | 0 | 0 | 13 | 5 | 120 |
 | [Company law](#company-law) | 108 | 3 | 0 | 0 | 5 | 4 | 120 |
 | [Remuneration and payroll](#remuneration-and-payroll) | 123 | 0 | 0 | 0 | 5 | 3 | 131 |
 | [Other](#other) | 60 | 0 | 0 | 0 | 11 | 4 | 75 |
-| **Total** | **996** | **4** | **0** | **0** | **123** | **57** | **1180** |
+| **Total** | **997** | **4** | **0** | **1** | **124** | **57** | **1183** |
 
 ## Differences from the text
 
@@ -342,7 +342,7 @@ Where Kledg's value or logic differs from the text in force ("suspect": not sett
 | VAT-002 | `components/features/accounting/entry-form-reconciliation.tsx:156` `templatesFor` | Reconciliation templates split a bank amount at hard-coded VAT rates 20 %, 10 % and 5,5 % (purchase and sale) | CGI art. 278, 278 bis, 278-0 bis (CIBS L213-? from 2027) (not cited) | calls | `Ordonnance_2025_1247_49.niveauxDeTaux` | Take the rates from vatRates({asOf: transaction date}); 2,1 % and DOM rates absent; hard-coded in labels too |
 | VAT-003 | `components/features/banking/stripe-connect-dialog.tsx:351` `StripeConnectDialog` | Copy: Stripe payments to 706 with 20 % VAT, fees to 6278 (self-assessed VAT), transfers to 58 | CGI art. 278, 283-2 (not cited) | calls | `Pcg_1121_1.compteDuRole` | normal rate from vatRates; 706, 6278, 58 literal: listedAccountFor('services' \| 'otherServiceFees' \| 'internalTransfers', asOf) (PCG art. 1121-1); not called. 706 for a seller of services is Kledg's default. |
 | VAT-004 | `lib/companies/simplified-vat-regime.ts:26` `simplifiedVatRegimeAvailability` | VAT regime picker offers normal, simplifié, mini-réel, franchise, réel with no date limit | CGI art. 302 septies A (abrogated), loi 2025-127 art. 38 VI; CIBS (not cited) | calls | `Loi_2025_127_38.entreeEnVigueur` | the picker of tax-regime-history.tsx:400 offers the simplified regime only while this says so |
-| VAT-005 | `components/features/companies/tax-regime-history.tsx:119` `vatExemptReasons` | List of VAT exemption grounds (teaching/training, medical, banking, insurance, export/intra-EU, real estate, non-profit) | CGI art. 261, 261 C, 262 ter, 262 (CIBS from 2027) | calls | `Ordonnance_2025_1247_49.exoneration` | vatExemption returns exempt, the provision and the invoice mention for 261, 4, 4° a and 11°, 261 C 1° and 2°, 261 D 2° (CIBS L213-93, L213-121, L213-129, L213-137, L213-140, L231-28 from 2027); medical, export/intra-EU and non-profit grounds are not written |
+| VAT-005 | `components/features/companies/tax-regime-history.tsx:122` `vatExemptReasons` | List of VAT exemption grounds (teaching/training, medical, banking, insurance, export/intra-EU, real estate, non-profit) | CGI art. 261, 261 C, 262 ter, 262 (CIBS from 2027) | calls | `Ordonnance_2025_1247_49.exoneration`, `Ordonnance_2025_1247_49.exonerationDuMotif` | vatExemption returns exempt, the provision and the invoice mention for 261, 4, 4° a and 11°, 261 C 1° and 2°, 261 D 2° (CIBS L213-93, L213-121, L213-129, L213-137, L213-140, L231-28 from 2027); medical, export/intra-EU and non-profit grounds are not written; 0.65.0: teaching (261, 4, 4° a and b; L213-87, 88, 89, 91), care (261, 4, 1°; L213-98), exports (262, I; L213-14) and intra-EU supplies (262 ter, I; L213-13) from exonerationDuMotif. Hospitals (261, 4, 1° bis) LAW-MISSING, not written yet; non-profit (261, 7) PRODUCT, a SASU cannot meet it |
 | VAT-006 | `components/features/companies/vat-on-debits-card.tsx:74` `VatOnDebitsCard` | Copy says VAT of services waits on 44574 and moves to 44571 on payment unless the debits option | CGI art. 269, 2, c; PCG art. 1214-44 | calls | `Pcg_1214_44.compteDeTaxe`, `Ordonnance_2025_1247_49.exigibilite` | Accounts hard-coded in copy |
 | VAT-007 | `components/features/deadlines/deadline-settings-card.tsx:38` `SETTINGS` | Copy: no simplified-regime VAT instalments when last year VAT is under 1 000 € | CGI art. 287, 3 (not cited) | calls | `Cgi_287.acomptesRegimeSimplifie` | hard-coded in copy; |
 | VAT-008 | `components/features/deadlines/deadline-settings-card.tsx:82` `FREQUENCIES` | CA3 frequency option labels: quarterly in 2026 when annual VAT under 4 000 €; quarterly by default from 2027; hint gives 2027 thresholds 1 000 000 € / 1 100 000 € | CGI art. 287, 2 (2026 and 2027 versions) | calls | `Cgi_287.periodiciteCA3` | hard-coded in copy; thresholds and dates |
@@ -556,6 +556,9 @@ Where Kledg's value or logic differs from the text in force ("suspect": not sett
 | VAT-218 | `lib/vat-returns/annexes.ts:40` `vehicleTaxAnnex` | Line 47 (code 4213) of the CA12 carries the tax on printed advertising, as on the 3310-A | form 3517-S-SD cadre IV; CIBS art. D454-9 (not cited) | calls | `A3310_2026_taxes.ligneDeTaxeSurLaPubliciteImprimee`, `Ca12_cadre_iv.ligneDeTaxeSurLaPubliciteImprimee` |  |
 | VAT-219 | `lib/other-taxes/printed-advertising.ts:85` `printedAdvertisingYearOf` | The return carrying the tax on printed advertising: CA3 of March or of the first quarter of the next year (due 15 to 24 April) from the 2025 expenses, the CA12 of the exercice running on 31 December (second working day of May, or three months after another closing); up to the 2024 expenses, the return of the operations of March of the next year | CIBS art. L454-34; D454-9; D161-27; A161-28; L454-29 (note); CGI art. 302 bis MA, V (not cited) | calls | `A3310_taxes.ligneDeTaxeSurLaPubliciteImprimee`, `Ca12_cadre_iv.ligneDeTaxeSurLaPubliciteImprimee`, `Cibs_d454_9.declarationDesDepensesDeLAnnee`, `Cgian2_242_septies_a.echeanceDeLaDeclarationAnnuelle`, `Cibs_l454_34.faitGenerateur` |  |
 | VAT-220 | `lib/deadlines/engine.ts:2453` `transferNote` | At a cessation without a transfer of a universality that dispenses it, the goods still held whose VAT was deducted are a deemed supply taxed on their purchase value | CGI art. 257, II, 1, 4° and 266 until 2026; CIBS art. L211-45, 2° and L213-59 from 2027 | calls | `Ordonnance_2025_1247_49.taxeDetentionALaCessation` | the deadline knows neither the goods nor their value: the law says whether the deemed supply holds and under which code; the stock regularisations of the VAT returns page record them (GAPS 296) |
+| VAT-221 | `components/features/companies/tax-regime-history.tsx:192` `GROUNDS / provisionOn` | Provision and invoice mention of a ground of exemption: teaching, private lessons, care, exports, intra-EU supplies; CGI until 2026, CIBS from 2027 | CGI art. 261, 4, 1° and 4°, 262, I, 262 ter, I; CIBS art. L213-13, L213-14, L213-87, L213-88, L213-89, L213-91, L213-98 | calls | `Ordonnance_2025_1247_49.exonerationDuMotif` | PRODUCT: picking a ground says the company meets its conditions; the export and intra-EU supply are the typical case (seller carries the goods, customer identified abroad) |
+| VAT-222 | `components/features/companies/tax-regime-history.tsx:133` `vatExemptReasons (hospitalisation)` | Hospitalisation and care in a health establishment exempt from VAT | CGI art. 261, 4, 1° bis; CIBS art. L213-96 | missing |  | not written yet in @kledg/law: the reason is stored, no provision shown |
+| VAT-223 | `components/features/companies/tax-regime-history.tsx:141` `vatExemptReasons (non-profit)` | Non-profit organisations exempt from VAT | CGI art. 261, 7 | not-suited |  | PRODUCT: a SASU shares its profits and cannot meet the disinterested management; kept as a stored reason with no provision |
 
 ## Corporate tax
 

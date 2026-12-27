@@ -44,6 +44,7 @@ import { Plus, Trash2, Edit, Loader2 } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { AmountInput } from '@/components/ui/amount-input'
 import * as Cgi_50_0 from '@kledg/law/Cgi_50_0'
+import * as Cgi_261 from '@kledg/law/Cgi_261'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, textInForce, UNIT, type CDate } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
@@ -118,7 +119,7 @@ const corporateTaxRegimes = [
   { value: 'income_tax', label: 'Impôt sur le revenu (pas d’IS)' },
 ]
 
-// LAW-MISSING: grounds of VAT exemption other than training, banking, insurance and bare lettings (teaching, medical, export and intra-EU, non-profit), CGI art. 261, 262, 262 ter (CIBS from 2027-01-01): vatExemption does not hold them
+/** Grounds of VAT exemption of the picker; the text is stored as the reason (the provisions are read from the law below). */
 const vatExemptReasons = [
   // Enseignement et formation (art. 261 CGI, 4°-4°)
   { value: 'Enseignement scolaire, universitaire ou technique', label: 'Enseignement scolaire, universitaire ou technique' },
@@ -129,6 +130,7 @@ const vatExemptReasons = [
   { value: 'Formation agricole', label: 'Formation agricole' },
   // Activités médicales et de santé
   { value: 'Activités médicales et paramédicales', label: 'Activités médicales et paramédicales' },
+  // LAW-MISSING: hospitalisation and care in a health establishment (CGI art. 261, 4, 1° bis; CIBS art. L213-96 from 2027): not written yet in @kledg/law, no provision shown
   { value: 'Établissement de santé / Hospitalisation', label: 'Établissement de santé / Hospitalisation' },
   // Activités financières
   { value: 'Activités bancaires et financières', label: 'Activités bancaires et financières' },
@@ -136,19 +138,27 @@ const vatExemptReasons = [
   // Autres exonérations
   { value: 'Export / Opérations intracommunautaires', label: 'Export / Opérations intracommunautaires' },
   { value: 'Activités immobilières exonérées', label: 'Activités immobilières exonérées' },
+  // PRODUCT: the non-profit ground (CGI art. 261, 7) is kept as a stored reason with no provision: a SASU, which shares its profits, cannot meet its conditions of disinterested management
   { value: 'Organisme à but non lucratif', label: 'Organisme à but non lucratif' },
   { value: 'Autre', label: 'Autre (à préciser)' },
 ]
 
 type ExemptOperation = 'vocational_training' | 'credit' | 'money_transfer' | 'insurance' | 'insurance_intermediation' | 'bare_rental'
+type ExemptGround = 'school_or_higher' | 'university' | 'distance' | 'agricultural' | 'private_lessons' | 'care' | 'export' | 'intra_eu'
 
-/** The operations a reason of the picker stands for (the reasons stay the stored text). */
-const EXEMPT_OPERATIONS: Record<string, ExemptOperation[]> = {
+/** The operations and grounds a reason of the picker stands for (the reasons stay the stored text). */
+const EXEMPT_OPERATIONS: Record<string, (ExemptOperation | ExemptGround)[]> = {
+  'Enseignement scolaire, universitaire ou technique': ['school_or_higher', 'university'],
   'Formation professionnelle continue': ['vocational_training'],
   'Organisme de formation (avec attestation)': ['vocational_training'],
+  'Enseignement à distance': ['distance'],
+  'Cours ou leçons particuliers': ['private_lessons'],
+  'Formation agricole': ['agricultural'],
+  'Activités médicales et paramédicales': ['care'],
   'Activités bancaires et financières': ['credit', 'money_transfer'],
   "Activités d'assurance": ['insurance', 'insurance_intermediation'],
   'Activités immobilières exonérées': ['bare_rental'],
+  'Export / Opérations intracommunautaires': ['export', 'intra_eu'],
 }
 
 /**
@@ -166,11 +176,59 @@ const PROVISIONS: Record<ExemptOperation, { operation: Ordonnance_2025_1247_49.O
   bare_rental: { operation: Ordonnance_2025_1247_49.OperationExoneree.LocationNue(UNIT), cibs: 'article L. 231-28 du CIBS', cgi: 'article 261 D, 2° du CGI' },
 }
 
-/** The provision of an exempt operation on `d`, null when no code holds it. */
-function provisionOn(op: ExemptOperation, d: CDate): string | null {
-  const p = PROVISIONS[op]
-  const { code } = Ordonnance_2025_1247_49.exoneration({ dateAppreciationIn: d, operationIn: p.operation })
-  return code.tag === 'AucunCode' ? null : code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? p.cibs : p.cgi
+const M = Ordonnance_2025_1247_49.MotifDExoneration
+
+/**
+ * The ground of an exemption read by Ordonnance_2025_1247_49.exonerationDuMotif
+ * (CGI art. 261, 4, 1° and 4°, 262, 262 ter until 2026; CIBS art. L213-13,
+ * L213-14, L213-87, L213-88, L213-89, L213-91, L213-98 from 2027), and the
+ * provision of each code.
+ * PRODUCT: picking a ground says the company meets its conditions (a
+ * covered establishment, lessons given personally, care with a therapeutic
+ * aim by a regulated profession); an export is the goods carried out of the
+ * Union by the seller for a customer established abroad, an intra-EU supply
+ * one to a customer identified in another member state who gave its number.
+ */
+const GROUNDS: Record<ExemptGround, { motif: Ordonnance_2025_1247_49.MotifDExoneration; cibs: string; cgi: string }> = {
+  school_or_higher: { motif: M.EnseignementScolaireOuSuperieur(true), cibs: 'article L. 213-87 du CIBS', cgi: 'article 261, 4, 4° a du CGI' },
+  university: { motif: M.EnseignementUniversitaire(true), cibs: 'article L. 213-88 du CIBS', cgi: 'article 261, 4, 4° a du CGI' },
+  distance: { motif: M.EnseignementADistance(true), cibs: 'article L. 213-87 du CIBS', cgi: 'article 261, 4, 4° a du CGI' },
+  agricultural: { motif: M.EnseignementAgricole(true), cibs: 'article L. 213-89 du CIBS', cgi: 'article 261, 4, 4° a du CGI' },
+  private_lessons: { motif: M.LeconsParticulieres(true), cibs: 'article L. 213-91 du CIBS', cgi: 'article 261, 4, 4° b du CGI' },
+  care: { motif: M.SoinsAuxPersonnes({ praticien: Cgi_261.Praticien.ProfessionMedicaleOuParamedicale(UNIT), finaliteTherapeutique: true }), cibs: 'article L. 213-98 du CIBS', cgi: 'article 261, 4, 1° du CGI' },
+  export: { motif: M.LivraisonALExportation({ transportParLeFournisseur: true, destinataireEtabliEnFrance: false, moyenDeTransportAUsagePrive: false }), cibs: 'article L. 213-14 du CIBS', cgi: 'article 262, I du CGI' },
+  intra_eu: {
+    motif: M.LivraisonIntracommunautaire({
+      transfert: false,
+      destinataireAssujettiOuPersonneMorale: true,
+      destinataireIdentifieDansUnAutreEtatMembre: true,
+      numeroCommunique: true,
+      declareAuGuichetUnique: false,
+      etatRecapitulatifManquant: false,
+      destinataireSansActiviteReelle: false,
+      fournisseurEnFranchise: false,
+      destinataireDuRegimeDerogatoire: false,
+      produitSoumisAAcciseOuMoyenDeTransportNeuf: false,
+      revendeurSousRegimeDeLaMarge: false,
+    }),
+    cibs: 'article L. 213-13 du CIBS',
+    cgi: 'article 262 ter, I du CGI',
+  },
+}
+
+const isOperation = (x: ExemptOperation | ExemptGround): x is ExemptOperation => x in PROVISIONS
+
+/** The provision of an exempt operation or ground on `d`, null when no code holds it (or the ground does not exempt). */
+function provisionOn(op: ExemptOperation | ExemptGround, d: CDate): string | null {
+  if (isOperation(op)) {
+    const p = PROVISIONS[op]
+    const { code } = Ordonnance_2025_1247_49.exoneration({ dateAppreciationIn: d, operationIn: p.operation })
+    return code.tag === 'AucunCode' ? null : code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? p.cibs : p.cgi
+  }
+  const g = GROUNDS[op]
+  const { code, exoneree } = Ordonnance_2025_1247_49.exonerationDuMotif({ dateAppreciationIn: d, motifIn: g.motif })
+  if (code.tag === 'AucunCode' || !exoneree) return null
+  return code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? g.cibs : g.cgi
 }
 
 /** The provisions of a reason on `day` and the invoice mention (CGI ann. II art. 242 nonies A, I, 12°); null when the law holds none for that reason. */
