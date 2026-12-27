@@ -120,6 +120,9 @@ export function franchiseLawOn(day: string, activity: FranchiseActivity, previou
     renonciationIn: false,
     chiffreAffairesAnneePrecedenteIn: turnoverOf(activity, previousYear),
     chiffreAffairesAnneeEnCoursIn: turnoverOf(activity, currentYear),
+    chiffreAffairesPenultiemeAnneeIn: turnoverOf(activity, ZERO_TURNOVER),
+    activiteOcculteIn: false,
+    outreMerIn: false,
     debutActiviteIn: activityStart === undefined ? absent : present(date(activityStart)),
   }
   const pair = (p: { anneeCivilePrecedente: bigint; anneeEnCours: bigint }): CeilingPair => ({ previousCents: cents(p.anneeCivilePrecedente), currentCents: cents(p.anneeEnCours) })

@@ -243,7 +243,7 @@ async function deductionFor(companyId: string, day: string): Promise<VatDeductio
  */
 function franchiseCollectsNoVat(day: string): boolean {
   const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
-  const facts = { dateAppreciationIn: date(day), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, debutActiviteIn: absent }
+  const facts = { dateAppreciationIn: date(day), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, chiffreAffairesPenultiemeAnneeIn: none, activiteOcculteIn: false, outreMerIn: false, debutActiviteIn: absent }
   const r = Ordonnance_2025_1247_49.franchise({ ...facts, activiteIn: Cibs_l233_3.Activite.Generale(UNIT) })
   // LAW-MISSING: CGI art. 293 B before 1 March 2025 (Cgi_293_b holds the versions from then): the franchise collects no VAT
   if (r.code.tag === 'AucunCode') return true

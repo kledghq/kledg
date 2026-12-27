@@ -218,7 +218,7 @@ export async function getConvention(holdingId: string, id: string, access: Group
 function franchiseInvoicesWithoutVat(day: string): boolean {
   const on = date(day)
   const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
-  const dispense = Ordonnance_2025_1247_49.franchise({ dateAppreciationIn: on, activiteIn: Cibs_l233_3.Activite.Generale(UNIT), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, debutActiviteIn: absent })
+  const dispense = Ordonnance_2025_1247_49.franchise({ dateAppreciationIn: on, activiteIn: Cibs_l233_3.Activite.Generale(UNIT), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, chiffreAffairesPenultiemeAnneeIn: none, activiteOcculteIn: false, outreMerIn: false, debutActiviteIn: absent })
   const mention = Ordonnance_2025_1247_49.mentionFranchise({ dateAppreciationIn: on, baseIn: Cgi_293_e.BaseDeLaFranchise.Article293B(UNIT) })
   if (dispense.code.tag !== 'AucunCode' && mention.code.tag !== 'AucunCode') return mention.taxeSurFactureInterdite && dispense.dispenseDuPaiement
   if (mention.code.tag !== 'AucunCode') return mention.taxeSurFactureInterdite

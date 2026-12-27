@@ -816,7 +816,7 @@ export function receiptsOf(accounts: ReadonlyArray<{ code: string; totalCents: n
 export function franchiseCeilingsForPay(year: number): { totalCents: number; servicesCents: number } | null {
   const asOf = `${year}-12-31`
   const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
-  const facts = { dateAppreciationIn: date(asOf), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, debutActiviteIn: absent }
+  const facts = { dateAppreciationIn: date(asOf), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, chiffreAffairesPenultiemeAnneeIn: none, activiteOcculteIn: false, outreMerIn: false, debutActiviteIn: absent }
   const law = Ordonnance_2025_1247_49.franchise({ ...facts, activiteIn: Cibs_l233_3.Activite.Generale(UNIT) })
   return law.code.tag !== 'AucunCode' ? { totalCents: centsOf(law.plafondPrincipal.anneeCivilePrecedente), servicesCents: centsOf(law.plafondSecondaire.anneeCivilePrecedente) } : null
 }
