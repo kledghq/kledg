@@ -78,7 +78,7 @@ import { bpfDeadlineOf } from '@/lib/training-report/deadline'
 import { annualDeclarationDate, nothingToFile, releveDates } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import type { StatementStatus } from '@/lib/general-expenses/rules'
-import { loanContractThreshold } from '@/lib/loans/law-missing'
+import { loanContractThreshold, loanReturnFiling } from '@/lib/loans/rules'
 import type { ReportingRegime } from '@/lib/e-invoicing/law-missing'
 import { eReportingInForce, periodsBetween } from '@/lib/e-invoicing/e-reporting'
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
@@ -1593,17 +1593,18 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
     // With the results return, for the calendar year that ended before it (CGI art. 240, 1, @kledg/law `Cgi_240.declarationHonoraires`)
     const coveredYear = december ? closingYear : closingYear - 1
 
-    // The 2062 of the loan contracts of that year, by the borrower with its return of results (CGI ann. III art. 49 B, 3;
-    // lib/loans/law-missing.ts): no 15 days online, the extension is not granted to it
+    // The 2062 of the loan contracts of that year, by the borrower with its return of results filed the next year
+    // (CGI ann. III art. 49 B, 3; @kledg/law Cgian3_49_b.declarationDuContrat): no 15 days online, the extension is not granted to it
     const loans = input.loanReturnYears?.[coveredYear]
-    if (loans) {
+    const loanFiling = loanReturnFiling(coveredYear)
+    if (loans && loanFiling?.withResultsReturn && loanFiling.filingYear === yearOf(liasseDate)) {
       out.push({
         key: `${coveredYear}`,
         ruleId: '2062',
         legalDate: liasseDate,
         bringForward: !december,
         label: `Déclaration des contrats de prêts conclus en ${coveredYear}`,
-        condition: loans === 'to-check' ? `Si la société a emprunté en ${coveredYear} à son associé ou à un autre prêteur qu'une banque plus de ${wholeEuros(loanContractThreshold({ concludedOn: `${coveredYear}-12-31` }).thresholdCents)} : les écritures le montrent mais le registre des prêts ne le dit pas, vérifiez sur la page Emprunts.` : undefined,
+        condition: loans === 'to-check' ? `Si la société a emprunté en ${coveredYear} à son associé ou à un autre prêteur qu'une banque plus de ${wholeEuros(loanContractThreshold(`${coveredYear}-12-31`).thresholdCents ?? 0)} : les écritures le montrent mais le registre des prêts ne le dit pas, vérifiez sur la page Emprunts.` : undefined,
         projected,
       })
     }

@@ -7,8 +7,12 @@
  * Pure and client-safe; amounts in integer cents.
  */
 
+import * as Cgian3_49_b from '@kledg/law/Cgian3_49_b'
+import * as Cgian4_23_l from '@kledg/law/Cgian4_23_l'
+import { cents, date, int, money, optional } from '@kledg/law/valeurs'
 import { addIsoMonths } from '@/lib/utils/date'
-import { exemptKind, loanContractThreshold, type LoanKind, type Repayment } from './law-missing'
+import { textSources, type TextSource } from '@/lib/law/text-source'
+import type { LoanKind, Repayment } from './law-missing'
 
 export interface LoanTerms {
   principalCents: number
@@ -109,6 +113,60 @@ export function loanMaturities(terms: LoanTerms, closing: string): LoanMaturitie
   return { remainingCents: due(closing), overOneYearCents: due(oneYear), overFiveYearsCents: due(fiveYears) }
 }
 
+/**
+ * The dispense of a contract of `kind` concluded on `concludedOn`
+ * (`Cgian4_23_l.dispense`, CGI ann. IV art. 23 L): a credit institution
+ * lends (4°), or the principal does not exceed the amount of 1° (760 €
+ * until 2020-09-26, 5 000 € since). Kledg's kinds hold no public loan (3°)
+ * nor public issue (5°).
+ */
+function dispenseOf(kind: LoanKind, principalCents: number, concludedOn: string): Cgian4_23_l.Dispense {
+  return Cgian4_23_l.dispense({
+    dateAppreciationIn: date(concludedOn),
+    principalIn: money(principalCents, 'principalCents'),
+    pretPublicIn: false,
+    etablissementDeCreditIn: kind === 'bank',
+    bonsDeCaisseOuEmissionPubliqueIn: false,
+    bons125AIdentiteCommuniqueeIn: false,
+  })
+}
+
+/** Whether a contract of `kind` concluded on `asOf` is dispensed whoever the amount (ann. IV art. 23 L, 4°), with the reason shown. */
+export function exemptKind(kind: LoanKind, asOf: string): { exempt: boolean; reason: string | null } {
+  if (!dispenseOf(kind, 0, asOf).dispenseParLaNature) return { exempt: false, reason: null }
+  return { exempt: true, reason: 'Prêt d’un établissement de crédit : dispensé de déclaration (CGI, annexe IV, art. 23 L, 4°).' }
+}
+
+/**
+ * The principal above which a contract concluded on `concludedOn` is
+ * declared (ann. IV art. 23 L, 1°), cents; null before the arrêté.
+ */
+export function loanContractThreshold(concludedOn: string): { thresholdCents: number | null; sources: TextSource[] } {
+  const seuil = optional(dispenseOf('other-loan', 0, concludedOn).seuilPrincipal)
+  return { thresholdCents: seuil ? cents(seuil) : null, sources: textSources(concludedOn, [['CGI, annexe IV, art. 23 L', Cgian4_23_l], ['CGI, annexe III, art. 49 B', Cgian3_49_b]]) }
+}
+
+/**
+ * The year the 2062 of the contracts concluded in `year` is filed by the
+ * company that borrowed without intermediary, and whether it goes with its
+ * return of results (`Cgian3_49_b.declarationDuContrat`, ann. III art. 49
+ * B, 3); null when the article holds no rule for that year.
+ */
+export function loanReturnFiling(year: number): { filingYear: number; withResultsReturn: boolean } | null {
+  const r = Cgian3_49_b.declarationDuContrat({
+    dateAppreciationIn: date(`${year}-12-31`),
+    principalIn: money(100_000_000_000),
+    totalPrincipalDeLAnneeIn: money(100_000_000_000),
+    pretPublicIn: false,
+    etablissementDeCreditIn: false,
+    bonsDeCaisseOuEmissionPubliqueIn: false,
+    bons125AIdentiteCommuniqueeIn: false,
+    intermediaireIn: false,
+    cumulAuNomDuCreancierIn: false,
+  })
+  return r.applicable ? { filingYear: int(r.anneeDeDepot), withResultsReturn: r.avecLaDeclarationDeResultats } : null
+}
+
 export interface RegisteredLoan {
   id: string
   kind: LoanKind
@@ -122,23 +180,37 @@ export interface RegisteredLoan {
 export type LoanDeclaration = 'to-declare' | 'under-threshold' | 'exempt' | 'intermediary'
 
 /**
- * The contracts concluded in `year` and what to do of each (ann. III art.
- * 49 B, 2 and 3; ann. IV art. 23 L): a bank loan is dispensed (4°); one
- * concluded through an intermediary is declared by it; the others are
- * declared when their principal exceeds the threshold (1°), or all of them
- * when together they exceed it (49 B, 2, b). A current account counts once,
- * the year it opens (BOI § 230).
+ * The contracts concluded in `year` and what to do of each
+ * (`Cgian3_49_b.declarationDuContrat`, ann. III art. 49 B, 2 and 3; ann. IV
+ * art. 23 L): a bank loan is dispensed (4°); the others are declared when
+ * their principal exceeds the threshold (1°), or all of them when together
+ * they exceed it (49 B, 2, b), the company then declaring even those
+ * concluded through an intermediary; otherwise a contract concluded through
+ * an intermediary is declared by it. The total counts every contract not
+ * dispensed by its nature. A current account counts once, the year it opens
+ * (BOI § 230). `thresholdCents` is the one of 31 December of the year.
  */
-export function loanDeclarations(year: number, loans: RegisteredLoan[]): { declarations: Map<string, LoanDeclaration>; thresholdCents: number; totalCents: number } {
+export function loanDeclarations(year: number, loans: RegisteredLoan[]): { declarations: Map<string, LoanDeclaration>; thresholdCents: number | null; totalCents: number } {
   const ofYear = loans.filter((l) => Number(l.concludedOn.slice(0, 4)) === year)
-  const thresholdCents = loanContractThreshold({ concludedOn: `${year}-12-31` }).thresholdCents
-  const declarations = new Map<string, LoanDeclaration>()
-  const counted = ofYear.filter((l) => !exemptKind(l.kind).exempt && !l.intermediaryName)
+  const thresholdCents = loanContractThreshold(`${year}-12-31`).thresholdCents
+  const counted = ofYear.filter((l) => !dispenseOf(l.kind, l.principalCents, l.concludedOn).dispenseParLaNature)
   const totalCents = counted.reduce((s, l) => s + l.principalCents, 0)
+  const declarations = new Map<string, LoanDeclaration>()
   for (const l of ofYear) {
-    if (exemptKind(l.kind).exempt) declarations.set(l.id, 'exempt')
-    else if (l.intermediaryName) declarations.set(l.id, 'intermediary')
-    else declarations.set(l.id, totalCents > thresholdCents ? 'to-declare' : 'under-threshold')
+    const r = Cgian3_49_b.declarationDuContrat({
+      dateAppreciationIn: date(l.concludedOn),
+      principalIn: money(l.principalCents, 'principalCents'),
+      totalPrincipalDeLAnneeIn: money(totalCents, 'totalCents'),
+      pretPublicIn: false,
+      etablissementDeCreditIn: l.kind === 'bank',
+      bonsDeCaisseOuEmissionPubliqueIn: false,
+      bons125AIdentiteCommuniqueeIn: false,
+      intermediaireIn: !!l.intermediaryName,
+      cumulAuNomDuCreancierIn: false,
+    })
+    if (dispenseOf(l.kind, l.principalCents, l.concludedOn).dispenseParLaNature) declarations.set(l.id, 'exempt')
+    else if (!r.aDeclarer) declarations.set(l.id, 'under-threshold')
+    else declarations.set(l.id, r.declarant.tag === 'Intermediaire' ? 'intermediary' : 'to-declare')
   }
   return { declarations, thresholdCents, totalCents }
 }
@@ -173,10 +245,10 @@ export type LoanReturnStatus = 'required' | 'to-check' | 'not-required'
  * (455, 168) above the threshold that no register row covers; not required
  * otherwise. Bank loans (164) never make it due.
  */
-export function loanReturnStatus(year: number, loans: RegisteredLoan[], movements: BookLoanMovement[]): { status: LoanReturnStatus; declarations: Map<string, LoanDeclaration>; uncovered: BookLoanMovement[]; thresholdCents: number; totalCents: number } {
+export function loanReturnStatus(year: number, loans: RegisteredLoan[], movements: BookLoanMovement[]): { status: LoanReturnStatus; declarations: Map<string, LoanDeclaration>; uncovered: BookLoanMovement[]; thresholdCents: number | null; totalCents: number } {
   const { declarations, thresholdCents, totalCents } = loanDeclarations(year, loans)
   const uncovered = movements.filter((m) => m.creditCents > 0 && !coveredBy(m, loans))
-  const uncoveredCents = uncovered.filter((m) => !exemptKind(m.kind).exempt).reduce((s, m) => s + m.creditCents, 0)
-  const status: LoanReturnStatus = [...declarations.values()].includes('to-declare') ? 'required' : uncoveredCents > thresholdCents ? 'to-check' : 'not-required'
+  const uncoveredCents = uncovered.filter((m) => !exemptKind(m.kind, `${year}-12-31`).exempt).reduce((s, m) => s + m.creditCents, 0)
+  const status: LoanReturnStatus = [...declarations.values()].includes('to-declare') ? 'required' : thresholdCents !== null && uncoveredCents > thresholdCents ? 'to-check' : 'not-required'
   return { status, declarations, uncovered, thresholdCents, totalCents }
 }
