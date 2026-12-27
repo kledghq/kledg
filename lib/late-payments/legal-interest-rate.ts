@@ -5,7 +5,7 @@
  * every other case (a creditor acting for its business). Each arrêté from
  * the first semester of 2015 is a module of @kledg/law (`tauxInteretLegal`,
  * its article 1); `Monetaire_et_financier_l313_2.tauxDeLInteretLegal` reads
- * the one of the semester of a day. The arrêté fixes the rate of the whole
+ * the one of the semester of a day and names its arrêté (`arrete`). The arrêté fixes the rate of the whole
  * semester, the days before its publication included. Pure and client-safe.
  */
 
@@ -34,48 +34,53 @@ import * as Arrete_2025_06_19_783186_1 from '@kledg/law/Arrete_2025_06_19_783186
 import * as Arrete_2025_12_15_165408_1 from '@kledg/law/Arrete_2025_12_15_165408_1'
 import * as Arrete_2026_06_26_341315_1 from '@kledg/law/Arrete_2026_06_26_341315_1'
 import * as CmfL3132 from '@kledg/law/Monetaire_et_financier_l313_2'
-import { date, decimalOf, type CDate, type Decimal } from '@kledg/law/valeurs'
+import { date, decimalOf, type Decimal } from '@kledg/law/valeurs'
 import type { TextSource } from '@/lib/law/text-source'
 import { LATE_PAYMENT_SOURCES } from './law-missing'
 
-interface LegalInterestModule {
-  tauxInteretLegal(input: { dateAppreciationIn: CDate }): { enVigueur: boolean; tauxParticuliers: Decimal; tauxAutresCas: Decimal }
-  readonly versions: Readonly<Record<string, { url: string | null } | undefined>>
-}
+type ArreteTag = Exclude<CmfL3132.ArreteDuSemestre['tag'], 'AucunArrete'>
 
-/** The arrêtés, oldest first, with their module name: only to cite the arrêté of the semester `Monetaire_et_financier_l313_2.tauxDeLInteretLegal` reads. */
-const LEGAL_INTEREST_ARRETES: ReadonlyArray<readonly [string, LegalInterestModule]> = [
-  ['Arrete_2014_12_23_964913_1', Arrete_2014_12_23_964913_1],
-  ['Arrete_2015_06_24_785042_1', Arrete_2015_06_24_785042_1],
-  ['Arrete_2015_12_23_691930_1', Arrete_2015_12_23_691930_1],
-  ['Arrete_2016_06_24_770232_1', Arrete_2016_06_24_770232_1],
-  ['Arrete_2016_12_29_735433_1', Arrete_2016_12_29_735433_1],
-  ['Arrete_2017_06_26_058592_1', Arrete_2017_06_26_058592_1],
-  ['Arrete_2017_12_28_336005_1', Arrete_2017_12_28_336005_1],
-  ['Arrete_2018_06_27_111972_1', Arrete_2018_06_27_111972_1],
-  ['Arrete_2018_12_21_883620_1', Arrete_2018_12_21_883620_1],
-  ['Arrete_2019_06_26_689341_1', Arrete_2019_06_26_689341_1],
-  ['Arrete_2019_12_23_667408_1', Arrete_2019_12_23_667408_1],
-  ['Arrete_2020_06_15_007291_1', Arrete_2020_06_15_007291_1],
-  ['Arrete_2020_12_21_738880_1', Arrete_2020_12_21_738880_1],
-  ['Arrete_2021_06_16_699419_1', Arrete_2021_06_16_699419_1],
-  ['Arrete_2021_12_26_571483_1', Arrete_2021_12_26_571483_1],
-  ['Arrete_2022_06_27_003556_1', Arrete_2022_06_27_003556_1],
-  ['Arrete_2022_12_26_829005_1', Arrete_2022_12_26_829005_1],
-  ['Arrete_2023_06_27_752803_1', Arrete_2023_06_27_752803_1],
-  ['Arrete_2023_12_21_659680_1', Arrete_2023_12_21_659680_1],
-  ['Arrete_2024_06_26_797659_', Arrete_2024_06_26_797659_],
-  ['Arrete_2024_12_17_793726_1', Arrete_2024_12_17_793726_1],
-  ['Arrete_2025_06_19_783186_1', Arrete_2025_06_19_783186_1],
-  ['Arrete_2025_12_15_165408_1', Arrete_2025_12_15_165408_1],
-  ['Arrete_2026_06_26_341315_1', Arrete_2026_06_26_341315_1],
-]
+/**
+ * The versions of each arrêté module, keyed by the tag of
+ * `Monetaire_et_financier_l313_2.tauxDeLInteretLegal(...).arrete`: only to
+ * cite the arrêté the law names (its Légifrance URL). Kledg does not choose
+ * the arrêté; the law does. A lookup and not the package root namespace, which
+ * would pull every module into the client bundle (and the root import is
+ * refused, lib/__tests__/architecture.test.ts). Typed on the law's enum, so a
+ * new arrêté of the law fails the typecheck until it is added here.
+ */
+const ARRETE_VERSIONS: Readonly<Record<ArreteTag, Readonly<Record<string, { url: string | null } | undefined>>>> = {
+  Arrete2014_12_23_964913_1: Arrete_2014_12_23_964913_1.versions,
+  Arrete2015_06_24_785042_1: Arrete_2015_06_24_785042_1.versions,
+  Arrete2015_12_23_691930_1: Arrete_2015_12_23_691930_1.versions,
+  Arrete2016_06_24_770232_1: Arrete_2016_06_24_770232_1.versions,
+  Arrete2016_12_29_735433_1: Arrete_2016_12_29_735433_1.versions,
+  Arrete2017_06_26_058592_1: Arrete_2017_06_26_058592_1.versions,
+  Arrete2017_12_28_336005_1: Arrete_2017_12_28_336005_1.versions,
+  Arrete2018_06_27_111972_1: Arrete_2018_06_27_111972_1.versions,
+  Arrete2018_12_21_883620_1: Arrete_2018_12_21_883620_1.versions,
+  Arrete2019_06_26_689341_1: Arrete_2019_06_26_689341_1.versions,
+  Arrete2019_12_23_667408_1: Arrete_2019_12_23_667408_1.versions,
+  Arrete2020_06_15_007291_1: Arrete_2020_06_15_007291_1.versions,
+  Arrete2020_12_21_738880_1: Arrete_2020_12_21_738880_1.versions,
+  Arrete2021_06_16_699419_1: Arrete_2021_06_16_699419_1.versions,
+  Arrete2021_12_26_571483_1: Arrete_2021_12_26_571483_1.versions,
+  Arrete2022_06_27_003556_1: Arrete_2022_06_27_003556_1.versions,
+  Arrete2022_12_26_829005_1: Arrete_2022_12_26_829005_1.versions,
+  Arrete2023_06_27_752803_1: Arrete_2023_06_27_752803_1.versions,
+  Arrete2023_12_21_659680_1: Arrete_2023_12_21_659680_1.versions,
+  Arrete2024_06_26_797659: Arrete_2024_06_26_797659_.versions,
+  Arrete2024_12_17_793726_1: Arrete_2024_12_17_793726_1.versions,
+  Arrete2025_06_19_783186_1: Arrete_2025_06_19_783186_1.versions,
+  Arrete2025_12_15_165408_1: Arrete_2025_12_15_165408_1.versions,
+  Arrete2026_06_26_341315_1: Arrete_2026_06_26_341315_1.versions,
+}
 
 const MONTHS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
 
-/** "Arrêté du 23 décembre 2014 relatif à la fixation du taux de l'intérêt légal", the date read from the module name. */
-function arreteLabel(name: string): string {
-  const m = /^Arrete_(\d{4})_(\d{2})_(\d{2})_/.exec(name)
+/** "Arrêté du 23 décembre 2014 relatif à la fixation du taux de l'intérêt légal", the date read from the tag of the law (`Arrete2014_12_23_964913_1`). */
+function arreteLabel(tag: ArreteTag): string {
+  const m = /^Arrete(\d{4})_(\d{2})_(\d{2})_/.exec(tag)
   const dated = m ? ` du ${Number(m[3])}${m[3] === '01' ? 'er' : ''} ${MONTHS_FR[Number(m[2]) - 1]} ${m[1]}` : ''
   return `Arrêté${dated} relatif à la fixation du taux de l'intérêt légal`
 }
@@ -93,13 +98,13 @@ export interface LegalInterestRate {
 export function legalInterestRateOn(day: string): LegalInterestRate | null {
   const r = CmfL3132.tauxDeLInteretLegal({ dateAppreciationIn: date(day) })
   if (!r.enVigueur) return null
-  // The arrêté cited: the one that fixes the rates of the semester
-  const found = LEGAL_INTEREST_ARRETES.find(([, module]) => module.tauxInteretLegal({ dateAppreciationIn: r.debutSemestre }).enVigueur)
-  const url = found ? Object.values(found[1].versions)[0]?.url : null
+  // The arrêté cited: the one the law reads for the semester (AucunArrete only when enVigueur is false)
+  const tag = r.arrete.tag === 'AucunArrete' ? null : r.arrete.tag
+  const url = tag ? Object.values(ARRETE_VERSIONS[tag])[0]?.url : null
   return {
     privateIndividualRate: r.tauxParticuliers,
     otherCasesRate: r.tauxAutresCas,
-    sources: [...(found && url ? [{ label: arreteLabel(found[0]), url }] : []), LATE_PAYMENT_SOURCES.CMF_L313_2],
+    sources: [...(tag && url ? [{ label: arreteLabel(tag), url }] : []), LATE_PAYMENT_SOURCES.CMF_L313_2],
   }
 }
 
