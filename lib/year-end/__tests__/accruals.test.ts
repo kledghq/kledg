@@ -9,8 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import * as Ccom_l123_20 from '@kledg/law/Ccom_l123_20'
 import { date } from '@kledg/law/valeurs'
-import { accrualReference, accrualSideOf, planAccruals, type AccrualInvoice } from '../accruals'
-import { incomeRealisedAtClosing } from '../law-missing'
+import { accrualReference, incomeRealisedAtClosing, accrualSideOf, planAccruals, type AccrualInvoice } from '../accruals'
 
 const YEAR = { year: 2026, startDate: '2026-01-01', endDate: '2026-12-31' }
 const DRAWN_UP = '2027-03-15'
