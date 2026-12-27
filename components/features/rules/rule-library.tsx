@@ -31,6 +31,7 @@ import * as Cibs_l221_38 from '@kledg/law/Cibs_l221_38'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, money, UNIT, type Decimal } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
+import { bpCut, percentCut } from '@/lib/law/numbers'
 
 type LoadState<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; data: T }
 
@@ -73,7 +74,7 @@ function normalRateBp(day: string): number | null {
   const d = date(day)
   const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
-  return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den)
+  return rate === null ? null : bpCut(rate)
 }
 
 /** The normal VAT rate of mainland France today (CGI art. 278; CIBS art. L213-151 from 2027), "20 %"; empty when no rule is held. */
@@ -85,7 +86,7 @@ function normalRateLabel(): string {
 /** The share of the VAT on the diesel of a passenger car that is deductible today (CGI art. 298, 4, 1°; CIBS art. L221-38 from 2027). */
 function carFuelDeductibleLabel(): string {
   const d = date(lawToday())
-  const label = (f: Decimal) => `TVA déductible à ${100 - Number((f.num * BigInt(100)) / f.den)} %`
+  const label = (f: Decimal) => `TVA déductible à ${100 - percentCut(f)} %`
   const r = Ordonnance_2025_1247_49.deductionCarburant({ dateAppreciationIn: d, categorieIn: Cibs_l221_38.CategorieCarburant.Gazoles(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(0) })
   return r.code.tag === 'AucunCode' ? 'TVA partiellement déductible' : label(r.fractionNonDeductible)
 }

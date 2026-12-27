@@ -19,11 +19,11 @@ import type { DisposalReport, FixedAssetReport } from '@/lib/annexe/fixed-asset-
 import type { FormRow } from '@/lib/annexe/movements'
 import type { LiasseGridId } from '@/lib/liasse/answers'
 import * as Cgi_200_a from '@kledg/law/Cgi_200_a'
-import { date, money, textInForce, UNIT, int, isoDate, percentOf } from '@kledg/law/valeurs'
+import { date, money, textInForce, UNIT, int, isoDate } from '@kledg/law/valeurs'
 import * as Cgi_219 from '@kledg/law/Cgi_219'
 import * as Cgi_39_duodecies from '@kledg/law/Cgi_39_duodecies'
 import * as Cgi_39_quindecies from '@kledg/law/Cgi_39_quindecies'
-import { percentOf4 } from '@/lib/law/numbers'
+import { bpRound, percentOf4 } from '@/lib/law/numbers'
 import { formatBp, formatFraction } from '@/lib/utils/law-format'
 
 /** One form as a table: a row per line, the box code under each amount. */
@@ -162,7 +162,7 @@ function gainRateLabels(asOf: string): { at19: string; at15: string; at0: string
   const rate = (nature: Cgi_219.NatureGain) => {
     if (!textInForce(Cgi_219, asOf)) return 'taux non disponible'
     const r = Cgi_219.tauxPlusValueLongTerme({ dateAppreciationIn: date(asOf), natureIn: nature })
-    return r.regimeLongTerme ? formatBp(Math.round(percentOf(r.taux) * 100)) : 'taux non disponible'
+    return r.regimeLongTerme ? formatBp(bpRound(r.taux)) : 'taux non disponible'
   }
   // At the impôt sur le revenu the long-term gains bear the rate of CGI art. 200 A, 1 (art. 39 quindecies, I, 1), Cgi_200_a.impositionForfaitaire of @kledg/law
   const incomeTaxRate = textInForce(Cgi_200_a, asOf) ? formatFraction(percentOf4(Cgi_200_a.impositionForfaitaire({ dateAppreciationIn: date(asOf), revenusBrutsIn: money(0) }).taux) / 100) : 'taux non disponible'

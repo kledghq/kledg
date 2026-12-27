@@ -10,11 +10,12 @@ import * as Cgi_278_0_bis from '@kledg/law/Cgi_278_0_bis'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, decimal, UNIT, type Decimal } from '@kledg/law/valeurs'
 import { vatCitationBoth } from '@/lib/invoices/vat-citations'
+import { bpCut } from '@/lib/law/numbers'
 
 /** The VAT rate of press publications registered with the CPPAP on `asOf`, basis points; null when no rule covers them that day. */
 function pressRateBp(asOf: string, territory: 'mainland' | 'overseas'): number | null {
   const r = Ordonnance_2025_1247_49.tauxPresse({ dateAppreciationIn: date(asOf), territoireIn: (territory === 'mainland' ? Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole : Ordonnance_2025_1247_49.TerritoireDesTaux.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
-  return r.code.tag !== 'AucunCode' && r.eligible ? Number((r.taux.num * BigInt(10000)) / r.taux.den) : null
+  return r.code.tag !== 'AucunCode' && r.eligible ? bpCut(r.taux) : null
 }
 
 /**
@@ -59,7 +60,7 @@ function subscriptionCopy(subscription: EnergySubscription, asOf: string = new D
   const r = Ordonnance_2025_1247_49.tauxAbonnementEnergie({ dateAppreciationIn: date(asOf), energieIn: energie })
   if (r.code.tag === 'AucunCode') return ''
   const cibs = r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
-  const bp = (d: Decimal) => Number((d.num * BigInt(10000)) / d.den)
+  const bp = (d: Decimal) => bpCut(d)
   if (r.tauxReduit) return `, abonnement à ${frenchPercent(bp(r.taux) / 100)} % (${cibs ? 'CIBS, art. L213-190' : 'CGI, art. 278-0 bis'})`
   return `, abonnement compris (${cibs ? 'CIBS, art. L213-151' : 'CGI, art. 278-0 bis, CGI, art. 278'})`
 }

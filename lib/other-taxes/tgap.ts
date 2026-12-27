@@ -46,6 +46,7 @@ import { formatCentsFr } from '@/lib/utils/money'
 import { addIsoDays } from '@/lib/utils/date'
 import { TGAP_COMPONENTS, TGAP_OPERATIONS } from './tgap-kinds'
 import type { TextSource } from '@/lib/law/text-source'
+import { bpRound } from '@/lib/law/numbers'
 
 export { TGAP_COMPONENTS, TGAP_OPERATIONS }
 
@@ -502,7 +503,7 @@ function withPenalties(instalment: TgapInstalmentView, balanceDueOn: string | nu
     })
     if (!interest.horsVersions) {
       r.interestCents = cents(interest.interet)
-      r.monthlyInterestRateBp = Math.round(percentOf(interest.tauxMensuel) * 100)
+      r.monthlyInterestRateBp = bpRound(interest.tauxMensuel)
       if (law1727.text?.url) addSources(sources, [{ label: 'CGI, art. 1727', url: law1727.text.url }])
     }
   }

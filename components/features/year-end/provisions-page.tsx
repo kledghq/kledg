@@ -27,6 +27,7 @@ import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
 import * as Pcg_1214_49 from '@kledg/law/Pcg_1214_49'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { formatBp } from '@/lib/utils/law-format'
+import { bpCut } from '@/lib/law/numbers'
 
 /** Doubtful customers (PCG art. 1214-41), through @kledg/law. */
 const DOUBTFUL_CUSTOMERS = String(Pcg_1214_41.factureDeVente({}).compteDesClientsDouteux)
@@ -36,7 +37,7 @@ function normalRateBp(day: string): number | null {
   const d = date(day)
   const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
-  return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den)
+  return rate === null ? null : bpCut(rate)
 }
 
 export type ProvisionGroup = 'risks' | 'impairments'

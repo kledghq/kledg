@@ -40,9 +40,10 @@
 
 import * as Cgian2_206 from '@kledg/law/Cgian2_206'
 import * as Cgian2_205 from '@kledg/law/Cgian2_205'
-import { cents, date, decimal, isoDate, money, textInForce, Decimal, UNIT } from '@kledg/law/valeurs'
+import { cents, date, decimal, isoDate, money, textInForce, UNIT } from '@kledg/law/valeurs'
 import { ValidationError } from '@/lib/accounting/errors'
 import { CA12_LINES, CA3_LINES, regularisationLines, type VatRegularisation } from '@/lib/vat-returns/forms'
+import { percentCut, percentRate } from '@/lib/law/numbers'
 
 /** The facts of a mixed use the coefficients of ann. II art. 206 are computed from. */
 interface CoefficientInput {
@@ -59,7 +60,6 @@ interface CoefficientInput {
 }
 
 /** A coefficient in whole percents, rounded up to the second decimal by the rule (art. 206, V, 2). */
-const wholePercent = (d: Decimal): number => Number((d.num * BigInt(100)) / d.den)
 
 const share = (x: number, name: string) => {
   if (!Number.isFinite(x) || x < 0 || x > 1) throw new RangeError(`${name} must be between 0 and 1`)
@@ -79,7 +79,7 @@ function coefficientOf(asOf: string, input: CoefficientInput): { taxationPercent
     coefficientAdmissionIn: share(input.admissionShare ?? 1, 'admissionShare'),
     redevableEnCoursDAnneeIn: input.liableDuringYear ?? false,
   })
-  return { taxationPercent: wholePercent(r.taxation), deductionPercent: wholePercent(r.coefficient), settleBy: isoDate(r.dateLimiteArrete) }
+  return { taxationPercent: percentCut(r.taxation), deductionPercent: percentCut(r.coefficient), settleBy: isoDate(r.dateLimiteArrete) }
 }
 
 /**
@@ -114,7 +114,7 @@ export function deductibleAtPercent(asOf: string, vatCents: number, percent: num
   const d = date(asOf)
   if (!textInForce(Cgian2_205, d)) throw new ValidationError(`Kledg ne connaît pas la règle de déduction de la TVA au ${asOf} (CGI, ann. II, art. 205).`)
   if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new RangeError('deductionPercent must be a whole percent')
-  return cents(Cgian2_205.taxeDeductible({ dateAppreciationIn: d, taxeIn: money(vatCents, 'vatCents'), coefficientDeductionIn: new Decimal(BigInt(percent), BigInt(100)) }).taxeDeductible)
+  return cents(Cgian2_205.taxeDeductible({ dateAppreciationIn: d, taxeIn: money(vatCents, 'vatCents'), coefficientDeductionIn: percentRate(percent) }).taxeDeductible)
 }
 /**
  * The VAT borne in the year (before the coefficient) derived from the VAT

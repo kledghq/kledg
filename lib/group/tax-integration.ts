@@ -68,6 +68,7 @@ import * as Cgi_235_ter_zc from '@kledg/law/Cgi_235_ter_zc'
 import * as Cgian3_46_quater_0_zf from '@kledg/law/Cgian3_46_quater_0_zf'
 import { cite, lawText, type Citation } from '@/lib/law/text-source'
 import { LEGIFRANCE } from '@/lib/law/unheld-texts'
+import { bpRound } from '@/lib/law/numbers'
 
 const INTEGRATION_SOURCES = {
   cgi223A: lawText('CGI, art. 223 A (société mère, seuil de détention, exercices, durée de l’option)', Cgi_223_a),
@@ -100,7 +101,7 @@ const INTEGRATION_NOTICE =
 export function integrationThresholdBp(asOf: string): number {
   inForce(Cgi_223_a, 'le seuil de détention de l’intégration fiscale (CGI, art. 223 A)', asOf)
   const rule = Cgi_223_a.detentionGroupe({ dateAppreciationIn: date(asOf), titresDuCapitalIn: integer(1), titresDetenusIn: integer(0), titresDesSalariesIn: integer(0) })
-  return Math.round(decimalOf(rule.seuil) * 10_000)
+  return bpRound(rule.seuil)
 }
 
 /**

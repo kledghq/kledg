@@ -81,6 +81,7 @@ import { ValidationError } from '@/lib/accounting/errors'
 import { chartAccount, listedAccount } from '@/lib/accounting/pcg-labels'
 import { vatAccount } from '@/lib/invoices/law-accounts'
 import { deductibleAtPercent, deductionPercent } from './rules'
+import { percentCut, percentRate } from '@/lib/law/numbers'
 
 /** Coefficients of a good, in whole percents (each already rounded up, CGI ann. II art. 206, V, 2). */
 export interface Coefficients {
@@ -114,10 +115,9 @@ type Source = { label: string; url: string }
 /** A whole percent as a Catala decimal. */
 function share(percent: number): Decimal {
   if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new RangeError(`A share must be a whole percent between 0 and 100, got ${percent}`)
-  return new Decimal(BigInt(percent), BigInt(100))
+  return percentRate(percent)
 }
 /** A Catala share as a whole percent, rounded down. */
-const wholePercent = (d: Decimal): number => Number((d.num * BigInt(100)) / d.den)
 
 /** The text of `module` in force on `day` under `label`, none when it holds no version with a page then. */
 function sourceOn<Tag extends string>(label: string, module: Versioned<Tag>, day: string): Source[] {
@@ -319,8 +319,8 @@ export function yearlyVatRegularisation(
     regime,
     firstYear,
     lastYear,
-    referenceDeductionPercent: wholePercent(rule.coefficientReference),
-    yearDeductionPercent: wholePercent(rule.coefficientAnnee),
+    referenceDeductionPercent: percentCut(rule.coefficientReference),
+    yearDeductionPercent: percentCut(rule.coefficientAnnee),
     due: rule.regularisationDue,
     regularisationCents: rule.regularisationDue ? cents(rule.regularisation) : 0,
     deductibleCents: null,

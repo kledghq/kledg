@@ -50,8 +50,9 @@ import * as Avis_2026_03_26_724000_ from '@kledg/law/Avis_2026_03_26_724000_'
 import * as Avis_2026_06_26_323743_ from '@kledg/law/Avis_2026_06_26_323743_'
 import * as Avis_2026_09_25_903528_ from '@kledg/law/Avis_2026_09_25_903528_'
 import * as Cgi_39 from '@kledg/law/Cgi_39'
-import { date, percentOf, type CDate, type Decimal } from '@kledg/law/valeurs'
+import { date, type CDate, type Decimal } from '@kledg/law/valeurs'
 import { textSource, type TextSource } from '@/lib/law/text-source'
+import { bpRound } from '@/lib/law/numbers'
 
 interface TmpModule {
   tauxMoyenPratique(input: { dateAppreciationIn: CDate }): { publie: boolean; debutPeriode: CDate; taux: Decimal }
@@ -121,8 +122,7 @@ export function partnerInterestLimitRate(openingDate: string, closingDate: strin
   const closing = date(closingDate)
   const r = Cgi_39.tauxLimiteComptesAssocies({ dateAppreciationIn: closing, dateOuvertureIn: date(openingDate) })
   if (!r.couvert) return null
-  const bp = (d: Decimal) => Math.round(percentOf(d) * 100)
-  const retained = r.trimestres.map((t) => ({ quarter: quarterOf(t.debutPeriode), months: Number(t.nombreMois), rateBp: bp(t.taux) }))
+  const retained = r.trimestres.map((t) => ({ quarter: quarterOf(t.debutPeriode), months: Number(t.nombreMois), rateBp: bpRound(t.taux) }))
   const quarters = [...retained].sort((a, b) => a.quarter.localeCompare(b.quarter))
   // The avis cited for each quarter the scope retains: the one whose TMP starts that quarter on the closing day
   const retainedQuarters = new Set(quarters.map((q) => q.quarter))
@@ -134,7 +134,7 @@ export function partnerInterestLimitRate(openingDate: string, closingDate: strin
   })
   const article = textSource('CGI, art. 39, 1, 3°', Cgi_39, closingDate)
   return {
-    rateBp: bp(r.tauxLimite),
+    rateBp: bpRound(r.tauxLimite),
     quarters,
     sources: [...(article ? [article] : []), ...avisSources, BOFIP_LIMIT_RATE],
   }

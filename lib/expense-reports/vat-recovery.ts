@@ -67,6 +67,7 @@ import * as Cibs_l233_21 from '@kledg/law/Cibs_l233_21'
 import { UNIT, cents, date as day, money, textInForce } from '@kledg/law/valeurs'
 import { vatIncludedInCents } from '@/lib/invoices/amounts'
 import { EXPENSE_CATEGORIES, type ExpenseCategory, type ReceiptRule, type VatRule } from './categories'
+import { percentCut } from '@/lib/law/numbers'
 
 const today = () => new Date().toISOString().slice(0, 10)
 
@@ -165,11 +166,10 @@ function euros(cents: number): string {
  */
 function fuelDeduction(fuel: 'petrol' | 'lpg', vatCents: number, date: string): { nonDeductiblePercent: number; deductibleCents: number } | null {
   const asOf = day(date)
-  const pct = (d: { num: bigint; den: bigint }) => Number((d.num * BigInt(100)) / d.den)
   const C = Cibs_l221_38.CategorieCarburant
   const r = Ordonnance_2025_1247_49.deductionCarburant({ dateAppreciationIn: asOf, categorieIn: (fuel === 'petrol' ? C.Essences : C.GazDePetrolesLiquefies)(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(vatCents, 'vatCents') })
   if (r.code.tag === 'AucunCode') return null
-  return { nonDeductiblePercent: pct(r.fractionNonDeductible), deductibleCents: cents(r.taxeDeductible) }
+  return { nonDeductiblePercent: percentCut(r.fractionNonDeductible), deductibleCents: cents(r.taxeDeductible) }
 }
 
 /** The VAT share of a fuel deductible today, in percent (CGI art. 298, 4; CIBS art. L221-38), for the copy; null when the law holds no rule today. */

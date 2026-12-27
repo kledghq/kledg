@@ -34,8 +34,9 @@ import * as Cgi_209 from '@kledg/law/Cgi_209'
 import * as Cgi_216 from '@kledg/law/Cgi_216'
 import * as Cgi_219 from '@kledg/law/Cgi_219'
 import * as Cgi_235_ter_zc from '@kledg/law/Cgi_235_ter_zc'
-import { cents, date, decimalOf, integer, money, percentOf, textInForce, UNIT, type Versioned } from '@kledg/law/valeurs'
+import { cents, date, decimalOf, integer, money, textInForce, UNIT, type Versioned } from '@kledg/law/valeurs'
 import { formatBp, formatEuros, formatFraction, lawToday } from '@/lib/utils/law-format'
+import { bpRound } from '@/lib/law/numbers'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
 
@@ -74,8 +75,8 @@ function corporateTaxFigures(asOf: string) {
     deficitLimit: formatEuros(limit),
     deficitShare: bp(cents(deficits.deficitImpute) - limit, above),
     costShare: formatFraction(decimalOf(costShare.taux)),
-    participationRate: formatBp(Math.round(percentOf(participations.taux) * 100)),
-    participationCostShare: formatBp(Math.round(percentOf(participations.tauxQuotePart) * 100)),
+    participationRate: formatBp(bpRound(participations.taux)),
+    participationCostShare: formatBp(bpRound(participations.tauxQuotePart)),
   }
 }
 

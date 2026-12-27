@@ -60,6 +60,7 @@ import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
 import * as Cgi_216 from '@kledg/law/Cgi_216'
 import * as Cgi_223_a from '@kledg/law/Cgi_223_a'
 import * as Cgi_223_b from '@kledg/law/Cgi_223_b'
+import { bpRound } from '@/lib/law/numbers'
 import { date, integer, money, percentOf, textInForce, type Versioned } from "@kledg/law/valeurs";
 import { formatBp, formatPercent, lawToday } from "@/lib/utils/law-format";
 import { accountNumberIn } from "@/lib/accounting/pcg-labels";
@@ -98,7 +99,7 @@ function held<Tag extends string>(module: Versioned<Tag>, rule: string, asOf: st
 function groupHoldingThresholdBp(asOf: string): number {
   held(Cgi_223_a, "CGI art. 223 A", asOf);
   const holding = Cgi_223_a.detentionGroupe({ dateAppreciationIn: date(asOf), titresDuCapitalIn: integer(1), titresDetenusIn: integer(0), titresDesSalariesIn: integer(0) });
-  return Math.round(percentOf(holding.seuil) * 100);
+  return bpRound(holding.seuil);
 }
 
 /** Quote-part on dividends (CGI art. 216, I): ordinary, and between members of a tax group for more than one fiscal year, with the part deducted (Cgi_223_b.produitsDeParticipationDuGroupe, CGI art. 223 B). */

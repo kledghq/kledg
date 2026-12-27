@@ -34,9 +34,10 @@ import * as Arrete_2025_06_19_783186_1 from '@kledg/law/Arrete_2025_06_19_783186
 import * as Arrete_2025_12_15_165408_1 from '@kledg/law/Arrete_2025_12_15_165408_1'
 import * as Arrete_2026_06_26_341315_1 from '@kledg/law/Arrete_2026_06_26_341315_1'
 import * as Monetaire_et_financier_l313_2 from '@kledg/law/Monetaire_et_financier_l313_2'
-import { date, decimalOf, type Decimal } from '@kledg/law/valeurs'
+import { date, type Decimal } from '@kledg/law/valeurs'
 import type { TextSource } from '@/lib/law/text-source'
 import { LATE_PAYMENT_SOURCES } from './law-missing'
+import { bpRound } from '@/lib/law/numbers'
 
 type ArreteTag = Exclude<Monetaire_et_financier_l313_2.ArreteDuSemestre['tag'], 'AucunArrete'>
 
@@ -109,4 +110,4 @@ export function legalInterestRateOn(day: string): LegalInterestRate | null {
 }
 
 /** A rate of @kledg/law (0.1215) in basis points (1215). */
-export const bpOfRate = (rate: Decimal): number => Math.round(decimalOf(rate) * 10_000)
+export const bpOfRate = (rate: Decimal): number => bpRound(rate)

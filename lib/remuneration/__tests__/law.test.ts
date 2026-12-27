@@ -36,7 +36,6 @@ import { employeePay, tnsContributions } from '../social-contributions'
 import { REMUNERATION_SOURCES, sourcesFor } from '../sources'
 
 const k = (euros: number) => Math.round(euros * 100)
-const AS_OF = '2026-12-01'
 /** The tax on the incomes of 2026 (the scale of LFI 2026, the latest held). */
 const TAX_DAY = taxDay(2026)
 const SINGLE = householdOf({}, TAX_DAY)
@@ -210,8 +209,8 @@ describe('article links (GAPS 50)', () => {
   it('cites the articles the law holds through their module, in the version in force on the last day of the year', () => {
     const cited = sourcesFor('assimile', { year: 2026, dividendsCents: 0 }).concat(sourcesFor('tns', { year: 2026, dividendsCents: 0 }))
     const url = (module: Versioned<string>) => textInForce(module, '2026-12-31')?.text?.url
-    for (const module of [Cgi_197, Cgi_154_quinquies, Cgi_223_sexies, Travail_l6331_48, Securite_sociale_d633_2, Construction_et_de_l_habitation_l813_5, Securite_sociale_l137_15, General_des_collectivites_territoriales_l2333_64, Securite_sociale_r242_2]) {
-      expect(cited.map((s) => s.url)).toContain(url(module))
+    for (const text of [Cgi_197, Cgi_154_quinquies, Cgi_223_sexies, Travail_l6331_48, Securite_sociale_d633_2, Construction_et_de_l_habitation_l813_5, Securite_sociale_l137_15, General_des_collectivites_territoriales_l2333_64, Securite_sociale_r242_2]) {
+      expect(cited.map((s) => s.url)).toContain(url(text))
     }
   })
 

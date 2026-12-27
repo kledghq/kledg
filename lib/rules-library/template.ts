@@ -20,16 +20,16 @@
 import * as Cibs_l211_31 from '@kledg/law/Cibs_l211_31'
 import * as Cibs_l215_5 from '@kledg/law/Cibs_l215_5'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
-import { date, UNIT, type Decimal, optional } from '@kledg/law/valeurs'
+import { date, UNIT, optional } from '@kledg/law/valeurs'
 import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { accountNumberIn, listLabel } from '@/lib/accounting/pcg-labels'
 import { z } from 'zod'
 import { accountCode } from '@/lib/api/zod-fields'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
+import { bpCut } from '@/lib/law/numbers'
 
 /** A Catala rate in basis points (0.2 is 2000). */
-const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
 
 /**
  * The mainland normal and intermediate VAT rates of `day` in percent, with
@@ -39,7 +39,7 @@ function mainlandRates(asOf: string): { normal: number; intermediate: number; no
   const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: date(asOf), territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const intermediate = optional(r.intermediaire)
   if (r.code.tag === 'AucunCode' || intermediate === null) return null
-  return { normal: bp(r.normal) / 100, intermediate: bp(intermediate) / 100, normalArticle: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L213-151' : 'CGI, art. 278' }
+  return { normal: bpCut(r.normal) / 100, intermediate: bpCut(intermediate) / 100, normalArticle: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L213-151' : 'CGI, art. 278' }
 }
 
 /**

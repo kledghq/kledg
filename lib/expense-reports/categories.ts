@@ -20,10 +20,11 @@ import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
 import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
 import * as Cibs_l221_38 from '@kledg/law/Cibs_l221_38'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
-import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
+import { UNIT, cents, date, money, textInForce, type Decimal } from '@kledg/law/valeurs'
 import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import { accountNumberIn } from '@/lib/accounting/pcg-labels'
 import { isAccountCode } from '@/lib/accounting/account-code'
+import { percentCut } from '@/lib/law/numbers'
 
 export type ExpenseCategory =
   | 'TRANSPORT'
@@ -86,7 +87,7 @@ function restaurantCeiling(): string {
 /** Today's deductible share of the VAT on a fuel of a passenger car, in percent (CGI art. 298, 4, 1°; CIBS art. L221-38 from 2027). */
 function fuelShare(fuel: 'petrol' | 'lpg'): string {
   const asOf = date(today())
-  const share = (d: { num: bigint; den: bigint }) => `à ${100 - Number((d.num * BigInt(100)) / d.den)}\u00a0%`
+  const share = (d: Decimal) => `à ${100 - percentCut(d)}\u00a0%`
   const C = Cibs_l221_38.CategorieCarburant
   const r = Ordonnance_2025_1247_49.deductionCarburant({ dateAppreciationIn: asOf, categorieIn: (fuel === 'petrol' ? C.Essences : C.GazDePetrolesLiquefies)(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) })
   return r.code.tag === 'AucunCode' ? 'en partie' : share(r.fractionNonDeductible)

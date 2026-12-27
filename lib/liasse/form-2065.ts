@@ -24,7 +24,7 @@ import * as F2065_2065 from '@kledg/law/F2065_2065'
 import * as F2065_2065_bis from '@kledg/law/F2065_2065_bis'
 import * as F2065_2065_types from '@kledg/law/F2065_2065_types'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
-import { percentOf4 } from '@/lib/law/numbers'
+import { bpRound, percentOf4 } from '@/lib/law/numbers'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { durationOf, liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { millesimeWarning, nearestHeldMillesime } from '@/lib/forms/millesime'
@@ -117,7 +117,7 @@ function exceptionalContributionCell(closing: string, figures: CoverInput['excep
 function labelRates(closing: string) {
   const unknown = 'à un taux que Kledg ne connaît pas pour cette date'
   const known = textInForce(Cgi_219, closing) !== null
-  const bp = (rate: Parameters<typeof percentOf>[0]) => `à ${formatBp(Math.round(percentOf(rate) * 100))}`
+  const bp = (rate: Parameters<typeof percentOf>[0]) => `à ${formatBp(bpRound(rate))}`
   const gain = (nature: Cgi_219.NatureGain) => Cgi_219.tauxPlusValueLongTerme({ dateAppreciationIn: date(closing), natureIn: nature })
   const longTerm = (nature: Cgi_219.NatureGain) => (known ? bp(gain(nature).taux) : unknown)
   const abatementPercent = textInForce(Cgi_158, closing) ? percentOf4(Cgi_158.abattementDividendes({ dateAppreciationIn: date(closing), dividendesIn: money(0) }).tauxAbattement) : null

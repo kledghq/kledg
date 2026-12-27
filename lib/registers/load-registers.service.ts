@@ -30,6 +30,7 @@ import { addressText, isSoleAssociate, loadRegisterData, ownerPeriods, type Cont
 import { MOVEMENT_LABELS, holdingsAt, openPledge, percentagesOf, totalShares } from './share-ledger'
 import { DECISION_LABELS, type DecisionKind } from './schemas'
 import * as Ccom_l227_9 from '@kledg/law/Ccom_l227_9'
+import { bpCut } from '@/lib/law/numbers'
 
 export interface RegistersCompany {
   id: string
@@ -394,7 +395,7 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
     accounts: accountsOf(movements, holders),
     openPledges,
     beneficialOwners: {
-      thresholdBp: Number((threshold.seuil.num * BigInt(10_000)) / threshold.seuil.den),
+      thresholdBp: bpCut(threshold.seuil),
       delayDays: int(delay.jours),
       current: history[history.length - 1] ?? null,
       history,

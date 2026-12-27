@@ -23,11 +23,12 @@
  */
 
 import * as Cgian2_205 from '@kledg/law/Cgian2_205'
-import { cents, date, Decimal, money, textInForce } from '@kledg/law/valeurs'
+import { cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { type ExpenseCategory } from './categories'
 import { mileageAllowance, type VehicleType } from './mileage-scale'
 import { formatCentsFr } from '@/lib/utils/money'
 import { recoverableVat, vatIncludedCents, VAT_TOLERANCE_CENTS, type ReceiptKind, type RecoveryReason } from './vat-recovery'
+import { percentRate } from '@/lib/law/numbers'
 
 export interface LineInput {
   kind: 'EXPENSE' | 'MILEAGE'
@@ -98,7 +99,7 @@ function deductibleOn(day: string, vatCents: number, percent: number): number | 
   if (!textInForce(Cgian2_205, d)) return null
   const p = Math.max(0, Math.min(percent, 100))
   if (!Number.isInteger(p)) throw new RangeError('deductionPercent must be a whole percent')
-  return cents(Cgian2_205.taxeDeductible({ dateAppreciationIn: d, taxeIn: money(vatCents, 'vatCents'), coefficientDeductionIn: new Decimal(BigInt(p), BigInt(100)) }).taxeDeductible)
+  return cents(Cgian2_205.taxeDeductible({ dateAppreciationIn: d, taxeIn: money(vatCents, 'vatCents'), coefficientDeductionIn: percentRate(p) }).taxeDeductible)
 }
 
 /**

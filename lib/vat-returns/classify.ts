@@ -109,8 +109,9 @@ import { listedAccountBefore2025 } from '@/lib/accounting/pcg-labels'
 import * as Pcg_1214_46 from '@kledg/law/Pcg_1214_46'
 import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
-import { date, optional, UNIT, type Decimal } from '@kledg/law/valeurs'
+import { date, optional, UNIT } from '@kledg/law/valeurs'
 import { ValidationError } from '@/lib/accounting/errors'
+import { bpCut } from '@/lib/law/numbers'
 
 /**
  * The rates of the rate lines of the CA3 (08 normal, 9B intermediate, 09
@@ -145,11 +146,10 @@ export interface DeclaredRates {
 /** The VAT rate of press publications registered with the CPPAP on `asOf`, basis points; null when no rule covers them that day. */
 function pressRateBp(asOf: string, territory: 'mainland' | 'overseas'): number | null {
   const r = Ordonnance_2025_1247_49.tauxPresse({ dateAppreciationIn: date(asOf), territoireIn: (territory === 'mainland' ? Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole : Ordonnance_2025_1247_49.TerritoireDesTaux.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
-  return r.code.tag !== 'AucunCode' && r.eligible ? Number((r.taux.num * BigInt(10000)) / r.taux.den) : null
+  return r.code.tag !== 'AucunCode' && r.eligible ? bpCut(r.taux) : null
 }
 
 /** A Catala rate in basis points (0.2 is 2000). */
-const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
 
 /** The general rates of mainland France on a day, basis points; null on a day no rule is held for. */
 function mainlandGeneralRates(asOf: string): { normal: number; intermediate: number; reduced: number; superReduced: number | null } | null {
@@ -157,7 +157,7 @@ function mainlandGeneralRates(asOf: string): { normal: number; intermediate: num
   const intermediate = optional(r.intermediaire)
   if (r.code.tag === 'AucunCode' || intermediate === null) return null
   const superReduced = optional(r.tresReduit)
-  return { normal: bp(r.normal), intermediate: bp(intermediate), reduced: bp(r.reduit), superReduced: superReduced === null ? null : bp(superReduced) }
+  return { normal: bpCut(r.normal), intermediate: bpCut(intermediate), reduced: bpCut(r.reduit), superReduced: superReduced === null ? null : bpCut(superReduced) }
 }
 
 export function declaredRates(asOf: string): DeclaredRates {
@@ -203,7 +203,7 @@ export function importInferableRates(territory: 'mainland' | 'corsica' | 'overse
   const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: date(asOf), territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.GuadeloupeMartiniqueReunion(UNIT) })
   if (r.code.tag === 'AucunCode') return mainland
   // The rate nul (0 %) is no rate line of the return
-  const overseas = [r.normal, optional(r.intermediaire), r.reduit, optional(r.tresReduit), ...r.particuliers].flatMap((rate) => (rate === null ? [] : [bp(rate)]))
+  const overseas = [r.normal, optional(r.intermediaire), r.reduit, optional(r.tresReduit), ...r.particuliers].flatMap((rate) => (rate === null ? [] : [bpCut(rate)]))
   return [...new Set([...mainland, ...overseas])]
 }
 

@@ -14,13 +14,14 @@ import { CORPORATE_TAX_SOURCES, type CorporateTaxSource } from './sources'
 import * as Cgi_219 from '@kledg/law/Cgi_219'
 import * as Cgi_220_quinquies from '@kledg/law/Cgi_220_quinquies'
 import * as Rad2039_declaration from '@kledg/law/Rad2039_declaration'
-import { cents, date, isoDate, money, percentOf, UNIT } from '@kledg/law/valeurs'
+import { cents, date, isoDate, money, UNIT } from '@kledg/law/valeurs'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
 import { releve2571Rates } from './acomptes'
 import { applyRate, carryBackCap, corporateTaxRates, inForce, largeCompanyTurnoverCents, LawNotHeldError, mulDivRound, nonProfitAcompteTurnoverCents, parentSubsidiaryNonProfitThresholds, parentSubsidiaryThresholdBp, roundTaxToEuro } from './rules'
 import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { citeAll } from '@/lib/law/text-source'
+import { bpRound } from '@/lib/law/numbers'
 
 export const FORM_TITLES: Record<CorporateTaxRegime, string> = {
   simplified: 'Déclaration 2065-SD et tableau 2033-B-SD (régime simplifié)',
@@ -36,10 +37,9 @@ export const FORM_TITLES: Record<CorporateTaxRegime, string> = {
  */
 export function notFromTheBooks(asOf: string): string[] {
   inForce(Cgi_219, 'les taux des plus-values à long terme (CGI, art. 219, I, a)', asOf)
-  const bp = (d: Parameters<typeof percentOf>[0]) => Math.round(percentOf(d) * 100)
   const rate = (natureIn: Cgi_219.NatureGain) => {
     const r = Cgi_219.tauxPlusValueLongTerme({ dateAppreciationIn: date(asOf), natureIn })
-    return { rateBp: bp(r.taux), costShareBp: bp(r.tauxQuotePart) }
+    return { rateBp: bpRound(r.taux), costShareBp: bpRound(r.tauxQuotePart) }
   }
   const participation = rate(Cgi_219.NatureGain.TitresDeParticipation(UNIT))
   const nonProfit = parentSubsidiaryNonProfitThresholds(asOf)

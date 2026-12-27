@@ -48,6 +48,7 @@ import * as Pcg_212_6 from '@kledg/law/Pcg_212_6'
 import { accountNumberIn, listLabel } from '@/lib/accounting/pcg-labels'
 import type { VatRule } from '@/lib/expense-reports/categories'
 import { vatCitationBoth } from '@/lib/invoices/vat-citations'
+import { bpCut, percentCut } from '@/lib/law/numbers'
 
 /**
  * Expense (a debit, usually), income (a credit), a movement that is neither
@@ -167,7 +168,7 @@ export const LOW_VALUE_EXPENSED_ANSWER = 'consumable'
 const today = () => new Date().toISOString().slice(0, 10)
 
 /** A Catala rate in basis points (0.2 is 2000). */
-const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
+const bp = (r: Decimal): number => bpCut(r)
 
 /**
  * The general rates of mainland France today (CGI art. 278, 279, 278-0 bis,
@@ -219,7 +220,7 @@ const ratePercent = (bp: number) => `${String(bp / 100).replace('.', ',')}\u00a0
 /** Today's deductible share of the VAT on the petrol and diesel of a passenger car (CGI art. 298, 4, 1°, a; CIBS art. L221-38 from 2027). */
 const FUEL_SHARE = (() => {
   const d = date(today())
-  const share = (f: Decimal) => `${100 - Number((f.num * BigInt(100)) / f.den)}\u00a0%`
+  const share = (f: Decimal) => `${100 - percentCut(f)}\u00a0%`
   const r = Ordonnance_2025_1247_49.deductionCarburant({ dateAppreciationIn: d, categorieIn: Cibs_l221_38.CategorieCarburant.Essences(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) })
   return r.code.tag === 'AucunCode' ? 'une partie' : share(r.fractionNonDeductible)
 })()

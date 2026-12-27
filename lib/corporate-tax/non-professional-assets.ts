@@ -38,11 +38,12 @@
 import { z } from 'zod'
 import * as Cgi_235_ter_c from '@kledg/law/Cgi_235_ter_c'
 import * as Loi_2026_103_7 from '@kledg/law/Loi_2026_103_7'
-import { cents, date, decimal, decimalOf, isoDate, money, percentOf, textInForce } from '@kledg/law/valeurs'
+import { cents, date, decimal, isoDate, money, percentOf, textInForce } from '@kledg/law/valeurs'
 import { formatLawDay } from '@/lib/utils/law-format'
 import { MAX_AMOUNT_CENTS } from '@/lib/utils/money'
 
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
+import { bpRound } from '@/lib/law/numbers'
 
 /**
  * Sub-account where Kledg expects the tax when it is booked: 6351 impôts
@@ -139,7 +140,7 @@ export function passiveSharePercent(test: Pick<NonProfessionalAssetsTest, 'passi
 export function nonProfessionalAssetsFigures(asOf: string): { rate: number; assetsFromCents: number; holdingFromBp: number } | null {
   const rules = taxOf(asOf, { assetsCents: 0, naturalPersonShare: 0, decisionPowerInFact: false, passiveCents: 0, productsCents: 0, baseCents: 0 })
   if (!rules) return null
-  return { rate: percentOf(rules.taux) / 100, assetsFromCents: cents(rules.seuilActifs), holdingFromBp: Math.round(percentOf(rules.seuilDetention) * 100) }
+  return { rate: percentOf(rules.taux) / 100, assetsFromCents: cents(rules.seuilActifs), holdingFromBp: bpRound(rules.seuilDetention) }
 }
 
 /**
@@ -218,7 +219,7 @@ export function nonProfessionalAssetsTaxOf(input: NonProfessionalAssetsInput & {
     holdingConditionMet: rule.conditionDetention,
     passiveIncomeConditionMet,
     due,
-    ratePercent: Math.round(decimalOf(rule.taux) * 10_000) / 100,
+    ratePercent: bpRound(rule.taux) / 100,
     baseCents: facts.baseCents ?? null,
     taxCents: facts.baseCents === undefined ? null : due ? cents(rule.taxe) : 0,
     filing: filingOf(input.endDate),

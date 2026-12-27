@@ -33,6 +33,7 @@
 import * as Cibs_l211_7 from '@kledg/law/Cibs_l211_7'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, optional, UNIT, type CDate, type Decimal } from '@kledg/law/valeurs'
+import { bpCut } from '@/lib/law/numbers'
 
 /** Where an operation takes place, as CGI art. 294 and CIBS art. L211-7 name the places. */
 type VatPlace = 'metropole' | 'corsica' | 'monaco' | 'guadeloupe' | 'martinique' | 'reunion' | 'guyane' | 'mayotte' | 'saint_barthelemy' | 'saint_martin' | 'saint_pierre_et_miquelon' | 'other_overseas_collectivity'
@@ -53,7 +54,7 @@ const TERRITORIES: readonly VatTerritory[] = ['mainland', 'corsica', 'overseas']
 const NO_VAT_BP = 0
 
 /** A Catala rate in basis points (0.2 is 2000). */
-const bp = (d: Decimal): number => Number((d.num * BigInt(10000)) / d.den)
+const bp = (d: Decimal): number => bpCut(d)
 
 const TERRITOIRE: Record<VatTerritory, Ordonnance_2025_1247_49.TerritoireDesTaux> = {
   mainland: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT),

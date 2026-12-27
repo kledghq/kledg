@@ -36,11 +36,12 @@ import * as Cgi_244_quater_w from '@kledg/law/Cgi_244_quater_w'
 import * as Cgian2_102_z from '@kledg/law/Cgian2_102_z'
 import * as Lpf_l13_aa from '@kledg/law/Lpf_l13_aa'
 import * as Lpf_l13_ab from '@kledg/law/Lpf_l13_ab'
-import { cents, date, decimal, decimalOf, isoDate, money, textInForce, UNIT } from '@kledg/law/valeurs'
+import { cents, date, decimal, isoDate, money, textInForce, UNIT } from '@kledg/law/valeurs'
 import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
 import { MAX_AMOUNT_CENTS } from '@/lib/utils/money'
 import type { Adjustment } from './compute'
 import { liasseLinesOf } from './liasse-lines'
+import { bpRound } from '@/lib/law/numbers'
 
 export const OVERSEAS_SCHEMES = ['199 undecies A', '199 undecies B', '199 undecies C', '217 undecies', '217 duodecies', '244 quater W', '244 quater X', '244 quater Y', 'other'] as const
 /** The scheme of an overseas productive investment (the cases of Cgi_242_sexies.Regime). */
@@ -409,7 +410,7 @@ export function overseasCredits(facts: InternationalFacts, closingDate: string):
     const rule = Cgi_244_quater_w.creditImpotOutreMer({ dateAppreciationIn: date(asOf), assietteIn: money(inv.creditBaseCents), soumiseALImpotSurLesSocietesIn: true, realiseEnGuyaneOuAMayotteIn: inv.inGuyaneOrMayotte ?? false, excluDeLaMajorationIn: false, navireDePecheATauxReduitIn: false })
     const creditCents = cents(rule.credit)
     if (creditCents <= 0) continue
-    out.push({ label: inv.label, baseCents: inv.creditBaseCents, ratePercent: Math.round(decimalOf(rule.taux) * 10_000) / 100, creditCents })
+    out.push({ label: inv.label, baseCents: inv.creditBaseCents, ratePercent: bpRound(rule.taux) / 100, creditCents })
   }
   return out
 }

@@ -87,12 +87,13 @@ import {
 } from '@/lib/vat-deduction/fixed-asset-regularisation'
 import { deleteVatRegularisationDraftInTx, syncVatRegularisationDraftInTx } from '@/lib/vat-deduction/prepare-fixed-asset-regularisation.service'
 import { FIXED_ASSET_NOT_FOUND } from './read-fixed-assets.service'
+import { bpRound } from '@/lib/law/numbers'
 
 /** The rate of a long-term gain of nature `nature` on `asOf` (Cgi_219.tauxPlusValueLongTerme): "taux normal" outside the regime, "le taux du texte" when @kledg/law holds none. */
 function longTermRateText(asOf: string, nature: Cgi_219.NatureGain): string {
   if (!textInForce(Cgi_219, asOf)) return 'le taux du texte'
   const rule = Cgi_219.tauxPlusValueLongTerme({ dateAppreciationIn: date(asOf), natureIn: nature })
-  return rule.regimeLongTerme ? formatBp(Math.round(percentOf(rule.taux) * 100)) : 'taux normal'
+  return rule.regimeLongTerme ? formatBp(bpRound(rule.taux)) : 'taux normal'
 }
 
 /** The article of the long-term regime of the IS when @kledg/law holds a version of art. 219 on `asOf`. */

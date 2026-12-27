@@ -66,9 +66,10 @@ import * as Cgi_39_duodecies from '@kledg/law/Cgi_39_duodecies'
 import * as Pcg_1214_46 from '@kledg/law/Pcg_1214_46'
 import * as Pcg_1221_65 from '@kledg/law/Pcg_1221_65'
 import * as Pcg_1222_75 from '@kledg/law/Pcg_1222_75'
-import { UNIT, cents, date, money, percentOf, textInForce } from '@kledg/law/valeurs'
+import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { chartAccount, listed } from '@/lib/accounting/pcg-labels'
 import { formatIsoDateFr } from '@/lib/utils/date'
+import { bpRound } from '@/lib/law/numbers'
 
 export const DISPOSAL_KINDS = ['sale', 'scrap', 'destruction', 'theft'] as const
 export type DisposalKind = (typeof DISPOSAL_KINDS)[number]
@@ -169,7 +170,6 @@ export interface DisposalResult {
 const euroWord = (amountCents: number) => (amountCents >= 0 ? 'plus-value' : 'moins-value')
 
 /** A rate of the Catala in basis points (12 % is 1 200). */
-const bpOf = (rate: Parameters<typeof percentOf>[0]) => Math.round(percentOf(rate) * 100)
 
 /**
  * The separate taxation of a net long-term gain of `nature` on `asOf`
@@ -181,7 +181,7 @@ function longTermGainTaxOf(asOf: string, nature: Cgi_219.NatureGain, netGainCent
   const d = date(asOf)
   const rate = Cgi_219.tauxPlusValueLongTerme({ dateAppreciationIn: d, natureIn: nature })
   const r = Cgi_219.impositionPlusValueLongTerme({ dateAppreciationIn: d, natureIn: nature, montantNetIn: money(netGainCents), plusValuesBrutesIn: money(Math.max(netGainCents, 0)) })
-  return { longTermRegime: r.regimeLongTerme, rateBp: bpOf(r.taux), costShareBp: bpOf(rate.tauxQuotePart), costShareCents: cents(r.quotePartFraisEtCharges) }
+  return { longTermRegime: r.regimeLongTerme, rateBp: bpRound(r.taux), costShareBp: bpRound(rate.tauxQuotePart), costShareCents: cents(r.quotePartFraisEtCharges) }
 }
 
 export function computeDisposal(input: DisposalInput): DisposalResult {

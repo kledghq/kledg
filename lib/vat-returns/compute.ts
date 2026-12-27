@@ -119,6 +119,7 @@ import { formatCentsFr } from '@/lib/utils/money'
 import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
 import { roundEuros } from './round'
 import { instalment3514Worksheets, refund3519Worksheet, vehicleTaxAnnex, type Instalment3514Worksheet, type PrintedAdvertisingOfYear, type Refund3519Worksheet, type TaxesAssimileesAnnex, type VehicleTaxesOfYear } from './annexes'
+import { bpCut, percentCut, percentRate } from '@/lib/law/numbers'
 
 export { roundEuros }
 
@@ -346,7 +347,7 @@ function nextInstalments(periodEnd: string | undefined, line57Euros: number): { 
     due,
     instalments: law.acomptes.map((a) => {
       const month = Number(a.moisAcompte)
-      return { month, monthName: MONTH_NAMES[month - 1], percent: Number((a.partTaxe.num * BigInt(100)) / a.partTaxe.den), euros: roundEuros(cents(a.montantAcompte)) }
+      return { month, monthName: MONTH_NAMES[month - 1], percent: percentCut(a.partTaxe), euros: roundEuros(cents(a.montantAcompte)) }
     }),
     thresholdEuros: threshold === null ? null : roundEuros(cents(threshold)),
   }
@@ -473,7 +474,7 @@ interface NonFixedAssetLaw {
 /** A whole percent as a Catala rate. */
 function wholePercent(p: number): Decimal {
   if (!Number.isInteger(p) || p < 0 || p > 100) throw new RangeError(`deductiblePercent must be a whole percent between 0 and 100, got ${p}`)
-  return new Decimal(BigInt(p), BigInt(100))
+  return percentRate(p)
 }
 
 function nonFixedAssetLaw(event: StockRegularisationEvent): NonFixedAssetLaw | null {
@@ -606,11 +607,10 @@ const UNIDENTIFIED_DEF: FormLineDef = { code: '?', box: null, label: 'TVA dont l
  * not dated or the law holds no rate for it.
  */
 function overseasRateLabel(periodEnd: string | undefined, kind: 'normalBp' | 'reducedBp'): string {
-  const bp = (d: Decimal) => Number((d.num * BigInt(10000)) / d.den)
   let rate: number | null = null
   if (periodEnd !== undefined) {
     const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: date(periodEnd), territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.GuadeloupeMartiniqueReunion(UNIT) })
-    if (r.code.tag !== 'AucunCode') rate = bp(kind === 'normalBp' ? r.normal : r.reduit)
+    if (r.code.tag !== 'AucunCode') rate = bpCut(kind === 'normalBp' ? r.normal : r.reduit)
   }
   return rate !== null ? `de ${rateLabel(rate)}` : kind === 'normalBp' ? 'normal en vigueur' : 'réduit en vigueur'
 }

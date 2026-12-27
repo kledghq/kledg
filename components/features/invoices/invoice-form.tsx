@@ -31,6 +31,7 @@ import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { date, optional, UNIT, isoDate, textInForce } from '@kledg/law/valeurs'
 import * as Ccom_l441_10 from '@kledg/law/Ccom_l441_10'
 import { InvoiceTotals } from './invoice-totals'
+import { bpCut } from '@/lib/law/numbers'
 
 export type InvoiceDirection = 'SALE' | 'PURCHASE'
 
@@ -160,7 +161,7 @@ function numberIsTyped(sale: boolean, numbering: InvoiceFormValues['numbering'],
 function normalRateOn(day: string): string {
   const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: date(day), territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
-  return rate ? String(Number((rate.num * BigInt(10_000)) / rate.den)) : ''
+  return rate ? String(bpCut(rate)) : ''
 }
 
 /** Copy of the latest due date of an invoice issued on `day` (Code de commerce, art. L441-10, Ccom_l441_10.delaiMaximalPaiement). */

@@ -53,6 +53,7 @@ import { formatCentsFr } from '@/lib/utils/money'
 import { formatVatRate, vatOnBaseCents } from './amounts'
 import { vatCitation } from './vat-citations'
 import { SELF_ASSESSED_DUE_ACCOUNTS, supplierInOtherMemberState } from './self-assessed-accounts'
+import { bpCut } from '@/lib/law/numbers'
 
 /**
  * Where the VAT due of a reverse charge goes, as the notes say it
@@ -83,7 +84,7 @@ export const REVERSE_CHARGE_LABELS: Record<ReverseChargeKind, string> = {
 /** Rate self-assessed when none is given: the normal rate of mainland France on `day` (CGI art. 278; CIBS art. L213-151); null on a day the law holds no rate for. */
 export function reverseChargeDefaultRateBp(day: string): number | null {
   const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: date(day), territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
-  return r.code.tag === 'AucunCode' ? null : Number((r.normal.num * BigInt(10_000)) / r.normal.den)
+  return r.code.tag === 'AucunCode' ? null : bpCut(r.normal)
 }
 
 /** An operation of CGI art. 283, the paragraph that makes the customer liable for it, and the CIBS article that takes it over from 2027 (as `Ordonnance_2025_1247_49.autoliquidationInterne` reads it). */

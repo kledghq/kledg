@@ -28,7 +28,7 @@ import * as Travail_d3231_5 from '@kledg/law/Travail_d3231_5'
 import * as Travail_l1234_9 from '@kledg/law/Travail_l1234_9'
 import * as Travail_r1234_2 from '@kledg/law/Travail_r1234_2'
 import * as Travail_r1234_4 from '@kledg/law/Travail_r1234_4'
-import { UNIT, cents, date, integer, money, textInForce, type Decimal, type Versioned } from '@kledg/law/valeurs'
+import { UNIT, cents, date, integer, money, textInForce, type Versioned, decimalOf } from '@kledg/law/valeurs'
 import { textSource, type TextSource } from '@/lib/law/text-source'
 import { minimumWage } from '@/lib/payroll/minimum-wage'
 import { socialSecurityCeiling } from '@/lib/payroll/social-security-ceiling'
@@ -169,7 +169,6 @@ export function classificationOf(row: {
 }
 
 /** A Catala decimal (an exact fraction) as a number. */
-const num = (d: Decimal): number => Number(d.num) / Number(d.den)
 
 /** The version of `module` in force on `asOf` and its page under `label`, or null that day. */
 function inForce(module: Module, label: string, asOf: string): { version: string; sources: TextSource[] } | null {
@@ -291,7 +290,7 @@ function workingTimePayFloor(arrangement: Exclude<WorkingTimeArrangement, 'stand
   const text = inForce(Idcc1486_duree_travail_4_4, `${SYNTEC_1999}4.4`, asOf)
   const r = Idcc1486_duree_travail_4_4.plancherForfaitJours({ dateAppreciationIn: day, salaireMinimalMensuelIn: monthly, position2_3In: c.category === 'ic' && c.coefficient === 150, remunerationAnnuelleIn: pay })
   if (!r.applicable || !text) return null
-  return { rate: num(r.taux), ceilingCents: null, floorCents: cents(r.plancher), compliant: r.conforme, version: text.version, sources: [...text.sources, ...minimum.sources.slice(0, 1)] }
+  return { rate: decimalOf(r.taux), ceilingCents: null, floorCents: cents(r.plancher), compliant: r.conforme, version: text.version, sources: [...text.sources, ...minimum.sources.slice(0, 1)] }
 }
 
 /** What the payslip says of the agreement of the contract. */
@@ -529,7 +528,7 @@ function syntecDismissal(c: ContractClassification, asOf: string, seniorityMonth
   const legal = !article45 && legalCents > 0
   return {
     due: r.due,
-    monthsOfPay: num(r.moisDeRemuneration),
+    monthsOfPay: decimalOf(r.moisDeRemuneration),
     conventionalCents: cents(r.indemniteConventionnelle),
     legalCents,
     indemnityCents: cents(r.indemnite),

@@ -48,6 +48,7 @@ import type { FamilySituation } from './schemas'
 import { LawNotHeldError, roundTaxToEuro } from '@/lib/corporate-tax/rules'
 import { withholdingPaymentOf } from '@/lib/invoices/non-resident-withholding'
 import { RULES_YEAR } from './rules'
+import { bpRound } from '@/lib/law/numbers'
 
 /** a x b / c rounded half away from zero (BigInt, exact for any amount). */
 export function mulDiv(a: number, b: number, c: number): number {
@@ -118,7 +119,7 @@ export function incomeTax(netTaxableIncomeCents: number, household: Household, a
     grossTaxCents: cents(r.impotBrut),
     decoteCents: cents(r.decote),
     taxCents: cents(r.impot),
-    marginalRateBp: Math.round(decimalOf(r.tauxMarginal) * 10_000),
+    marginalRateBp: bpRound(r.tauxMarginal),
     capped: r.plafonnementApplique,
   }
 }

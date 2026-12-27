@@ -35,6 +35,7 @@ import {
   type ManagementFeePricing,
 } from '@/lib/management-fees/rules'
 import { request, type ConventionView, type SubsidiaryCandidate } from './api'
+import { bpCut } from '@/lib/law/numbers'
 
 interface PartyForm {
   subsidiaryId: string
@@ -125,7 +126,7 @@ function normalRateBp(day: string): number | null {
   const d = date(day)
   const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
-  return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den)
+  return rate === null ? null : bpCut(rate)
 }
 
 /** Creates or edits a convention of the holding. */

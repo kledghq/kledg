@@ -36,6 +36,7 @@ import { absent, cents, date, money, optional, present, textInForce } from '@kle
 import { instalment3514Worksheets, type Instalment3514Worksheet } from './annexes'
 import { instalmentReduction } from './law-missing'
 import { roundEuros } from './round'
+import { percentCut } from '@/lib/law/numbers'
 
 /** What Kledg knows of the instalments of a year; amounts in cents. */
 export interface VatInstalmentFacts {
@@ -93,7 +94,7 @@ export function vatInstalmentsOfYear(year: number, facts: VatInstalmentFacts | u
     law && provided && known && !exempt
       ? law.acomptes.map((a) => {
           const month = Number(a.moisAcompte)
-          return { month, monthName: MONTH_NAMES[month - 1], percent: Number((a.partTaxe.num * BigInt(100)) / a.partTaxe.den), euros: roundEuros(cents(a.montantAcompte)) }
+          return { month, monthName: MONTH_NAMES[month - 1], percent: percentCut(a.partTaxe), euros: roundEuros(cents(a.montantAcompte)) }
         })
       : []
   const estimate = facts?.estimatedYearVatCents ?? null

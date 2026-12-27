@@ -21,7 +21,7 @@ import * as Travail_l3141_3 from '@kledg/law/Travail_l3141_3'
 import * as Travail_l3141_5_1 from '@kledg/law/Travail_l3141_5_1'
 import * as Travail_r1234_2 from '@kledg/law/Travail_r1234_2'
 import * as Travail_r1234_4 from '@kledg/law/Travail_r1234_4'
-import { Decimal, cents, date, decimal, int, integer, money, textInForce, type Versioned } from '@kledg/law/valeurs'
+import { cents, date, decimal, int, integer, money, textInForce, type Versioned, decimalOf } from '@kledg/law/valeurs'
 import { textSource, type TextSource } from '@/lib/law/text-source'
 import { formatEuros } from '@/lib/utils/law-format'
 import { addIsoMonths } from '@/lib/utils/date'
@@ -98,7 +98,6 @@ function need(module: Versioned<string>, label: string, what: string, asOf: stri
 
 const CT = 'Code du travail, art. '
 /** A Catala decimal (an exact fraction) as a number. */
-const num = (d: Decimal): number => Number(d.num) / Number(d.den)
 /** The pages of the articles `texts` in force on `asOf`. */
 const pages = (asOf: string, ...texts: [string, Versioned<string>][]): TextSource[] => texts.flatMap(([label, module]) => textSource(label, module, asOf) ?? [])
 
@@ -265,7 +264,7 @@ export function compensatoryLeave(input: { startDate: string; endDate: string; d
   const sickRule = textInForce(Travail_l3141_5_1, asOf) ? Travail_l3141_5_1.congeMaladieNonProfessionnelle({ dateAppreciationIn: day, moisArretIn: decimal(0) }).joursOuvrables : decimal(0)
   const accrued = Travail_l3141_3.congeAcquis({ dateAppreciationIn: day, moisTravailEffectifIn: decimal(completeMonthsBetween(start, input.endDate)), joursMaladieNonProfessionnelleIn: sickRule })
   const accrual = { sources: [...accrualRule.sources, ...pages(asOf, [`${CT}L3141-5-1`, Travail_l3141_5_1])] }
-  const daysEarned = Math.ceil(num(accrued.joursOuvrables))
+  const daysEarned = Math.ceil(decimalOf(accrued.joursOuvrables))
   const maintained = need(Travail_l3141_24, `${CT}L3141-24, II`, 'du maintien de salaire des congés payés (C. trav., art. L3141-24, II)', asOf)
   const maintainedPayCents = cents(
     Travail_l3141_24.maintienDeSalaire({ dateAppreciationIn: day, salaireMensuelIn: money(input.monthlyPayCents, 'monthlyPayCents'), joursTravaillesDuMoisIn: decimal(WORKING_DAYS_OF_A_MONTH), joursDeCongeTravaillesIn: decimal(input.daysPaid) }).maintienDeSalaire,

@@ -21,14 +21,13 @@ import * as Decret_95_85_3 from '@kledg/law/Decret_95_85_3'
 import * as Loi_72_657_3 from '@kledg/law/Loi_72_657_3'
 import * as Loi_72_657_4 from '@kledg/law/Loi_72_657_4'
 import { UNIT, absent, cents, date, decimal, decimalOf, integer, isoDate, money, percentOf, present, textInForce, type Decimal } from '@kledg/law/valeurs'
-import { bpRate } from '@/lib/law/numbers'
+import { bpRate, bpRound } from '@/lib/law/numbers'
 import { textSource, textSources, type TextSource } from '@/lib/law/text-source'
 
 const nonNegative = (x: number, name: string): Decimal => {
   if (!Number.isFinite(x) || x < 0) throw new RangeError(`${name} must be a number at least 0, got ${x}`)
   return decimal(String(x))
 }
-const bpOfRate = (d: Decimal): number => Math.round(decimalOf(d) * 10_000)
 
 // ---------------------------------------------------------------- TASCOM
 
@@ -274,15 +273,15 @@ export function developmentTaxAmountOf(input: DevelopmentTaxAmountInput): Develo
     tauxRegionIn: bpRate(input.regionalRateBp ?? 0, 'regionalRateBp'),
   })
   return {
-    communalRateBp: bpOfRate(r.tauxCommune),
+    communalRateBp: bpRound(r.tauxCommune),
     communalTaxCents: cents(r.partCommunale),
     departmentalTaxCents: cents(r.partDepartementale),
     regionalTaxCents: cents(r.partRegionale),
     taxCents: cents(r.taxe),
-    communalMinRateBp: bpOfRate(r.tauxCommuneMinimal),
-    communalMaxRateBp: bpOfRate(r.tauxCommuneMaximal),
-    departmentalMaxRateBp: bpOfRate(r.tauxDepartementMaximal),
-    regionalMaxRateBp: bpOfRate(r.tauxRegionMaximal),
+    communalMinRateBp: bpRound(r.tauxCommuneMinimal),
+    communalMaxRateBp: bpRound(r.tauxCommuneMaximal),
+    departmentalMaxRateBp: bpRound(r.tauxDepartementMaximal),
+    regionalMaxRateBp: bpRound(r.tauxRegionMaximal),
     ratesWithinBounds: r.dansLesBornes,
     sources: textSources(asOf, [['CGI, art. 1635 quater L', Cgi_1635_quater_l], ['CGI, art. 1635 quater M', Cgi_1635_quater_m], ...(input.raisedSector ? ([['CGI, art. 1635 quater N', Cgi_1635_quater_n]] as const) : [])]),
   }

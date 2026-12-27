@@ -29,6 +29,7 @@ import { date, UNIT, optional } from '@kledg/law/valeurs'
 import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { lawToday } from '@/lib/utils/law-format'
+import { bpCut } from '@/lib/law/numbers'
 
 /** The account of a VAT movement (PCG art. 1214-44): the subdivision the article or the list names, else the account. */
 const vatAccount = (taxe: Pcg_1214_44.Taxe) => {
@@ -50,7 +51,7 @@ function normalRateBp(day: string): number | null {
   const d = date(day)
   const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
-  return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den)
+  return rate === null ? null : bpCut(rate)
 }
 
 /** The normal VAT rate of mainland France today, in percent (CGI art. 278; CIBS art. L213-151 from 2027); undefined when no rule is held. */

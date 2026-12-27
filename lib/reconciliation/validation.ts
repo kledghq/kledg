@@ -18,6 +18,7 @@ import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr, isIsoDate } from '@/lib/utils/date'
 import type { BankSide } from '@/lib/banking/side'
+import { bpCut } from '@/lib/law/numbers'
 
 export type { BankSide }
 
@@ -85,7 +86,7 @@ export function maxVatRatePercent(asOf: string): number | null {
   const d = date(asOf)
   const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
-  return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den) / 100
+  return rate === null ? null : bpCut(rate) / 100
 }
 
 /** The subdivision of the list for a VAT movement (Pcg_1214_44.compteDeTaxe of @kledg/law, PCG art. 1214-44 and 1121-1). */

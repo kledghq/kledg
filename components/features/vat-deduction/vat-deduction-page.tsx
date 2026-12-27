@@ -28,9 +28,10 @@ import * as Cgian2_207 from '@kledg/law/Cgian2_207'
 import * as Cibs_l223_24 from '@kledg/law/Cibs_l223_24'
 import * as Cibs_l223_25 from '@kledg/law/Cibs_l223_25'
 import * as Cibs_l223_26 from '@kledg/law/Cibs_l223_26'
-import { Decimal, UNIT, cents, date, decimal, int, integer, money, textInForce, optional } from '@kledg/law/valeurs'
+import { UNIT, cents, date, decimal, int, integer, money, textInForce, optional } from '@kledg/law/valeurs'
 import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { formatPercent } from '@/lib/utils/law-format'
+import { percentCut, percentRate } from '@/lib/law/numbers'
 
 /** The account of a VAT movement (PCG art. 1214-44): the subdivision the article or the list names, else the account. */
 const vatAccount = (taxe: Pcg_1214_44.Taxe) => {
@@ -54,7 +55,7 @@ function largestGap(holds: (gap: number) => boolean): number | null {
 }
 
 /** A whole percent as a Catala decimal. */
-const share = (percent: number) => new Decimal(BigInt(percent), BigInt(100))
+const share = (percent: number) => percentRate(percent)
 
 /** The taxation coefficient of 2 / 3 as @kledg/law rounds it (CGI ann. II art. 206, V, 2, Cgian2_206.coefficientDeduction), for the explanation. */
 function taxationExample(year: number): string | null {
@@ -69,7 +70,7 @@ function taxationExample(year: number): string | null {
     coefficientAdmissionIn: decimal(1),
     redevableEnCoursDAnneeIn: false,
   })
-  return `${Number((r.taxation.num * BigInt(100)) / r.taxation.den)}\u00a0%`
+  return `${percentCut(r.taxation)}\u00a0%`
 }
 
 /**

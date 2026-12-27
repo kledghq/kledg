@@ -22,9 +22,10 @@
 
 import * as Cgi_117 from '@kledg/law/Cgi_117'
 import * as Cgi_1759 from '@kledg/law/Cgi_1759'
-import { cents, date, isoDate, money, percentOf, textInForce } from '@kledg/law/valeurs'
+import { cents, date, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { ValidationError } from '@/lib/accounting/errors'
 import { isoDaysBetween } from '@/lib/utils/date'
+import { bpRound } from '@/lib/law/numbers'
 
 export type InquiryStatus = 'open' | 'late' | 'answered'
 
@@ -143,7 +144,7 @@ export function inquiryFigures(input: {
     attributedCents,
     unattributedCents,
     fineAtStakeCents: cents(fine.amende),
-    fineRateBp: Math.round(percentOf(fine.taux) * 100),
+    fineRateBp: bpRound(fine.taux),
   }
 }
 

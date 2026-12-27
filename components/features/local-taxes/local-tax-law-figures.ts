@@ -16,6 +16,7 @@ import * as Cgi_1679_septies from '@kledg/law/Cgi_1679_septies'
 import * as Cvae1329ac_releve from '@kledg/law/Cvae1329ac_releve'
 import { cents, date, int, integer, isoDate, money, optional, percentOf, textInForce } from '@kledg/law/valeurs'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
+import { bpRound } from '@/lib/law/numbers'
 
 const yearStart = (year: number) => `${year}-01-01`
 
@@ -33,7 +34,7 @@ export const cfeInstalmentFigures = memo((year: number) => {
   const rules = Cgi_1679_quinquies.acompteCfe({ dateAppreciationIn: date(yearStart(year)), cotisationAnneePrecedenteIn: money(0) })
   return {
     thresholdCents: cents(rules.seuil),
-    shareBp: Math.round(percentOf(rules.fractionAcompte) * 100),
+    shareBp: bpRound(rules.fractionAcompte),
     dueOn: rules.dateLimiteConnue ? isoDate(rules.dateLimiteAcompte) : null,
     balancePayableFrom: isoDate(rules.dateExigibiliteSolde),
   }
@@ -45,7 +46,7 @@ export const cfeCreationFigures = memo((year: number) => {
   if (!textInForce(Cgi_1478, yearStart(year + 1)) || !textInForce(Cgi_1477, yearStart(year))) return null
   const first = Cgi_1478.situationAnnee({ dateAppreciationIn: date(yearStart(year + 1)), anneeCreationIn: integer(year, 'creationYear') })
   const due = Cgi_1477.declarationsCfe({ dateAppreciationIn: date(yearStart(year)) })
-  return { firstYearReductionBp: Math.round(percentOf(first.reductionPremiereAnnee) * 100), creationDueOn: isoDate(due.dateLimiteDeclarationProvisoire) }
+  return { firstYearReductionBp: bpRound(first.reductionPremiereAnnee), creationDueOn: isoDate(due.dateLimiteDeclarationProvisoire) }
 })
 
 /** Turnover up to which no cotisation minimum of CFE is due (CGI art. 1647 D, `Cgi_1647_d.baseMinimum`), in the version in force on `asOf`. */

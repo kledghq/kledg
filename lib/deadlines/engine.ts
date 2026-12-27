@@ -99,6 +99,7 @@ import type { InternationalDeadline } from '@/lib/corporate-tax/international'
 import type { NonProfessionalAssetsDeadline } from '@/lib/corporate-tax/non-professional-assets'
 import type { AnnualPayrollDeadline } from '@/lib/payroll/annual/obligations'
 import type { ProvisionalDocumentDeadline } from '@/lib/approval/provisional-documents.service'
+import { percentCut } from '@/lib/law/numbers'
 
 export interface RegimePeriod {
   regimeType: string
@@ -1279,7 +1280,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
           legalDate: isoOf(y, m, day),
           postpone: true,
           label: calendarExercice
-            ? `Acompte de TVA ${m === 4 || m === 10 ? "d'" : 'de '}${MONTHS[m - 1]} ${y} (${lawInstalment ? Number((lawInstalment.partTaxe.num * BigInt(100)) / lawInstalment.partTaxe.den) : undefined} % de la TVA de ${y - 1})`
+            ? `Acompte de TVA ${m === 4 || m === 10 ? "d'" : 'de '}${MONTHS[m - 1]} ${y} (${lawInstalment ? percentCut(lawInstalment.partTaxe) : undefined} % de la TVA de ${y - 1})`
             : `Acompte de TVA ${m === 4 || m === 10 ? "d'" : 'de '}${MONTHS[m - 1]} ${y}`,
           estimated,
           condition: instalmentsKnown ? undefined : scheduleThreshold !== null ? `Pas d'acompte si la TVA de l'exercice précédent est inférieure à ${nbspEuros(cents(scheduleThreshold))}.` : undefined,

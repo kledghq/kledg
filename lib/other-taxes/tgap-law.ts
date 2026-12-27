@@ -37,7 +37,7 @@ import * as Decret_2020_442_7 from '@kledg/law/Decret_2020_442_7'
 import * as Douanes_266_sexies from '@kledg/law/Douanes_266_sexies'
 import * as Douanes_266_nonies from '@kledg/law/Douanes_266_nonies'
 import * as Douanes_266_undecies from '@kledg/law/Douanes_266_undecies'
-import { UNIT, cents, date, decimal, integer, isoDate, money, optional, textInForce, type CDate, type Decimal, type Option } from '@kledg/law/valeurs'
+import { UNIT, cents, date, decimal, integer, isoDate, money, optional, textInForce, type CDate, type Decimal, type Option, decimalOf } from '@kledg/law/valeurs'
 import { textSource, textSources, versionSource, type TextSource } from '@/lib/law/text-source'
 import { CIBS_L172_3 } from '@/lib/vat-returns/law-missing'
 
@@ -79,7 +79,7 @@ const SEXIES: Record<TgapComponent, keyof typeof Douanes_266_sexies.Composante> 
   emissions: 'Emissions', lubricants: 'Lubrifiants', 'washing-products': 'Lessives', 'extraction-materials': 'MateriauxExtraction',
 }
 
-const rateCentsOf = (d: Decimal): number => Math.round((Number(d.num) / Number(d.den)) * 100)
+const rateCentsOf = (d: Decimal): number => Math.round(decimalOf(d) * 100)
 const isoOrNull = (d: Option<CDate>): string | null => {
   const v = optional(d)
   return v === null ? null : isoDate(v)

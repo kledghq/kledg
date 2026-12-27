@@ -19,6 +19,7 @@ import { date, money, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs
 import { DEBIT, frenchPercent, labelMatches, noVatLine, reducedVatLine, standardVatLine, TEMPLATE_VAT_ACCOUNTS, type RuleTemplate, type RuleTemplateLine, templateVatRates } from '../template'
 import { UBER_RIDES_PATTERN } from './label-patterns'
 import { SOURCES } from './sources'
+import { bpCut, percentCut } from '@/lib/law/numbers'
 
 const FUEL_STATIONS = labelMatches(
   '\\b(totalenergies (relais|access|station)|total (mkt|access|relais)|esso|shell|avia|agip|carburants?|station service)\\b',
@@ -32,7 +33,6 @@ const NORMAL = frenchPercent(RATES.normal)
 const INTERMEDIATE = frenchPercent(RATES.intermediate)
 
 /** A Catala rate in basis points (0.1 is 1000). */
-const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
 
 /**
  * Rates of a meal served on the premises today (CGI art. 279, m; CIBS art.
@@ -45,7 +45,7 @@ const RESTAURANT = (() => {
   const [foodRule, alcoholRule] = [false, true].map((alcoholicDrink) => Ordonnance_2025_1247_49.tauxRestauration({ dateAppreciationIn: d, venteIn: Cgi_279.VenteDeRestauration.AConsommerSurPlace(UNIT), boissonAlcooliqueIn: alcoholicDrink }))
   if (foodRule.code.tag === 'AucunCode') throw new Error(`Kledg ne connaît pas le taux de TVA de la restauration le ${asOf}.`)
   const cibs = foodRule.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
-  const [food, alcohol] = [bp(foodRule.taux), bp(alcoholRule.taux)]
+  const [food, alcohol] = [bpCut(foodRule.taux), bpCut(alcoholRule.taux)]
   return { foodRate: food / 100, foodPercent: frenchPercent(food / 100), alcoholPercent: frenchPercent(alcohol / 100), article: cibs ? 'CIBS, art. L213-262' : 'CGI, art. 279, m' }
 })()
 
@@ -57,7 +57,7 @@ const RESTAURANT = (() => {
 const FUEL_DEDUCTIBLE_PERCENT = (() => {
   const asOf = new Date().toISOString().slice(0, 10)
   const d = date(asOf)
-  const percent = (f: Decimal) => 100 - Number((f.num * BigInt(100)) / f.den)
+  const percent = (f: Decimal) => 100 - percentCut(f)
   const results = [Cibs_l221_38.CategorieCarburant.Gazoles, Cibs_l221_38.CategorieCarburant.Essences].map((c) => Ordonnance_2025_1247_49.deductionCarburant({ dateAppreciationIn: d, categorieIn: c(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(0) }))
   const shares = results[0].code.tag === 'AucunCode' ? null : results.map((r) => percent(r.fractionNonDeductible))
   if (!shares) throw new Error(`Kledg ne connaît pas la déduction de la TVA sur les carburants le ${asOf}.`)

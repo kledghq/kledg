@@ -30,6 +30,7 @@ import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, UNIT, type Decimal, optional } from '@kledg/law/valeurs'
 import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
+import { bpCut } from '@/lib/law/numbers'
 
 /** VAT and customer accounts of the PCG (art. 1214-44, 1214-41), through @kledg/law. */
 /** The subdivision of the list for a tax (44566, 44571), else its account. */
@@ -47,7 +48,7 @@ const DEDUCTIBLE_IMPORT = `${DEDUCTIBLE_VAT}3`
 /** Mainland VAT rates on the day of the transaction, basis points (CGI art. 278, 279 and 278-0 bis; CIBS art. L213-151 from 2027), null when @kledg/law holds none. */
 function ratesOn(day: string): { normalBp: number; intermediateBp: number; reducedBp: number } | null {
   const d = date(day)
-  const bp = (r: Decimal) => Number((r.num * BigInt(10000)) / r.den)
+  const bp = (r: Decimal) => bpCut(r)
   const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const intermediate = optional(r.intermediaire)
   if (r.code.tag === 'AucunCode' || intermediate === null) return null

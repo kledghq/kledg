@@ -19,6 +19,7 @@ import { date, UNIT } from '@kledg/law/valeurs'
 import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import { accountNumberIn, listLabel as pcgListLabel } from '@/lib/accounting/pcg-labels'
 import { formatBp, lawToday } from '@/lib/utils/law-format'
+import { bpCut } from '@/lib/law/numbers'
 
 // LAW-MISSING: where a Stripe balance is booked (517 autres organismes financiers, cash, or 467 autres comptes débiteurs
 // ou créditeurs, a receivable), a classification under the list of accounts of PCG art. 1121-1: no @kledg/law function
@@ -50,7 +51,7 @@ function normalRateBp(day: string): number | null {
   const d = date(day)
   const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
-  return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den)
+  return rate === null ? null : bpCut(rate)
 }
 
 /** The normal VAT rate of mainland France today (CGI art. 278; CIBS art. L213-151 from 2027), the rate of the Stripe payment rules. */

@@ -22,6 +22,7 @@ import { UNIT, cents, date, integer, isoDate, money, optional, percentOf, textIn
 import { textSources } from '@/lib/law/text-source'
 import type { InsuranceCategory } from './kinds'
 import type { LegalType } from '@/lib/companies/legal-forms'
+import { bpRound } from '@/lib/law/numbers'
 
 const C3S_FORMS: Record<LegalType, keyof typeof Securite_sociale_l137_30.FormeJuridique> = { SA: 'SA', SAS: 'SAS', SASU: 'SASU', SELAS: 'SELAS', SARL: 'SARL', EURL: 'EURL', SELARL: 'SELARL', SCS: 'SCS', SCA: 'SCA', SNC: 'SNC', SCI: 'SocieteCivile', EI: 'EntrepreneurIndividuel' }
 
@@ -38,7 +39,7 @@ export function c3sOf(year: number, legalForm: LegalType | null, turnoverCents: 
   const recent = r.texte.tag === 'ArticlesL137_30L137_32L137_35'
   return {
     liableForm: r.redevable,
-    rateBp: Math.round(percentOf(r.taux) * 100),
+    rateBp: bpRound(r.taux),
     allowanceCents: cents(r.abattement),
     baseCents: cents(r.assiette),
     contributionCents: cents(r.contribution),

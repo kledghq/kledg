@@ -54,7 +54,7 @@ import * as Ccom_r247_3 from '@kledg/law/Ccom_r247_3'
 import * as Penal_131_13 from '@kledg/law/Penal_131_13'
 import { UNIT, cents, date, decimal, integer, isoDate, money, percentOf, textInForce, type Versioned } from '@kledg/law/valeurs'
 import * as Cgi_1788_a from '@kledg/law/Cgi_1788_a'
-import { bpOf } from '@/lib/law/numbers'
+import { bpOf, bpRound } from '@/lib/law/numbers'
 import { approvalDeadlineLaw, type ApprovalDeadlineForm } from '@/lib/approval/approval-deadline'
 import type { TextSource } from '@/lib/law/text-source'
 import { socialSecurityCeiling } from '@/lib/payroll/social-security-ceiling'
@@ -101,7 +101,6 @@ function whole(n: number, name: string) {
 }
 
 /** A Catala rate as basis points (0.20 % is 20). */
-const bp = (d: Parameters<typeof percentOf>[0]) => Math.round(percentOf(d) * 100)
 
 /** `d` plus `n` calendar days, yyyy-mm-dd. */
 function plusDays(d: string, n: number): string {
@@ -214,7 +213,7 @@ export function lateInterest(input: LateInterestInput) {
     sources.push(...cite('LPF, art. L62', Lpf_l62, requested))
   }
   return answer(rule, sources, {
-    monthlyRateBp: bp(r.tauxMensuel),
+    monthlyRateBp: bpRound(r.tauxMensuel),
     months: Number(r.nombreDeMois),
     countFrom: isoDate(r.debutDuDecompte),
     countTo: stop,
@@ -670,8 +669,8 @@ export function socialLateSurcharge(input: { asOf: string; dueDate: string; paid
   if (!r.applicable) return noRule(rule, text, input.asOf)
   const sources = r.article.tag === 'ArticleR243_16' ? cite('CSS, art. R243-16', Securite_sociale_r243_16, input.asOf) : [...cite('CSS, art. R243-18', Securite_sociale_r243_18, input.asOf), ...cite('CSS, art. R243-16', Securite_sociale_r243_16, input.asOf)]
   return answer(rule, sources, {
-    initialRateBp: bp(r.tauxInitial),
-    monthlyRateBp: bp(r.tauxMensuel),
+    initialRateBp: bpRound(r.tauxInitial),
+    monthlyRateBp: bpRound(r.tauxMensuel),
     months: Number(r.nombreDeMois),
     initialSurchargeCents: cents(r.majorationInitiale),
     complementarySurchargeCents: cents(r.majorationComplementaire),

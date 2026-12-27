@@ -17,8 +17,9 @@ import { euros, useJson } from './shared'
 import * as F2033_2033_f from '@kledg/law/F2033_2033_f'
 import * as F2050_2059_f from '@kledg/law/F2050_2059_f'
 import { holdsMillesime } from '@/lib/law/millesime'
-import { integer, percentOf } from '@kledg/law/valeurs'
+import { integer } from '@kledg/law/valeurs'
 import { formatBp, lawToday } from '@/lib/utils/law-format'
+import { bpRound } from '@/lib/law/numbers'
 
 /**
  * The share of the capital from which an associate is listed on the 2033-F
@@ -30,8 +31,8 @@ function listingThreshold(millesime: number): string | null {
   if (!holdsMillesime(F2033_2033_f, millesime) || !holdsMillesime(F2050_2059_f, millesime)) return null
   const simplified = F2033_2033_f.compositionDuCapital({ millesimeIn: integer(millesime), ligne901In: integer(0), ligne902In: integer(0), ligne903In: integer(0), ligne904In: integer(0), detentionsIn: [] })
   const normal = F2050_2059_f.compositionDuCapital({ millesimeIn: integer(millesime), ligneP1In: integer(0), ligneP3In: integer(0), ligneP2In: integer(0), ligneP4In: integer(0), detentionsIn: [] })
-  const first = Math.round(percentOf(simplified.seuilDetention) * 100)
-  return first === Math.round(percentOf(normal.seuilDetention) * 100) ? formatBp(first) : null
+  const first = bpRound(simplified.seuilDetention)
+  return first === bpRound(normal.seuilDetention) ? formatBp(first) : null
 }
 
 /** Hundredths of a percent as "33,33 %". */

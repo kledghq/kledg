@@ -36,13 +36,14 @@ import * as Cgian4_6_b from '@kledg/law/Cgian4_6_b'
 import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
 import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
-import { UNIT, cents, date, decimal, integer, money, textInForce } from '@kledg/law/valeurs'
+import { UNIT, cents, date, decimal, integer, money, textInForce, type Decimal } from '@kledg/law/valeurs'
 import { formatEuros, lawToday } from '@/lib/utils/law-format'
+import { bpCut } from '@/lib/law/numbers'
 
 /** The normal VAT rate of mainland France on `day` (CGI art. 278; CIBS art. L213-151 from 2027), in basis points, empty when no rule is held: the user picks one. */
 function normalRateOn(day: string): string {
   const asOf = date(day || lawToday())
-  const bp = (d: { num: bigint; den: bigint }) => String(Number((d.num * BigInt(10000)) / d.den))
+  const bp = (d: Decimal) => String(bpCut(d))
   const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: asOf, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   return r.code.tag === 'AucunCode' ? '' : bp(r.normal)
 }

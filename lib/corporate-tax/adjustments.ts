@@ -109,7 +109,7 @@ import * as Cgi_244_quater_f from '@kledg/law/Cgi_244_quater_f'
 import * as Cgi_39 from '@kledg/law/Cgi_39'
 import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import * as Pcg_1221_69 from '@kledg/law/Pcg_1221_69'
-import { cents, date, integer, isoDate, money, percentOf, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
+import { cents, date, integer, isoDate, money, percentOf, textInForce, UNIT } from '@kledg/law/valeurs'
 import type { ProvisionTaxYear } from '@/lib/provisions/tax'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import type { Adjustment, CorporateTaxRegime, CreditLine } from './compute'
@@ -120,6 +120,7 @@ import { formatBp, formatFraction } from '@/lib/utils/law-format'
 import { listedAccount, listedAccountBefore2025 } from '@/lib/accounting/pcg-labels'
 import { liasseMillesimeOf, parentQuotePart, parentQuotePartRate, parentSubsidiaryStakeMet, parentSubsidiaryThresholdBp } from './rules'
 import { form2069RciLines } from './form-2069-rci'
+import { bpCut } from '@/lib/law/numbers'
 
 const debitBalance = (accounts: readonly AccountTotals[], test: (code: string) => boolean) =>
   accounts.filter((a) => test(a.code)).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
@@ -624,7 +625,6 @@ const RESEARCH_SIZES: Record<ResearchCompanySize, () => Cgi_244_quater_b.TailleE
 }
 
 /** A Catala rate in basis points, rounded down (0.12 gives 1 200). */
-const basisPoints = (d: Decimal): number => Number((d.num * BigInt(10_000)) / d.den)
 
 /** The manual kinds that are categories of the research and innovation credit (CGI art. 244 quater B, II and III). */
 export const RESEARCH_KINDS = ['research-depreciation', 'research-staff', 'research-entrusted', 'research-grants', 'innovation'] as const satisfies readonly ManualKind[]
@@ -781,8 +781,8 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
       // The separate tax on the net gain at its rate (0 % since 2007, art. 219, I, a quinquies, `Cgi_219.impositionPlusValueLongTerme`), left out of the next acomptes
       longTermGainTaxCents = Math.max(cents(rule.impotSepare), 0)
       // Rate of the net gain and share of costs of art. 219, I, a quinquies (0 % and 12 %), from `Cgi_219.tauxPlusValueLongTerme`
-      const rateFr = formatBp(basisPoints(rule.taux))
-      const shareFr = formatBp(basisPoints(Cgi_219.tauxPlusValueLongTerme({ dateAppreciationIn: asOf, natureIn: nature }).tauxQuotePart))
+      const rateFr = formatBp(bpCut(rule.taux))
+      const shareFr = formatBp(bpCut(Cgi_219.tauxPlusValueLongTerme({ dateAppreciationIn: asOf, natureIn: nature }).tauxQuotePart))
       // The lines of the net gain, the net loss and the share of costs (`liasseAdjustmentLine`, notices 2032-NOT-SD and 2033-NOT-SD)
       const gainLines = liasseLinesOf(context.closing, 'participationNetGain')
       const lossLines = liasseLinesOf(context.closing, 'participationNetLoss')

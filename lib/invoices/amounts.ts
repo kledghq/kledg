@@ -26,6 +26,7 @@ import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
 import { cents, date, decimal, money } from '@kledg/law/valeurs'
 import { amountTooLargeMessage, fitsAmountColumn } from '@/lib/utils/money'
 import { frenchVatRatesOn, isFrenchVatRateOn, vatRatesOfTerritory, VAT_RATES_HELD_FROM } from './vat-rates'
+import { bpRound } from '@/lib/law/numbers'
 
 /** Today as a calendar day (UTC). */
 const today = () => new Date().toISOString().slice(0, 10)
@@ -170,7 +171,7 @@ export function computeInvoiceTotals(lines: readonly AmountLine[], issueDate: st
     dateOperationIn: dateAppreciationIn,
   })
   const breakdown = law.totauxParTaux
-    .map((row) => ({ vatRateBp: Math.round((Number(row.taux.num) / Number(row.taux.den)) * 10000), baseCents: cents(row.totalHorsTaxe), vatCents: cents(row.taxe) }))
+    .map((row) => ({ vatRateBp: bpRound(row.taux), baseCents: cents(row.totalHorsTaxe), vatCents: cents(row.taxe) }))
     .sort((a, b) => b.vatRateBp - a.vatRateBp)
   return totalsOfBreakdown(lineTotalsCents, breakdown)
 }
