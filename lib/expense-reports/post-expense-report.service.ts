@@ -37,7 +37,7 @@
  */
 
 import { ANALYTIC_TARGET_INCLUDE, applyAnalyticTargetsInTx } from '@/lib/analytics/rule-analytics'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { UNIT } from '@kledg/law/valeurs'
 import { listedOrNull } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
@@ -61,7 +61,7 @@ const PURPOSE = 'les notes de frais'
 
 /** 44566 TVA sur autres biens et services (PCG art. 1214-44, `Pcg_1214_44.compteDeTaxe` of @kledg/law). */
 const DEDUCTIBLE_VAT = (() => {
-  const account = listedOrNull(compteDeTaxe({ taxeIn: Taxe.DeductibleSurAutresBiensEtServices(UNIT) }).subdivision)
+  const account = listedOrNull(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.DeductibleSurAutresBiensEtServices(UNIT) }).subdivision)
   if (!account) throw new Error('PCG art. 1121-1 names no subdivision of 4456 for goods and services')
   return { root: account.number, label: account.label }
 })()

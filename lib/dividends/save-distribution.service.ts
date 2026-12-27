@@ -15,7 +15,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
-import { dividendesAPayer, Origine } from '@kledg/law/Pcg_1214_45'
+import * as Pcg_1214_45 from '@kledg/law/Pcg_1214_45'
 import { UNIT } from '@kledg/law/valeurs'
 import { centsToDecimal, formatCentsFr, parseCents } from '@/lib/utils/money'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
@@ -51,7 +51,7 @@ const totalOf = (body: DistributionBody) => body.beneficiaries.reduce((s, b) => 
  * allocation is booked, the page asks for it; nothing is refused.
  */
 async function checkAllocated(tx: Tx, companyId: string, year: number, totalCents: number): Promise<void> {
-  const payable = String(dividendesAPayer({ origineIn: Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite)
+  const payable = String(Pcg_1214_45.dividendesAPayer({ origineIn: Pcg_1214_45.Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite)
   const lines = await tx.entryLine.findMany({
     where: { accountingEntry: { companyId, reference: `AFF-${year}` }, account: { code: { startsWith: payable } } },
     select: { credit: true, debit: true },

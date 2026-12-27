@@ -22,11 +22,11 @@
  *   too and moves to 44562 with the payment; a fixed asset that is a good
  *   keeps 44562 on the invoice (CGI art. 269, 2, a: due on delivery).
  *   Until 2026-12-31: CGI art. 271, I, 2
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053545646)
+ *   (`Cgi_271`)
  *   with art. 269, 2, c
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827).
+ *   (`Cgi_269`).
  *   From 2027-01-01: CIBS art. L222-2
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525181)
+ *   (`Cibs_l222_2`)
  *   and L224-2 with L214-6; the first paragraph of CGI art. 269, 2, c stays
  *   in force (ordonnance 2025-1247, art. 15). The rule is
  *   Ordonnance_2025_1247_49.naissanceDroitDeduction of @kledg/law (vatWaitsForPayment).
@@ -50,11 +50,11 @@
  *   waiting for the payment: the right to deduct arises when the tax is
  *   due, and it is due on the operation, not on its payment. Until
  *   2026-12-31: CGI art. 283, 2 and 2 bis
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051214570),
+ *   (`Cgi_283`),
  *   due under art. 269, 2, b bis and d
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827).
+ *   (`Cgi_269`).
  *   From 2027-01-01: CIBS art. L215-5
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525595),
+ *   (`Cibs_l215_5`),
  *   due under art. L214-7 and L214-3. The VAT return reads 4452 with a
  *   class 60 or 2 counterpart as acquisitions (CA3 B2), any other as
  *   services (A3), 44572 as services (A3) and 44573 on line A2,
@@ -84,7 +84,7 @@
  * deposit is received: for services as before, for goods since 2023-01-01
  * (CGI art. 269, 2, a: "en cas de versement préalable d'un acompte, la taxe
  * devient exigible au moment de son encaissement, à concurrence du montant
- * encaissé", https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827;
+ * encaissé", `Cgi_269`;
  * CIBS art. L214-2 from 2027-01-01; Cgi_269.exigibilite and Cibs_l214_2.exigibiliteLivraison of
  * @kledg/law, read on the day of the invoice). So the VAT of the goods of a deposit invoice waits in 44574
  * or 44588 and moves with the payment, like the VAT of services; the
@@ -103,11 +103,11 @@
  */
 
 import type { ReverseChargeKind } from './reverse-charge'
-import { exigibilite, naissanceDroitDeduction, OperationExigibilite } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, UNIT } from '@kledg/law/valeurs'
-import { NatureDeLAchat, sensDesLignes as purchaseLineSides } from '@kledg/law/Pcg_1214_40'
-import { sensDesLignes as salesLineSides } from '@kledg/law/Pcg_1214_41'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_40 from '@kledg/law/Pcg_1214_40'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { optionalSideOf, sideOf } from '@/lib/accounting/pcg-labels'
 import { ValidationError } from '@/lib/accounting/errors'
 import { allocateCents, formatVatRate, vatOnBaseCents, type VatBreakdownRow } from './amounts'
@@ -277,13 +277,13 @@ export function vatWaitsForPayment(input: { direction: 'SALE' | 'PURCHASE'; issu
   const dateAppreciationIn = date(input.issueDate)
   const purchase = input.direction === 'PURCHASE'
   const debits = purchase ? input.supplierVatOnDebits === true : input.servicesVatOnDebits
-  const operationIn = nature === 'SERVICES' ? OperationExigibilite.Prestation(UNIT) : OperationExigibilite.Livraison(UNIT)
+  const operationIn = nature === 'SERVICES' ? Ordonnance_2025_1247_49.OperationExigibilite.Prestation(UNIT) : Ordonnance_2025_1247_49.OperationExigibilite.Livraison(UNIT)
   if (purchase) {
-    const r = naissanceDroitDeduction({ dateAppreciationIn, operationIn, optionDebitsDuFournisseurIn: debits })
+    const r = Ordonnance_2025_1247_49.naissanceDroitDeduction({ dateAppreciationIn, operationIn, optionDebitsDuFournisseurIn: debits })
     if (r.code.tag === 'AucunCode') throw new ValidationError(`Kledg ne connaît pas la règle de déduction de la TVA en vigueur le ${input.issueDate}.`)
     return r.moment.tag === 'Encaissement' || (input.deposit && r.acompteOuvreDroit)
   }
-  const r = exigibilite({ dateAppreciationIn, operationIn, optionDebitsIn: debits })
+  const r = Ordonnance_2025_1247_49.exigibilite({ dateAppreciationIn, operationIn, optionDebitsIn: debits })
   if (r.code.tag === 'AucunCode') throw new ValidationError(`Kledg ne connaît pas la règle d’exigibilité de la TVA en vigueur le ${input.issueDate}.`)
   return r.moment.tag === 'Encaissement' || (input.deposit && r.acompteExigible)
 }
@@ -385,7 +385,7 @@ const REVERSE_CHARGE_LABELS: Record<ReverseChargeKind, string> = {
  * collected and self-assessed VAT due credited (4457, 4452). The pending
  * subdivisions of 4457 and 4458 Kledg opens follow the VAT they wait for.
  */
-const VAT_KIND: Record<VatAccountKey, Taxe['tag']> = {
+const VAT_KIND: Record<VatAccountKey, Pcg_1214_44.Taxe['tag']> = {
   deductible: 'DeductibleSurAutresBiensEtServices',
   deductibleFixedAssets: 'DeductibleSurImmobilisations',
   deductiblePending: 'DeductibleSurAutresBiensEtServices',
@@ -405,7 +405,7 @@ type Side = 'debit' | 'credit'
 
 /** Side of a VAT line of an invoice (Pcg_1214_44.compteDeTaxe), the other one on a credit note (type 381). */
 function vatSideOf(key: VatAccountKey, creditNote: boolean): Side {
-  const side = sideOf(compteDeTaxe({ taxeIn: Taxe[VAT_KIND[key]](UNIT) }).sens)
+  const side = sideOf(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe[VAT_KIND[key]](UNIT) }).sens)
   if (!side) throw new Error(`PCG art. 1214-44 gives no side for ${VAT_KIND[key]}`)
   return (side === 'debit') !== creditNote ? 'debit' : 'credit'
 }
@@ -423,11 +423,11 @@ export function invoiceSides(direction: 'SALE' | 'PURCHASE', creditNote: boolean
   const swap = (direction === 'SALE') !== creditNote
   const reversed = (purchaseSide: Side): Side => ((purchaseSide === 'debit') !== swap ? 'debit' : 'credit')
   if (direction === 'PURCHASE') {
-    const law = purchaseLineSides({ natureIn: fixedAsset ? NatureDeLAchat.ImmobilisationCorporelle(UNIT) : NatureDeLAchat.BiensOuServices(UNIT), avoirIn: creditNote })
+    const law = Pcg_1214_40.sensDesLignes({ natureIn: fixedAsset ? Pcg_1214_40.NatureDeLAchat.ImmobilisationCorporelle(UNIT) : Pcg_1214_40.NatureDeLAchat.BiensOuServices(UNIT), avoirIn: creditNote })
     // LAW-MISSING: the sides of a credit note received on a fixed asset (401/404 and class 2), and of the recoverable taxes of any credit note received: PCG art. 1214-40 gives none (sensDesLignes answers Absent); Kledg reverses those of the invoice
     return { tiers: optionalSideOf(law.sensDuCompteFournisseur) ?? reversed('credit'), counterpart: optionalSideOf(law.sensDeLaContrepartie) ?? reversed('debit'), taxes: optionalSideOf(law.sensDesTaxesRecuperables) ?? reversed('debit') }
   }
-  const law = salesLineSides({ avoirIn: creditNote })
+  const law = Pcg_1214_41.sensDesLignes({ avoirIn: creditNote })
   // LAW-MISSING: the side of the collected taxes of a credit note issued: PCG art. 1214-41 gives none (sensDesLignes answers Absent); Kledg debits them, reversing the invoice
   return { tiers: law.sensDuCompteClient.tag === 'Debit' ? 'debit' : 'credit', counterpart: law.sensDesVentes.tag === 'Debit' ? 'debit' : 'credit', taxes: optionalSideOf(law.sensDesTaxesCollectees) ?? reversed('debit') }
 }

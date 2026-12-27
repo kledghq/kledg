@@ -9,11 +9,11 @@
  * for natural persons: birth data and addresses stay on their record.
  */
 
-import { NatureDeReserve, reserve } from '@kledg/law/Pcg_1211_10'
-import { FormeDeLEntite, resultatEnInstance, soldeDuResultat } from '@kledg/law/Pcg_1211_12'
-import { posteDuCompte } from '@kledg/law/Pcg_821_2'
+import * as Pcg_1211_10 from '@kledg/law/Pcg_1211_10'
+import * as Pcg_1211_12 from '@kledg/law/Pcg_1211_12'
+import * as Pcg_821_2 from '@kledg/law/Pcg_821_2'
 import { cents, date, money, UNIT, int, textInForce } from '@kledg/law/valeurs'
-import * as Cgi243Bis from '@kledg/law/Cgi_243_bis'
+import * as Cgi_243_bis from '@kledg/law/Cgi_243_bis'
 import { classDigit } from '@/lib/accounting/pcg-labels'
 import { sumptuaryExpensesOf } from '@/lib/corporate-tax/load-corporate-tax.service'
 import { eligibleToDividendAllowance } from '@/lib/corporate-tax/law-missing'
@@ -55,7 +55,7 @@ export function isTurnoverAccount(code: string, asOf: string): boolean {
   if (!/^[1-9]\d*$/.test(code)) return false
   if (code.length > 18) throw new RangeError(`account must be an account number (digits, not starting with 0), got ${code}`)
   // The table names an account by its first digits ('70' every account starting with 70)
-  const placement = posteDuCompte({ dateAppreciationIn: date(asOf), debutsDuNumeroIn: Array.from({ length: code.length }, (_, k) => BigInt(code.slice(0, k + 1))) })
+  const placement = Pcg_821_2.posteDuCompte({ dateAppreciationIn: date(asOf), debutsDuNumeroIn: Array.from({ length: code.length }, (_, k) => BigInt(code.slice(0, k + 1))) })
   if (!placement.applicable) throw new ValidationError(`Kledg ne connaît pas le modèle de compte de résultat du PCG (art. 821-2) au ${asOf.split('-').reverse().join('/')}.`)
   return placement.affectations.some((p) => TURNOVER_LINES.has(p.poste.tag))
 }
@@ -82,14 +82,14 @@ async function yearFigures(companyId: string, fy: YearRow) {
   const result = equity.incomeStatementResultCents
   // Accounts of the allocation (PCG art. 1211-10 to 1211-12, @kledg/law Pcg_1211_12.soldeDuResultat and Pcg_1211_10.reserve): 1061 legal reserve, 110 and 119
   // report à nouveau, 1062 and 1063 non-distributable reserves, 1068 free reserves, 120 and 129 the result not yet allocated
-  const profitAccounts = soldeDuResultat({ formeIn: FormeDeLEntite.Societe(UNIT), beneficeIn: true, comptes120Et129In: true, comptes110Et119In: true })
-  const lossAccounts = soldeDuResultat({ formeIn: FormeDeLEntite.Societe(UNIT), beneficeIn: false, comptes120Et129In: true, comptes110Et119In: true })
-  const reserveOf = (nature: NatureDeReserve) => String(reserve({ reserveIn: nature }).subdivision)
+  const profitAccounts = Pcg_1211_12.soldeDuResultat({ formeIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), beneficeIn: true, comptes120Et129In: true, comptes110Et119In: true })
+  const lossAccounts = Pcg_1211_12.soldeDuResultat({ formeIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), beneficeIn: false, comptes120Et129In: true, comptes110Et119In: true })
+  const reserveOf = (nature: Pcg_1211_10.NatureDeReserve) => String(Pcg_1211_10.reserve({ reserveIn: nature }).subdivision)
   const reserves = {
-    legal: reserveOf(NatureDeReserve.ReserveLegale(UNIT)),
-    unavailable: reserveOf(NatureDeReserve.ReservesIndisponibles(UNIT)),
-    statutory: reserveOf(NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT)),
-    other: reserveOf(NatureDeReserve.AutresReserves(UNIT)),
+    legal: reserveOf(Pcg_1211_10.NatureDeReserve.ReserveLegale(UNIT)),
+    unavailable: reserveOf(Pcg_1211_10.NatureDeReserve.ReservesIndisponibles(UNIT)),
+    statutory: reserveOf(Pcg_1211_10.NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT)),
+    other: reserveOf(Pcg_1211_10.NatureDeReserve.AutresReserves(UNIT)),
   }
   const balances: AllocationBalances = {
     resultCents: result,
@@ -110,7 +110,7 @@ async function yearFigures(companyId: string, fy: YearRow) {
   const chargesCents = -credit(ofClass(6))
   const account12Cents = credit((c) => c.startsWith(String(profitAccounts.compteDuResultat)) || c.startsWith(String(lossAccounts.compteDuResultat))) + productsCents - chargesCents
   const unallocatedPreviousCents = cents(
-    resultatEnInstance({ soldeDuCompte12In: money(account12Cents, 'account12BalanceCents'), totalDesProduitsIn: money(productsCents, 'productsCents'), totalDesChargesIn: money(chargesCents, 'chargesCents') }).resultatAnterieurEnInstance,
+    Pcg_1211_12.resultatEnInstance({ soldeDuCompte12In: money(account12Cents, 'account12BalanceCents'), totalDesProduitsIn: money(productsCents, 'productsCents'), totalDesChargesIn: money(chargesCents, 'chargesCents') }).resultatAnterieurEnInstance,
   )
   // Turnover (chiffre d'affaires net of L123-16 and D123-200): the accounts the income statement places on its postes
   const revenueCents = credit((c) => isTurnoverAccount(c, day(fy.endDate)))
@@ -335,7 +335,7 @@ async function prefillFromBooks(companyId: string, context: ApprovalContext, det
     }
   }
   const recallDay = context.fiscalYear.endDate
-  const recall = textInForce(Cgi243Bis, recallDay) ? Cgi243Bis.rappelDividendes({ dateAppreciationIn: date(recallDay), dividendesDistribuesIn: money(0), revenusEligiblesIn: money(0) }) : null
+  const recall = textInForce(Cgi_243_bis, recallDay) ? Cgi_243_bis.rappelDividendes({ dateAppreciationIn: date(recallDay), dividendesDistribuesIn: money(0), revenusEligiblesIn: money(0) }) : null
   if (next.priorDividends == null && recall && next.shareCategories.length <= 1) {
     const years = Array.from({ length: int(recall.exercicesARappeler) }, (_, i) => context.fiscalYear.year - 1 - i)
     const held = await prisma.fiscalYear.findMany({ where: { companyId, year: { in: years } }, select: { id: true, year: true, startDate: true } })

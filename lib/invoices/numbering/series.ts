@@ -27,7 +27,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { numerotationDesFactures } from '@kledg/law/Cgian2_242_nonies_a'
+import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
 import { date, integer } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
@@ -182,7 +182,7 @@ export async function assignSeriesNumber(tx: Prisma.TransactionClient, companyId
 
   const previous = await previousInSeries(tx, companyId, format, year, sequence, invoice.id)
   if (previous) {
-    const law = numerotationDesFactures({ dateAppreciationIn: date(invoice.issueDay), numerosIn: [integer(previous.sequence), integer(sequence)], datesEmissionIn: [date(previous.day), date(invoice.issueDay)] })
+    const law = Cgian2_242_nonies_a.numerotationDesFactures({ dateAppreciationIn: date(invoice.issueDay), numerosIn: [integer(previous.sequence), integer(sequence)], datesEmissionIn: [date(previous.day), date(invoice.issueDay)] })
     if (!law.applicable) throw new ConflictError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${formatIsoDateFr(invoice.issueDay)}.`)
     if (!law.chronologique) {
       throw new ConflictError(

@@ -20,8 +20,8 @@ import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate, frenchVatRatesBp } from '@/lib/invoices/amounts'
 import { generalCapDays } from '@/lib/reports/third-parties/payment-terms'
 import { lawToday } from '@/lib/utils/law-format'
-import type { Moment } from '@kledg/law/Cgi_269'
-import { naissanceDroitDeduction, OperationExigibilite } from '@kledg/law/Ordonnance_2025_1247_49'
+import type * as Cgi_269 from '@kledg/law/Cgi_269'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { checkIdentifiers } from '@/lib/tiers/identifiers'
 import {
@@ -140,7 +140,7 @@ interface TiersFormProps {
 
 const text = (value: string) => (value.trim() ? value.trim() : null)
 
-const DEDUCTIBLE_ON: Record<Moment['tag'], string> = { FaitGenerateur: 'à la réalisation', Encaissement: 'au paiement', Debit: 'à la facture', QuinzeDuMoisSuivant: 'à la facture ou le 15 du mois suivant' }
+const DEDUCTIBLE_ON: Record<Cgi_269.Moment['tag'], string> = { FaitGenerateur: 'à la réalisation', Encaissement: 'au paiement', Debit: 'à la facture', QuinzeDuMoisSuivant: 'à la facture ou le 15 du mois suivant' }
 
 /**
  * When the VAT of a supplier's services is deducted, with and without its
@@ -150,11 +150,11 @@ const DEDUCTIBLE_ON: Record<Moment['tag'], string> = { FaitGenerateur: 'à la r�
  */
 function debitsOptionNote(day: string): string {
   const dateAppreciationIn = date(day)
-  const rule = (optionDebitsIn: boolean) => naissanceDroitDeduction({ dateAppreciationIn, operationIn: OperationExigibilite.Prestation(UNIT), optionDebitsDuFournisseurIn: optionDebitsIn })
+  const rule = (optionDebitsIn: boolean) => Ordonnance_2025_1247_49.naissanceDroitDeduction({ dateAppreciationIn, operationIn: Ordonnance_2025_1247_49.OperationExigibilite.Prestation(UNIT), optionDebitsDuFournisseurIn: optionDebitsIn })
   const code = rule(false).code.tag
   if (code === 'AucunCode') return 'La mention figure sur ses factures. Kledg ne connaît pas la règle de déduction de la TVA à cette date.'
   const cibs = code === 'CodeDesImpositionsSurLesBiensEtServices'
-  const deductibleOn = (optionDebitsIn: boolean): Moment['tag'] => rule(optionDebitsIn).moment.tag
+  const deductibleOn = (optionDebitsIn: boolean): Cgi_269.Moment['tag'] => rule(optionDebitsIn).moment.tag
   const sources = cibs ? 'CIBS, art. L222-2, CIBS, art. L214-6, CIBS, art. L214-9' : 'CGI, art. 271, I, 2, CGI, art. 269, 2, c'
   return `La mention figure sur ses factures. Sa TVA sur prestations est alors déduite ${DEDUCTIBLE_ON[deductibleOn(true)]}\u00a0; sinon elle est déduite ${DEDUCTIBLE_ON[deductibleOn(false)]} (${sources}).`
 }

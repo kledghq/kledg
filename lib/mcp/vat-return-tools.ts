@@ -49,8 +49,8 @@ import { CA12_LINES, CA3_LINES } from '@/lib/vat-returns/forms'
 import { VAT_RETURN_READ } from '@/lib/vat-returns/permissions'
 import { fromCents } from '@/lib/utils/money'
 import { lawToday } from '@/lib/utils/law-format'
-import * as Cgi298SexdeciesG from '@kledg/law/Cgi_298_sexdecies_g'
-import { liquidation } from '@kledg/law/Pcg_1214_44'
+import * as Cgi_298_sexdecies_g from '@kledg/law/Cgi_298_sexdecies_g'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
@@ -58,13 +58,13 @@ const euros = (cents: number | null) => (cents === null ? null : fromCents(cents
 /** Years after its due date an OSS quarter can be corrected (CGI art. 298 sexdecies G, VI, modificationDeclaration of @kledg/law). */
 function ossCorrectionYears(asOf: string): number {
   const initialDueDate = `${asOf.slice(0, 4)}-01-31`
-  if (!textInForce(Cgi298SexdeciesG, asOf)) throw new Error(`CGI art. 298 sexdecies G: aucune règle de @kledg/law au ${asOf}`)
-  const deadline = Cgi298SexdeciesG.modificationDeclaration({ dateAppreciationIn: date(asOf), dateLimiteInitialeIn: date(initialDueDate) })
+  if (!textInForce(Cgi_298_sexdecies_g, asOf)) throw new Error(`CGI art. 298 sexdecies G: aucune règle de @kledg/law au ${asOf}`)
+  const deadline = Cgi_298_sexdecies_g.modificationDeclaration({ dateAppreciationIn: date(asOf), dateLimiteInitialeIn: date(initialDueDate) })
   return Number(isoDate(deadline.dateLimiteModification).slice(0, 4)) - Number(initialDueDate.slice(0, 4))
 }
 
 /** The account of the VAT to pay (PCG art. 1214-44, Pcg_1214_44.liquidation). */
-const VAT_TO_PAY = String(liquidation({}).compteDeLaTaxeAVerser)
+const VAT_TO_PAY = String(Pcg_1214_44.liquidation({}).compteDeLaTaxeAVerser)
 
 
 /** An event on stock or services as the tools return it (stockRegularisationOf of compute.ts, Cibs_l211_45.consommationFinale, Cibs_l221_17.disparition, Cibs_l224_8.complementOuMinoration of @kledg/law). */

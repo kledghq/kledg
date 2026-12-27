@@ -6,8 +6,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import * as Releve2067 from '@kledg/law/Releve2067_releve'
-import * as Remb2573 from '@kledg/law/Remb2573_demande'
+import * as Releve2067_releve from '@kledg/law/Releve2067_releve'
+import * as Remb2573_demande from '@kledg/law/Remb2573_demande'
 import { date, integer, money } from '@kledg/law/valeurs'
 import { holdsMillesime } from '@/lib/law/millesime'
 import { formHeading, isOtherMillesime, millesimeLabel, millesimeWarning, nearestHeldMillesime } from '../millesime'
@@ -28,10 +28,10 @@ describe('nearestHeldMillesime', () => {
 describe('nearestHeldMillesime with the form modules', () => {
 
   it('fills the 2067-SD of 2026 for a closing on 31 December 2026, whose form of 2027 is not published', () => {
-    const held = nearestHeldMillesime(2027, (m) => holdsMillesime(Releve2067, m))
+    const held = nearestHeldMillesime(2027, (m) => holdsMillesime(Releve2067_releve, m))
     expect(held).toEqual({ millesime: 2026, requestedMillesime: 2027 })
     const zero = money(0)
-    const r = Releve2067.releveDeFraisGeneraux({
+    const r = Releve2067_releve.releveDeFraisGeneraux({
       millesimeIn: integer(held!.millesime),
       dateClotureIn: date('2026-12-31'),
       entrepriseConcerneeIn: true,
@@ -53,9 +53,9 @@ describe('nearestHeldMillesime with the form modules', () => {
 
   it('answers null when no millésime is held', () => {
     expect(nearestHeldMillesime(2027, () => false)).toBeNull()
-    const held = nearestHeldMillesime(2027, (m) => holdsMillesime(Remb2573, m))
+    const held = nearestHeldMillesime(2027, (m) => holdsMillesime(Remb2573_demande, m))
     expect(held).toMatchObject({ millesime: 2026 })
-    expect(Remb2573.demande({ millesimeIn: integer(held!.millesime), creancesIn: [], imputationsIn: [] }).lignes).toEqual([])
+    expect(Remb2573_demande.demande({ millesimeIn: integer(held!.millesime), creancesIn: [], imputationsIn: [] }).lignes).toEqual([])
   })
 })
 

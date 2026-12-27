@@ -31,10 +31,10 @@
  *   2).
  */
 
-import * as Cgi289B from '@kledg/law/Cgi_289_b'
-import * as Cgian396K from '@kledg/law/Cgian3_96_k'
-import * as Cgian396N from '@kledg/law/Cgian3_96_n'
-import * as Cgi1788A from '@kledg/law/Cgi_1788_a'
+import * as Cgi_289_b from '@kledg/law/Cgi_289_b'
+import * as Cgian3_96_k from '@kledg/law/Cgian3_96_k'
+import * as Cgian3_96_n from '@kledg/law/Cgian3_96_n'
+import * as Cgi_1788_a from '@kledg/law/Cgi_1788_a'
 import { UNIT, cents, date, isoDate, money, optional, textInForce } from '@kledg/law/valeurs'
 import { isVatExemption } from '@/lib/invoices/vat-exemptions'
 import { euCustomerOwesServiceVat, selfAssessedVatDueDay } from '@/lib/invoices/reverse-charge'
@@ -121,7 +121,7 @@ function chargeableDay(operation: EuStatementOperation, invoice: EuStatementInvo
   return selfAssessedVatDueDay({ kind: 'FOREIGN_SERVICES', invoiceDay: invoice.issueDate, supplyDay })
 }
 
-const O = Cgi289B.Operation
+const O = Cgi_289_b.Operation
 const OPERATIONS = { intraEuSupply: O.LivraisonIntracommunautaireExoneree, callOffStock: O.BiensSousContratDeDepot, serviceTaxedAtCustomer: O.PrestationTaxeeChezLePreneur, other: O.AutreOperation }
 
 /**
@@ -130,25 +130,25 @@ const OPERATIONS = { intraEuSupply: O.LivraisonIntracommunautaireExoneree, callO
  */
 function statementOf(input: { asOf: string; operation: EuStatementOperation; vatIdentified: boolean; franchise293B: boolean; monthDay: string; adjustment: boolean }) {
   const asOf = date(input.asOf)
-  const text = textInForce(Cgi289B, asOf)
+  const text = textInForce(Cgi_289_b, asOf)
   if (!text) return null
   // CGI art. 289 B with the deadline of the decree (ann. III art. 96 K, 96 N) on the month declared.
   // Kledg does not hold the franchise of art. 293 B bis (a company of another member state): false.
-  const r = Cgi289B.delaiDeDepot({
+  const r = Cgi_289_b.delaiDeDepot({
     dateAppreciationIn: asOf,
     operationIn: OPERATIONS[input.operation](UNIT),
     identifieIn: input.vatIdentified,
     franchise293BIn: input.franchise293B,
     franchise293BBisIn: false,
-    montantIn: (input.adjustment ? Cgi289B.Montant.Regularisation : Cgi289B.Montant.MontantDeLOperation)(UNIT),
+    montantIn: (input.adjustment ? Cgi_289_b.Montant.Regularisation : Cgi_289_b.Montant.MontantDeLOperation)(UNIT),
     dateDuMoisDeclareIn: date(input.monthDay),
   })
   const sources: TextSource[] = [{ label: 'CGI, art. 289 B', url: text.text?.url ?? '' }]
   const statement: EuStatementKind | null = r.etatADeposer.tag === 'EtatDesLivraisonsDeBiens' ? 'goods' : r.etatADeposer.tag === 'EtatDesPrestationsDeServices' ? 'services' : null
   const limit = optional(r.dateLimite)
   const dueDate = limit === null ? null : isoDate(limit)
-  if (r.texteDuDelai.tag === 'Cgian396k') sources.push({ label: 'CGI, annexe III, art. 96 K', url: Cgian396K.versions.Cgian396k2022_01_01.url })
-  else if (r.texteDuDelai.tag === 'Cgian396n') sources.push({ label: 'CGI, annexe III, art. 96 N', url: Cgian396N.versions.Cgian396n2010_07_15.url })
+  if (r.texteDuDelai.tag === 'Cgian396k') sources.push({ label: 'CGI, annexe III, art. 96 K', url: Cgian3_96_k.versions.Cgian396k2022_01_01.url })
+  else if (r.texteDuDelai.tag === 'Cgian396n') sources.push({ label: 'CGI, annexe III, art. 96 N', url: Cgian3_96_n.versions.Cgian396n2010_07_15.url })
   const keep = optional(r.conservationJusquAu)
   return { statement, declaredMonth: isoDate(r.moisDeclare), dueDate, paperAllowed: r.papierAdmis, keepDocumentsUntil: keep === null ? null : isoDate(keep), sources }
 }
@@ -233,11 +233,11 @@ const MANY_OMISSIONS = 1_000_000
  */
 export function euStatementFines(asOf: string): EuStatementFines | null {
   const day = date(asOf)
-  const text = textInForce(Cgi1788A, day)
+  const text = textInForce(Cgi_1788_a, day)
   if (!text) return null
-  const fine = (manquement: Cgi1788A.Manquement, count: number, formalNoticeIgnored = false) =>
-    Cgi1788A.amende({ dateAppreciationIn: day, manquementIn: manquement, miseEnDemeureSansEffetIn: formalNoticeIgnored, nombreDeManquementsIn: BigInt(count), taxeCalculeeIn: money(0), sommeDeductibleIn: money(0), livraisonASoiMemeIn: false, coutsNonGrevesIn: money(0), baseDImpositionIn: money(0) })
-  const M = Cgi1788A.Manquement
+  const fine = (manquement: Cgi_1788_a.Manquement, count: number, formalNoticeIgnored = false) =>
+    Cgi_1788_a.amende({ dateAppreciationIn: day, manquementIn: manquement, miseEnDemeureSansEffetIn: formalNoticeIgnored, nombreDeManquementsIn: BigInt(count), taxeCalculeeIn: money(0), sommeDeductibleIn: money(0), livraisonASoiMemeIn: false, coutsNonGrevesIn: money(0), baseDImpositionIn: money(0) })
+  const M = Cgi_1788_a.Manquement
   const late = fine(M.EtatNonProduit(UNIT), 0)
   const notice = fine(M.EtatNonProduit(UNIT), 0, true)
   const one = fine(M.OmissionDansLesEtats(UNIT), 1)

@@ -14,7 +14,7 @@ await vi.hoisted(async () => {
   useTestDatabase('oss_threshold')
 })
 
-import { seuil } from '@kledg/law/Cgi_259_d'
+import * as Cgi_259_d from '@kledg/law/Cgi_259_d'
 import { date, money } from '@kledg/law/valeurs'
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
 import { seedBooks, type Books } from './helpers/books'
@@ -25,7 +25,7 @@ describe('threshold judged on sums (pure)', () => {
   it('is the threshold of the law: 10 000 EUR, exceeded by either year', async () => {
     const { judgeOssThreshold } = await import('../oss-threshold.service')
     for (const [previousYearCents, currentYearCents] of [[0, 0], [1_000_000, 1_000_000], [1_000_001, 0], [0, 1_000_001], [0, 5_000_000_000]]) {
-      const law = seuil({ dateAppreciationIn: date('2026-06-01'), valeurAnneePrecedenteIn: money(previousYearCents), valeurAnneeEnCoursIn: money(currentYearCents) })
+      const law = Cgi_259_d.seuil({ dateAppreciationIn: date('2026-06-01'), valeurAnneePrecedenteIn: money(previousYearCents), valeurAnneeEnCoursIn: money(currentYearCents) })
       if (!law.prevu) throw new Error('259 D applies in 2026')
       const judged = judgeOssThreshold({ asOf: '2026-06-01', previousYearCents, currentYearCents })!
       expect(judged.thresholdCents).toBe(1_000_000)

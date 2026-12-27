@@ -23,10 +23,10 @@
  */
 
 import { z } from 'zod'
-import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { UNIT, date, isoDate, money, textInForce } from '@kledg/law/valeurs'
-import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
-import * as Cgi1679septies from '@kledg/law/Cgi_1679_septies'
+import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
+import * as Cgi_1679_septies from '@kledg/law/Cgi_1679_septies'
 import { listed } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError } from '@/lib/accounting/errors'
@@ -56,11 +56,11 @@ export interface CvaeEntryResult {
 
 // PCG art. 1214-44 and the list of accounts: the CVAE is a part of the CET (63511), the taxe additionnelle of CGI art.
 // 1600, III a local tax of its own (63513), both credited to 447 or paid through the bank (512).
-const CET_LAW = autresImpots({ impotIn: AutreImpot.ContributionEconomiqueTerritoriale(UNIT) })
+const CET_LAW = Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.ContributionEconomiqueTerritoriale(UNIT) })
 const CET = { charge: listed(CET_LAW.compteDeCharge), credit: listed(CET_LAW.compteCredite) }
 // LAW-MISSING: the account of the taxe additionnelle à la CVAE (CGI art. 1600, III), which the list of accounts of the PCG does not name: 63513 « Autres impôts locaux » (Pcg_1214_44.autresImpots, AutresImpotsLocaux)
-const LOCAL = { charge: listed(autresImpots({ impotIn: AutreImpot.AutresImpotsLocaux(UNIT) }).compteDeCharge) }
-const BANK = listed(soldesBancaires({ soldesIn: [] }).compte)
+const LOCAL = { charge: listed(Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.AutresImpotsLocaux(UNIT) }).compteDeCharge) }
+const BANK = listed(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)
 const CVAE_ACCOUNT = { code: CET.charge.number, label: CET.charge.label }
 const ADDITIONAL_TAX_ACCOUNT = { code: LOCAL.charge.number, label: LOCAL.charge.label }
 const RECEIVABLE_ACCOUNT = { code: CET.credit.number, label: CET.credit.label }
@@ -83,7 +83,7 @@ interface Amounts {
 function amountsOf(view: LocalTaxesView, kind: CvaeEntryKind): Amounts | string {
   const year = view.year
   const yearStart = `${year}-01-01`
-  const rules = textInForce(Cgi1679septies, yearStart) ? Cgi1679septies.acomptesCvae({ dateAppreciationIn: date(yearStart), cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) }) : null
+  const rules = textInForce(Cgi_1679_septies, yearStart) ? Cgi_1679_septies.acomptesCvae({ dateAppreciationIn: date(yearStart), cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) }) : null
   const acomptes = view.cvae.acomptes
   if (kind !== 'liquidation') {
     if (acomptes.due === null) return `Kledg ne connaît pas encore la CVAE de ${year - 1} : il ne peut pas dire si les acomptes de ${year} sont dus.`

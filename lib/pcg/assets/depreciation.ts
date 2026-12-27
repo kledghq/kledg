@@ -15,8 +15,8 @@
  * (`Pcg_214_4.montantAmortissable`).
  */
 
-import { dureeDUtilisation } from '@kledg/law/Pcg_214_1'
-import { montantAmortissable } from '@kledg/law/Pcg_214_4'
+import * as Pcg_214_1 from '@kledg/law/Pcg_214_1'
+import * as Pcg_214_4 from '@kledg/law/Pcg_214_4'
 import { cents, integer, money } from '@kledg/law/valeurs'
 
 export type DepreciationMethod = 'linear' | 'declining' | 'units-of-production'
@@ -61,7 +61,7 @@ export function validateDepreciationPlan(plan: DepreciationPlan): {
   }
   
   // Art. 214-4: nothing left to depreciate once the residual value is taken off
-  if (plan.residualValue >= 0 && cents(montantAmortissable({
+  if (plan.residualValue >= 0 && cents(Pcg_214_4.montantAmortissable({
     valeurBruteIn: money(Math.round(plan.acquisitionCost * 100), 'grossCents'),
     valeurResiduelleIn: money(Math.round(plan.residualValue * 100), 'residualCents'),
     residuelleSignificativeEtMesurableIn: true,
@@ -97,5 +97,5 @@ export function hasLimitedUsefulLife(asset: {
 }): boolean {
   // Depreciated when a criterion limits its life (Pcg_214_1.dureeDUtilisation of @kledg/law, PCG art. 214-1); the lifespan is in years
   const limited = !asset.indefiniteUse && asset.expectedLifespan !== undefined && asset.expectedLifespan > 0
-  return dureeDUtilisation({ dureesSelonLesCriteresIn: limited ? [integer(Math.max(1, Math.round((asset.expectedLifespan as number) * 12)), 'criteriaMonths[0]')] : [] }).amorti
+  return Pcg_214_1.dureeDUtilisation({ dureesSelonLesCriteresIn: limited ? [integer(Math.max(1, Math.round((asset.expectedLifespan as number) * 12)), 'criteriaMonths[0]')] : [] }).amorti
 }

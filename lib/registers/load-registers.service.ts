@@ -24,10 +24,13 @@ import * as Monetaire_et_financier_r561_1 from '@kledg/law/Monetaire_et_financie
 import * as Monetaire_et_financier_r561_55 from '@kledg/law/Monetaire_et_financier_r561_55'
 import * as Monetaire_et_financier_r561_56 from '@kledg/law/Monetaire_et_financier_r561_56'
 import { date, decimal, integer, int, isoDate } from '@kledg/law/valeurs'
-import { textSource, type TextSource } from '@/lib/law/text-source'
+import { citeAll, lawText, type TextSource } from '@/lib/law/text-source'
+import { LEGIFRANCE } from '@/lib/law/unheld-texts'
 import { addressText, isSoleAssociate, loadRegisterData, ownerPeriods, type ControlRow, type HolderRow, type MovementRow } from './register-data'
 import { MOVEMENT_LABELS, holdingsAt, openPledge, percentagesOf, totalShares } from './share-ledger'
 import { DECISION_LABELS, type DecisionKind } from './schemas'
+import * as Ccom_l227_9 from '@kledg/law/Ccom_l227_9'
+import { bpCut } from '@/lib/law/numbers'
 
 export interface RegistersCompany {
   id: string
@@ -195,8 +198,6 @@ function held<T extends { applicable: boolean }>(r: T, rule: string, day: string
   if (!r.applicable) throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
   return r
 }
-
-const sourcesOf = (...s: (TextSource | null)[]): TextSource[] => s.filter((x): x is TextSource => x !== null)
 
 const pct = (h: number) => `${(h / 100).toFixed(2).replace('.', ',')} %`
 
@@ -370,18 +371,18 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
   const agreements = held(Ccom_l227_10.conventions({ dateAppreciationIn: day, nombreDAssociesIn: integer(sole ? 1 : Math.max(2, associates)) }), 'Conventions réglementées de la SAS (C. com., art. L227-10)', today)
   const contents = held(Monetaire_et_financier_r561_56.declaration({ dateAppreciationIn: day }), 'Déclaration des bénéficiaires effectifs (CMF, art. R561-56)', today)
   const delay = held(Monetaire_et_financier_r561_55.inscriptionModificative({ dateAppreciationIn: day }), 'Délai de la déclaration modificative (CMF, art. R561-55)', today)
-  // LAW-IN-KLEDG: the articles the register page cites besides those of its scopes (C. com. L227-9 with R227-1-1, CMF L561-2-2 with R561-1)
-  const sources = sourcesOf(
-    textSource('CMF, art. L211-3', Monetaire_et_financier_l211_3, today),
-    textSource('C. com., art. R228-8', Ccom_r228_8, today),
-    textSource('CMF, art. R561-1', Monetaire_et_financier_r561_1, today),
-    { label: 'CMF, art. L561-2-2', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033517537' },
-    textSource('C. com., art. R227-1-1', Ccom_r227_1_1, today),
-    { label: 'C. com., art. L227-9', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051322706' },
-    textSource('C. com., art. L227-10', Ccom_l227_10, today),
-    textSource('CMF, art. R561-56', Monetaire_et_financier_r561_56, today),
-    textSource('CMF, art. R561-55', Monetaire_et_financier_r561_55, today),
-  )
+  // LABELS: the articles the register page cites besides those of its scopes (C. com. L227-9 with R227-1-1, CMF L561-2-2 with R561-1)
+  const sources = citeAll(today, [
+    lawText('CMF, art. L211-3', Monetaire_et_financier_l211_3),
+    lawText('C. com., art. R228-8', Ccom_r228_8),
+    lawText('CMF, art. R561-1', Monetaire_et_financier_r561_1),
+    { label: 'CMF, art. L561-2-2', url: LEGIFRANCE.cmfL561_2_2 },
+    lawText('C. com., art. R227-1-1', Ccom_r227_1_1),
+    lawText('C. com., art. L227-9', Ccom_l227_9),
+    lawText('C. com., art. L227-10', Ccom_l227_10),
+    lawText('CMF, art. R561-56', Monetaire_et_financier_r561_56),
+    lawText('CMF, art. R561-55', Monetaire_et_financier_r561_55),
+  ])
   return {
     company: registersCompany,
     today,
@@ -394,7 +395,7 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
     accounts: accountsOf(movements, holders),
     openPledges,
     beneficialOwners: {
-      thresholdBp: Number((threshold.seuil.num * BigInt(10_000)) / threshold.seuil.den),
+      thresholdBp: bpCut(threshold.seuil),
       delayDays: int(delay.jours),
       current: history[history.length - 1] ?? null,
       history,

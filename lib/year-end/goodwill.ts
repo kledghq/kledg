@@ -14,16 +14,16 @@
  */
 
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
-import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
-import { obligationDeTest } from '@kledg/law/Pcg_214_15'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import * as Pcg_214_15 from '@kledg/law/Pcg_214_15'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { roleAccount } from '@/lib/accounting/pcg-labels'
-import { LawNotHeldError } from '@/lib/corporate-tax/rules'
+import { LawNotHeldError } from '@/lib/law/held'
 import { ValidationError } from '@/lib/accounting/errors'
 
 /** The account of the fonds commercial in the list of the PCG for a closing on `asOf` (art. 1121-1; 932-1 for fiscal years opened 2019 to 2024): 207. */
 export function goodwillAccount(asOf: string): string {
-  const account = roleAccount(compteDuRole({ dateAppreciationIn: date(asOf), roleIn: Role.FondsCommercial(UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: date(asOf), roleIn: Pcg2019_932_1.Role.FondsCommercial(UNIT) }))
+  const account = roleAccount(Pcg_1121_1.compteDuRole({ dateAppreciationIn: date(asOf), roleIn: Pcg_1121_1.Role.FondsCommercial(UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: date(asOf), roleIn: Pcg2019_932_1.Role.FondsCommercial(UNIT) }))
   if (!account) throw new ValidationError(new LawNotHeldError('le compte du fonds commercial (PCG, art. 1121-1)', asOf).message)
   return account.number
 }
@@ -57,6 +57,6 @@ export function goodwillTests(assets: readonly GoodwillAsset[], year: { id: stri
   return assets
     .filter((a) => a.accountCode.startsWith(account))
     .filter((a) => a.acquiredOn <= year.endDate && (a.disposedOn === null || a.disposedOn > year.endDate))
-    .filter((a) => obligationDeTest({ indiceDePerteDeValeurIn: false, fondsCommercialDureeNonLimiteeIn: !a.depreciated, valeurActuelleIsoleeDeterminableIn: true }).testRequis)
+    .filter((a) => Pcg_214_15.obligationDeTest({ indiceDePerteDeValeurIn: false, fondsCommercialDureeNonLimiteeIn: !a.depreciated, valeurActuelleIsoleeDeterminableIn: true }).testRequis)
     .map((a) => ({ assetId: a.id, label: a.label, accountCode: a.accountCode, netBookValueCents: a.netBookValueCents, tested: a.assessedFiscalYearIds.includes(year.id) }))
 }

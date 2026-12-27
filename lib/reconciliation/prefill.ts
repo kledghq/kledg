@@ -13,7 +13,7 @@ import { findMatchingRules } from '@/lib/transactions/rule-service'
 import { prepareRuleEntry } from '@/lib/transactions/rule-executor'
 import type { EnrichedTransaction } from '@/lib/transactions/types'
 import { toCents } from '@/lib/utils/money'
-import { tauxPresse, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { vatRatesOfTerritory } from '@/lib/invoices/vat-rates'
 import { formatIsoDateFr, toIsoDateUtc } from '@/lib/utils/date'
@@ -28,6 +28,7 @@ import {
   type BankSide,
 } from './validation'
 import type { Suggestion } from './types'
+import { bpCut } from '@/lib/law/numbers'
 
 export type { Suggestion, SuggestedLine } from './types'
 
@@ -56,8 +57,8 @@ export function enrichTransaction(transaction: Transaction): EnrichedTransaction
 
 /** The VAT rate of press publications registered with the CPPAP on `asOf`, basis points; null when no rule covers them that day. */
 function pressRateBp(asOf: string, territory: 'mainland' | 'overseas'): number | null {
-  const r = tauxPresse({ dateAppreciationIn: date(asOf), territoireIn: (territory === 'mainland' ? TerritoireDesTaux.Metropole : TerritoireDesTaux.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
-  return r.code.tag !== 'AucunCode' && r.eligible ? Number((r.taux.num * BigInt(10000)) / r.taux.den) : null
+  const r = Ordonnance_2025_1247_49.tauxPresse({ dateAppreciationIn: date(asOf), territoireIn: (territory === 'mainland' ? Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole : Ordonnance_2025_1247_49.TerritoireDesTaux.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
+  return r.code.tag !== 'AucunCode' && r.eligible ? bpCut(r.taux) : null
 }
 
 /**

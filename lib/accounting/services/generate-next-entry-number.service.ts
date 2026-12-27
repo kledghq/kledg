@@ -34,7 +34,7 @@
 import { randomBytes } from 'crypto'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import * as Lpf_a47_a_1 from '@kledg/law/Lpf_a47_a_1'
 import { date, textInForce } from '@kledg/law/valeurs'
 import { isOpeningJournal } from '@/lib/fec/format'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -95,9 +95,9 @@ export async function lockEntryNumbering(
  * library holds (2013), the same rule: one more than the highest.
  */
 export function followingEntryNumber(highest: number, asOf: string = todayParis(), opening = false): number {
-  if (!textInForce(Fec, asOf)) return Math.max(highest, 0) + 1
+  if (!textInForce(Lpf_a47_a_1, asOf)) return Math.max(highest, 0) + 1
   if (highest > 0 && !Number.isSafeInteger(highest)) throw new RangeError(`highest must be a whole number, got ${highest}`)
-  const law = Fec.prochainNumero({ dateAppreciationIn: date(asOf), numerosIn: highest > 0 ? [BigInt(highest)] : [], numerosDeRepriseIn: [], repriseDesSoldesIn: opening })
+  const law = Lpf_a47_a_1.prochainNumero({ dateAppreciationIn: date(asOf), numerosIn: highest > 0 ? [BigInt(highest)] : [], numerosDeRepriseIn: [], repriseDesSoldesIn: opening })
   return Number(law.numero)
 }
 

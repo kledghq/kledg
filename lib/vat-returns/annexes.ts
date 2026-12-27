@@ -38,15 +38,15 @@
  */
 
 import type { TextSource } from '@/lib/law/text-source'
-import * as A3310 from '@kledg/law/A3310_2026_taxes'
-import * as Avis3514 from '@kledg/law/Avis3514_2015_avis'
-import * as Ca12IV from '@kledg/law/Ca12_cadre_iv'
-import { TaxeSurLesVehiculesDeTourisme as TaxeCa12 } from '@kledg/law/Ca12_cadre_iv_types'
-import * as Demande3519 from '@kledg/law/Demande3519_2017_demande'
-import * as Cgian22420C from '@kledg/law/Cgian2_242_0_c'
-import * as Cgian22420E from '@kledg/law/Cgian2_242_0_e'
+import * as A3310_2026_taxes from '@kledg/law/A3310_2026_taxes'
+import * as Avis3514_2015_avis from '@kledg/law/Avis3514_2015_avis'
+import * as Ca12_cadre_iv from '@kledg/law/Ca12_cadre_iv'
+import * as Ca12_cadre_iv_types from '@kledg/law/Ca12_cadre_iv_types'
+import * as Demande3519_2017_demande from '@kledg/law/Demande3519_2017_demande'
+import * as Cgian2_242_0_c from '@kledg/law/Cgian2_242_0_c'
+import * as Cgian2_242_0_e from '@kledg/law/Cgian2_242_0_e'
 import { UNIT, cents as centsOf, date, money, textInForce } from '@kledg/law/valeurs'
-import * as CibsL1713 from '@kledg/law/Cibs_l171_3'
+import * as Cibs_l171_3 from '@kledg/law/Cibs_l171_3'
 import { printedAdvertisingReturnOf } from '@/lib/other-taxes/printed-advertising'
 import { FORM_SOURCES, VAT_RETURN_LINES, printedLine, vatFormsMillesimeIn } from './forms'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -115,8 +115,8 @@ const TAX_LABELS = {
 /** Rounded as CIBS art. L. 171-3 says (to the euro, 0,50 € counting for one), on 31 December of the year. */
 function cibsEuros(cents: number, year: number): number {
   const asOf = `${year}-12-31`
-  if (!textInForce(CibsL1713, asOf)) throw new RangeError(`No rounding rule of CIBS art. L171-3 for ${year}`)
-  return centsOf(CibsL1713.arrondiMontantAcquitte({ dateAppreciationIn: date(asOf), montantIn: money(cents, 'amountCents') }).montantArrondi) / 100
+  if (!textInForce(Cibs_l171_3, asOf)) throw new RangeError(`No rounding rule of CIBS art. L171-3 for ${year}`)
+  return centsOf(Cibs_l171_3.arrondiMontantAcquitte({ dateAppreciationIn: date(asOf), montantIn: money(cents, 'amountCents') }).montantArrondi) / 100
 }
 
 /**
@@ -139,8 +139,8 @@ export function vehicleTaxAnnex(form: VatForm, vehicles: VehicleTaxesOfYear | nu
     const taxLine = (tax: 'co2' | 'pollutants') => {
       const r =
         form === 'CA3'
-          ? A3310.ligneDeTaxeSurLesVehicules({ taxeIn: tax === 'co2' ? A3310.TaxeSurLesVehiculesDeTourisme.EmissionsDeDioxydeDeCarbone(UNIT) : A3310.TaxeSurLesVehiculesDeTourisme.EmissionsDePolluantsAtmospheriques(UNIT) })
-          : Ca12IV.ligneDeTaxeSurLesVehicules({ millesimeIn: vatFormsMillesimeIn(Ca12IV, '3517-S-SD'), taxeIn: tax === 'co2' ? TaxeCa12.EmissionsDeDioxydeDeCarbone(UNIT) : TaxeCa12.EmissionsDePolluantsAtmospheriques(UNIT) })
+          ? A3310_2026_taxes.ligneDeTaxeSurLesVehicules({ taxeIn: tax === 'co2' ? A3310_2026_taxes.TaxeSurLesVehiculesDeTourisme.EmissionsDeDioxydeDeCarbone(UNIT) : A3310_2026_taxes.TaxeSurLesVehiculesDeTourisme.EmissionsDePolluantsAtmospheriques(UNIT) })
+          : Ca12_cadre_iv.ligneDeTaxeSurLesVehicules({ millesimeIn: vatFormsMillesimeIn(Ca12_cadre_iv, '3517-S-SD'), taxeIn: tax === 'co2' ? Ca12_cadre_iv_types.TaxeSurLesVehiculesDeTourisme.EmissionsDeDioxydeDeCarbone(UNIT) : Ca12_cadre_iv_types.TaxeSurLesVehiculesDeTourisme.EmissionsDePolluantsAtmospheriques(UNIT) })
       return { line: printedLine(r.ligne), code: Number(r.code) }
     }
     const co2 = taxLine('co2')
@@ -159,7 +159,7 @@ export function vehicleTaxAnnex(form: VatForm, vehicles: VehicleTaxesOfYear | nu
   if (printedAdvertising) {
     const expenses = `Dépenses ${printedAdvertising.expensesYear} de catalogues et imprimés (compte 6236) de ${formatCentsFr(printedAdvertising.baseCents)}, à 1 %`
     // Line 47, code 4213, on the annex 3310-A and on the CA12 (`ligneDeTaxeSurLaPubliciteImprimee`)
-    const r = form === 'CA3' ? A3310.ligneDeTaxeSurLaPubliciteImprimee({}) : Ca12IV.ligneDeTaxeSurLaPubliciteImprimee({ millesimeIn: vatFormsMillesimeIn(Ca12IV, '3517-S-SD') })
+    const r = form === 'CA3' ? A3310_2026_taxes.ligneDeTaxeSurLaPubliciteImprimee({}) : Ca12_cadre_iv.ligneDeTaxeSurLaPubliciteImprimee({ millesimeIn: vatFormsMillesimeIn(Ca12_cadre_iv, '3517-S-SD') })
     const taxLine = { line: printedLine(r.ligne), code: Number(r.code) }
     const box = String(taxLine.code).padStart(4, '0')
     if (form === 'CA3') {
@@ -184,7 +184,7 @@ export function vehicleTaxAnnex(form: VatForm, vehicles: VehicleTaxesOfYear | nu
   let totalEuros: number
   if (form === 'CA3') {
     // One call: line 47 from its base, the other lines served in `autresTaxesIn`
-    const law = A3310.totalDeLAnnexe({
+    const law = A3310_2026_taxes.totalDeLAnnexe({
       baseLigne47In: money(printedAdvertising?.baseCents ?? 0, 'printedAdvertisingBaseCents'),
       baseLigne90aAIn: money(0),
       baseLigne90aBIn: money(0),
@@ -290,21 +290,21 @@ export interface Refund3519Worksheet {
  */
 export function refund3519Worksheet(input: { periodEnd: string; creditEuros: number; refundRequestedEuros: number }): Refund3519Worksheet | null {
   if (input.creditEuros <= 0) return null
-  if (!textInForce(Cgian22420C, input.periodEnd)) return null
+  if (!textInForce(Cgian2_242_0_c, input.periodEnd)) return null
   const on = date(input.periodEnd)
-  const request = Cgian22420C.demandeDeLaDeclaration({ dateAppreciationIn: on, declarationDeposeeIn: Cgian22420C.Declaration.DeclarationDuRegimeNormal(UNIT), finDePeriodeIn: on }).demande
+  const request = Cgian2_242_0_c.demandeDeLaDeclaration({ dateAppreciationIn: on, declarationDeposeeIn: Cgian2_242_0_c.Declaration.DeclarationDuRegimeNormal(UNIT), finDePeriodeIn: on }).demande
   const filing = request.tag === 'Annuelle' ? 'yearEnd' : 'interim'
   const { refund } = VAT_RETURN_LINES.CA3
   const simulated = input.refundRequestedEuros <= 0
   const requestedEuros = simulated ? input.creditEuros : input.refundRequestedEuros
-  const law = Demande3519.demandeDeRemboursement({
-    depotIn: filing === 'yearEnd' ? Demande3519.Depot.FinDAnnee(UNIT) : Demande3519.Depot.EnCoursDAnnee(UNIT),
+  const law = Demande3519_2017_demande.demandeDeRemboursement({
+    depotIn: filing === 'yearEnd' ? Demande3519_2017_demande.Depot.FinDAnnee(UNIT) : Demande3519_2017_demande.Depot.EnCoursDAnnee(UNIT),
     remboursementDemandeIn: money(requestedEuros * 100, 'refundRequestedCents'),
     creditIn: money(input.creditEuros * 100, 'creditCents'),
   })
   const boxR = centsOf(law.caseR) / 100
-  const after = textInForce(Cgian22420E, input.periodEnd)
-    ? Cgian22420E.creditApresDemande({ dateAppreciationIn: on, creditIn: money(input.creditEuros * 100), remboursementDemandeIn: money(law.recevable ? boxR * 100 : 0) })
+  const after = textInForce(Cgian2_242_0_e, input.periodEnd)
+    ? Cgian2_242_0_e.creditApresDemande({ dateAppreciationIn: on, creditIn: money(input.creditEuros * 100), remboursementDemandeIn: money(law.recevable ? boxR * 100 : 0) })
     : null
   const carriedForwardEuros = after ? roundEuros(centsOf(after.creditImputable)) : input.creditEuros
   return {
@@ -393,7 +393,7 @@ export function instalment3514Worksheets(
     const booked = options.paidBeforeEuros?.[instalment.month]
     const paid = booked === undefined ? { euros: declaredBefore, from: 'notices' as const } : { euros: Math.max(booked, 0), from: 'books' as const }
     const notice = (instalmentCents: number, creditToDeductCents: number) =>
-      Avis3514.avisDAcompte({
+      Avis3514_2015_avis.avisDAcompte({
         tvaDeLExercicePrecedentIn: money(line57Euros * 100, 'previousYearVatCents'),
         acompteAttenduOuModuleIn: money(instalmentCents, 'instalmentCents'),
         creditADeduireIn: money(creditToDeductCents, 'creditToDeductCents'),
@@ -405,12 +405,12 @@ export function instalment3514Worksheets(
     const euros = (m: Parameters<typeof centsOf>[0]) => centsOf(m) / 100
     const line01 = euros(law.ligne01)
     const line03 = euros(law.ligne03)
-    const latePenalty = euros(Avis3514.majorationDeRetard({ acompteIn: law.ligne03 }).majoration)
+    const latePenalty = euros(Avis3514_2015_avis.majorationDeRetard({ acompteIn: law.ligne03 }).majoration)
     // Line 04 (notice, point D): what is left to pay of the estimate, and whether line 01 settles it
     const suspension =
       estimate === null
         ? null
-        : Avis3514.suspensionDeLAcompte({
+        : Avis3514_2015_avis.suspensionDeLAcompte({
             tvaEstimeeDeLExerciceIn: money(Math.max(estimate, 0) * 100, 'estimatedYearVatCents'),
             acomptesDejaVersesIn: money(paid.euros * 100, 'instalmentsPaidCents'),
             acompteMinoreIn: money(declared * 100, 'instalmentCents'),
@@ -418,7 +418,7 @@ export function instalment3514Worksheets(
     declaredBefore += line01
     // The surcharge of the part left unpaid: 5 % of it as line 03 of an instalment of that amount paid late
     const shortfall = reduced === null ? 0 : instalment.euros - reduced
-    const surcharge = shortfall > 0 ? euros(Avis3514.majorationDeRetard({ acompteIn: notice(shortfall * 100, 0).ligne03 }).majoration) : 0
+    const surcharge = shortfall > 0 ? euros(Avis3514_2015_avis.majorationDeRetard({ acompteIn: notice(shortfall * 100, 0).ligne03 }).majoration) : 0
     credit = euros(law.reliquatDeCredit)
     return {
       month: instalment.month,

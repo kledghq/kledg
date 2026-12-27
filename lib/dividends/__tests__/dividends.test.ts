@@ -23,7 +23,7 @@ import { form2777EntryLines, paymentEntryLines } from '../entry-lines'
 import { withholdingAccounts } from '../law-missing'
 import { form2777DueDateOf, form2777Months, form2777Of, ifuDueDateOf, ifuOf, nonResidentRateBp, paymentDeadlineOf, remainingByBeneficiary, withholdingOn, type DividendBeneficiary, type RecordedPayment } from '../rules'
 import { DistributionBodySchema, parseBeneficiaries } from '../schemas'
-import { LawNotHeldError } from '@/lib/corporate-tax/rules'
+import { LawNotHeldError } from '@/lib/law/held'
 
 const noExemption = { withholdingExempt: false, referenceIncomeCents: null, jointTaxation: false, exemptionRequestedOn: null, nonCooperativeState: false }
 const alice: DividendBeneficiary = { id: 'a', shareholderId: 'sh-a', name: 'Alice Martin', kind: 'natural', resident: true, ...noExemption, rateOverrideBp: null, treatyFormsHeld: false, grossCents: 1_000_000 }

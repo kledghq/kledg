@@ -23,7 +23,7 @@
  */
 
 import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
-import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import * as Lpf_a47_a_1 from '@kledg/law/Lpf_a47_a_1'
 import { date, optional, textInForce } from '@kledg/law/valeurs'
 import { FEC_CRLF, FEC_REGIME, FEC_ZONE_SEPARATORS, fecEcritures, fecFieldName, fecFileNameOf, fecFields, fecHeaderNames, fecLineZones, fecNumberParts, fecPresentation, fecSens, isFecDate, type FecPresentation } from './law'
 import { centsToFecAmount } from '@/lib/utils/money'
@@ -94,7 +94,7 @@ const isoOfFecDate = (value: string) => `${value.slice(0, 4)}-${value.slice(4, 6
 function fecCents(value: string, asOf: string): bigint | null {
   const parts = fecNumberParts(value)
   if (!parts) return null
-  const c = optional(Fec.valeurNumerique({ dateAppreciationIn: date(asOf), ...parts }).montantAuCentime)
+  const c = optional(Lpf_a47_a_1.valeurNumerique({ dateAppreciationIn: date(asOf), ...parts }).montantAuCentime)
   return c !== null && c <= BigInt(Number.MAX_SAFE_INTEGER) && c >= -BigInt(Number.MAX_SAFE_INTEGER) ? c : null
 }
 
@@ -127,9 +127,9 @@ function closingDayOf(rows: string[], separator: string, options: FecValidationO
 function fecSeparators(options: FecValidationOptions): readonly string[] {
   const given = options.closingDate ?? (options.fileName ? FEC_FILE_NAME.exec(options.fileName)?.[2] : undefined)
   const asOf = given && isFecDate(given) ? isoOfFecDate(given) : new Date().toISOString().slice(0, 10)
-  if (!textInForce(Fec, asOf)) return []
+  if (!textInForce(Lpf_a47_a_1, asOf)) return []
   const day = date(asOf)
-  return FEC_ZONE_SEPARATORS.filter(([, zone]) => Fec.separateurs({ dateAppreciationIn: day, separateurDEnregistrementIn: FEC_CRLF, separateurDeZoneIn: zone }).zoneAdmise).map(([c]) => c)
+  return FEC_ZONE_SEPARATORS.filter(([, zone]) => Lpf_a47_a_1.separateurs({ dateAppreciationIn: day, separateurDEnregistrementIn: FEC_CRLF, separateurDeZoneIn: zone }).zoneAdmise).map(([c]) => c)
 }
 
 const MALFORMED_DATE = (field: string, value: string) => `${field} « ${value} » : date attendue au format AAAAMMJJ`
@@ -192,7 +192,7 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     } else {
       // SirenFECAAAAMMJJ, the date Lpf_a47_a_1.nomDuFichier gives (IX)
       const closing = isoOfFecDate(m[2])
-      const expected = textInForce(Fec, closing) ? fecFileNameOf(m[1], Fec.nomDuFichier({ dateAppreciationIn: date(closing) })) : null
+      const expected = textInForce(Lpf_a47_a_1, closing) ? fecFileNameOf(m[1], Lpf_a47_a_1.nomDuFichier({ dateAppreciationIn: date(closing) })) : null
       if (expected !== null && !options.fileName.startsWith(expected)) {
         error(null, `Nom de fichier « ${options.fileName} » non conforme : attendu ${expected} (art. A47 A-1, IX)`)
       }
@@ -201,15 +201,15 @@ export function validateFec(content: string, options: FecValidationOptions = {})
 
   // "Debit" and "Credit", or "Montant" and "Sens" (VII 2°)
   const presentation: FecPresentation = !names.includes('Debit') && names.includes('Montant') && names.includes('Sens') ? 'amountDirection' : 'debitCredit'
-  if (!textInForce(Fec, asOf)) {
+  if (!textInForce(Lpf_a47_a_1, asOf)) {
     error(null, `Kledg ne connaît pas la version de l'article A47 A-1 du LPF en vigueur le ${asOf.split('-').reverse().join('/')} : le fichier ne peut pas être vérifié`)
     return done()
   }
   const lawDay = date(asOf)
   const read = { dateAppreciationIn: lawDay, regimeIn: FEC_REGIME, presentationIn: fecPresentation(presentation) }
-  const champs = Fec.champs(read)
+  const champs = Lpf_a47_a_1.champs(read)
   const spec = { fields: fecFields(champs) }
-  const headerCheck = Fec.enTete({ ...read, nomsIn: fecHeaderNames(names) })
+  const headerCheck = Lpf_a47_a_1.enTete({ ...read, nomsIn: fecHeaderNames(names) })
   if (!headerCheck.conforme || names.length < spec.fields.length) {
     const expected = spec.fields.map((f) => f.name)
     error(1, `En-tête non conforme : attendu les ${expected.length} zones ${expected.join(', ')} dans cet ordre, trouvé ${names.join(', ')}`)
@@ -246,7 +246,7 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     }
     stats.records++
 
-    const lineErrors = Fec.ligne({ ...read, ...fecLineZones(champs, values) }).erreurs.map((e) => ({ rank: Number(e.rang), field: fecFieldName(e.champ), kind: e.nature.tag }))
+    const lineErrors = Lpf_a47_a_1.ligne({ ...read, ...fecLineZones(champs, values) }).erreurs.map((e) => ({ rank: Number(e.rang), field: fecFieldName(e.champ), kind: e.nature.tag }))
     {
       for (const e of lineErrors) {
         const value = (values[e.rank - 1] ?? '').trim()
@@ -261,7 +261,7 @@ export function validateFec(content: string, options: FecValidationOptions = {})
 
     // Zones filled together (VII 1°, informations 7-8, 14-15, 17-18: @kledg/law Lpf_a47_a_1.zonesLiees)
     const filled = (field: string) => at(values, field) !== ''
-    const paired = Fec.zonesLiees({
+    const paired = Lpf_a47_a_1.zonesLiees({
       dateAppreciationIn: lawDay,
       zonesIn: {
         compAuxNum: filled('CompAuxNum'),
@@ -304,7 +304,7 @@ export function validateFec(content: string, options: FecValidationOptions = {})
       const sens = at(values, 'Sens')
       directions.push(sens)
       // The side of the Sens value (X): D or +1 debit, C or -1 credit (Lpf_a47_a_1.sensDuMontant)
-      const cote = optional(Fec.sensDuMontant({ dateAppreciationIn: lawDay, valeurIn: fecSens(sens.trim()) }).cote)
+      const cote = optional(Lpf_a47_a_1.sensDuMontant({ dateAppreciationIn: lawDay, valeurIn: fecSens(sens.trim()) }).cote)
       const side = cote === null ? null : cote.tag === 'AuDebit' ? 'debit' : 'credit'
       if (side === 'credit') {
         credit = debit
@@ -352,7 +352,7 @@ export function validateFec(content: string, options: FecValidationOptions = {})
 
   // One convention for the "Sens" of the whole file: D and C, or +1 and -1 (X)
   if (directions.length > 0) {
-    const convention = Fec.conventionDeSens({ dateAppreciationIn: lawDay, valeursIn: directions.map((v) => fecSens(v.trim())) })
+    const convention = Lpf_a47_a_1.conventionDeSens({ dateAppreciationIn: lawDay, valeursIn: directions.map((v) => fecSens(v.trim())) })
     if (!convention.conforme && convention.lettres && convention.chiffres) {
       error(null, 'Sens : le fichier mêle D/C et +1/-1, une seule de ces deux conventions est admise (art. A47 A-1, X)', 'Sens')
     }
@@ -608,8 +608,8 @@ function counterBreaks(
   asOf: string,
   members: CounterMember[],
 ): { gaps: Array<[number, number]>; duplicates: Map<number, CounterMember[]>; openings: NumberedEntry[] } | null {
-  if (!textInForce(Fec, asOf)) return null
-  const check = Fec.ecritures({
+  if (!textInForce(Lpf_a47_a_1, asOf)) return null
+  const check = Lpf_a47_a_1.ecritures({
     dateAppreciationIn: date(asOf),
     ecrituresIn: fecEcritures(
       members.map((m) => ({
@@ -656,8 +656,8 @@ function checkChronology(
   // The entries the file must not hold and the order of validation, by Lpf_a47_a_1.ecritures of @kledg/law (VII 1°), on the
   // dated entries in file order (their positions stand for numbers: the numbering is checked counter by counter)
   const timeline = order.filter(dated)
-  const check = textInForce(Fec, asOf)
-    ? Fec.ecritures({
+  const check = textInForce(Lpf_a47_a_1, asOf)
+    ? Lpf_a47_a_1.ecritures({
         dateAppreciationIn: date(asOf),
         ecrituresIn: fecEcritures(
           timeline.map((e, i) => ({

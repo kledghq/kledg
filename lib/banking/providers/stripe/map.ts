@@ -23,7 +23,7 @@
  * itself for zero-decimal ones (JPY), thousandths for three-decimal ones.
  */
 
-import { recapitulation } from '@kledg/law/Pcg_1031_2'
+import * as Pcg_1031_2 from '@kledg/law/Pcg_1031_2'
 import { date as lawDate, isoDate, optional } from '@kledg/law/valeurs'
 import { lastDayOfMonth, parisDateOnly, parisIsoDay, utcDate } from '@/lib/utils/date'
 import type { ProviderTransaction } from '../types'
@@ -202,7 +202,7 @@ export function mapStripePayout(
   const summaries = [...groups.values()].map(({ kind, label, line, minor, items }): ProviderTransaction => {
     // The summary of one calendar month, the detail kept (@kledg/law Pcg_1031_2.recapitulation, PCG art. 1031-2); grouping by kind
     // and the date of the summary are Kledg's choice.
-    const recap = recapitulation({ datesDesOperationsIn: items.map((item) => lawDate(String(item.day))), documentsConservesIn: true })
+    const recap = Pcg_1031_2.recapitulation({ datesDesOperationsIn: items.map((item) => lawDate(String(item.day))), documentsConservesIn: true })
     const recapMonth = optional(recap.moisRecapitule)
     if (!recap.recapitulationPermise || recapMonth === null) throw new Error(`Stripe payout ${payout.id}: a summary line spans more than one month`)
     const month = isoDate(recapMonth).slice(0, 7)

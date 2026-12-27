@@ -14,7 +14,7 @@
  * reading of its own.
  */
 
-import * as Cgi1586quinquies from '@kledg/law/Cgi_1586_quinquies'
+import * as Cgi_1586_quinquies from '@kledg/law/Cgi_1586_quinquies'
 import { cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
 import { durationOf, mulDivRound } from '@/lib/corporate-tax/rules'
 
@@ -67,6 +67,6 @@ export function annualize(turnoverCents: number, period: Pick<CvaePeriod, 'month
 export function cvaeTurnoverFullYear(year: number, turnoverCents: number, period: Pick<CvaePeriod, 'months' | 'days'>): number {
   if (period.months === null) return annualize(turnoverCents, period)
   const asOf = `${year}-01-01`
-  if (!textInForce(Cgi1586quinquies, asOf)) throw new Error(`CGI art. 1586 quinquies: no rule for ${year}`)
-  return cents(Cgi1586quinquies.chiffreAffairesAnneePleine({ dateAppreciationIn: date(asOf), chiffreAffairesIn: money(turnoverCents, 'turnoverCents'), dureeMoisIn: integer(period.months, 'months') }).chiffreAffairesAnneePleine)
+  if (!textInForce(Cgi_1586_quinquies, asOf)) throw new Error(`CGI art. 1586 quinquies: no rule for ${year}`)
+  return cents(Cgi_1586_quinquies.chiffreAffairesAnneePleine({ dateAppreciationIn: date(asOf), chiffreAffairesIn: money(turnoverCents, 'turnoverCents'), dureeMoisIn: integer(period.months, 'months') }).chiffreAffairesAnneePleine)
 }

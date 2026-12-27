@@ -14,7 +14,7 @@
  *   approximation enough to show the deadline; the page counts the payments.
  */
 
-import * as Cgi240 from '@kledg/law/Cgi_240'
+import * as Cgi_240 from '@kledg/law/Cgi_240'
 import { integer, money } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
@@ -113,7 +113,7 @@ export async function loadFeesReturnYears(companyId: string, asOf: string): Prom
   `
   const years = new Set<number>()
   for (const r of rows) {
-    const law = Cgi240.seuilDoctrinal({ anneeDeVersementIn: integer(r.year, 'year'), sommesVerseesIn: money(Number(r.cents), 'paidCents') })
+    const law = Cgi_240.seuilDoctrinal({ anneeDeVersementIn: integer(r.year, 'year'), sommesVerseesIn: money(Number(r.cents), 'paidCents') })
     if (law.aDeclarer) years.add(r.year)
   }
   return [...years].sort()

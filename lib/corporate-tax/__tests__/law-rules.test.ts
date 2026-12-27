@@ -14,13 +14,14 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import * as Cgi219 from '@kledg/law/Cgi_219'
-import * as Cgi220e from '@kledg/law/Cgi_220_e'
+import * as Cgi_219 from '@kledg/law/Cgi_219'
+import * as Cgi_220_e from '@kledg/law/Cgi_220_e'
 import { cents, date, int, money } from '@kledg/law/valeurs'
 import { acompteFormLines, acomptesNotDue, bodyExemptFromAcomptes, mayStopAcomptes, referenceTax, rentalContributionAcompte, scheduleAcomptes, socialContributionAcompte } from '../acomptes'
 import { goodwillAdjustments, isDeductibleGoodwill, manualAdjustments, type ManualLine } from '../adjustments'
 import { computeCorporateTax, type ComputeInput } from '../compute'
-import { deficitCap, durationOf, LawNotHeldError, lastAcompteFloor, reducedRateCeiling, reducedRateNaturalPersonsShare, taxAtRates } from '../rules'
+import { deficitCap, durationOf, lastAcompteFloor, reducedRateCeiling, reducedRateNaturalPersonsShare, taxAtRates } from '../rules'
+import { LawNotHeldError } from '@/lib/law/held'
 
 const EUR = 100
 const YEAR = durationOf('2026-01-01', '2026-12-31')
@@ -250,7 +251,7 @@ describe('titres de participation and mécénat (manual lines)', () => {
     const c = computeCorporateTax(input({ accountingResultCents: -10_000 * EUR, adjustments: r.adjustments, credits: r.credits }))
     expect(c).toMatchObject({ corporateTaxCents: 3_000 * EUR, creditsCents: 3_000 * EUR, creditsLostCents: 9_000 * EUR, totalCents: 0 })
     // The imputation is Cgi_220_e.imputation (CGI art. 220 E): the excess is carried for five exercices
-    const patronage = Cgi220e.imputation({ dateAppreciationIn: date('2026-12-31'), impotIn: money(3_000 * EUR), reductionDeLExerciceIn: money(12_000 * EUR), excedentsAnterieursIn: [] })
+    const patronage = Cgi_220_e.imputation({ dateAppreciationIn: date('2026-12-31'), impotIn: money(3_000 * EUR), reductionDeLExerciceIn: money(12_000 * EUR), excedentsAnterieursIn: [] })
     expect({ imputed: cents(patronage.reductionImputee), carried: cents(patronage.reporte), lost: cents(patronage.perdu), exercices: int(patronage.exercicesDUtilisation) }).toEqual({ imputed: 3_000 * EUR, carried: 9_000 * EUR, lost: 0, exercices: 5 })
     // A refundable credit is set off in full beside it
     const both = computeCorporateTax(input({ accountingResultCents: -10_000 * EUR, adjustments: r.adjustments, credits: [...r.credits, { id: 'cir', label: 'Crédit d’impôt recherche', amountCents: 1_000 * EUR }] }))
@@ -319,7 +320,7 @@ describe('taxAtRates for the remuneration simulator', () => {
     // 30 000 € ceiling: 4 500 € at 15 %, 20 000,49 € → 20 000 € at 25 % (5 000 €)
     expect(taxAtRates(CLOSING, 5_000_049, true, 3_000_000)).toEqual({ reducedBaseCents: 3_000_000, normalBaseCents: 2_000_000, reducedTaxCents: 450_000, normalTaxCents: 500_000, taxCents: 950_000 })
     expect(taxAtRates(CLOSING, 5_000_049, false, 3_000_000)).toMatchObject({ reducedBaseCents: 0, taxCents: 1_250_000 })
-    expect(cents(Cgi219.impotAuPlafond({ dateAppreciationIn: date(CLOSING), beneficeImposableIn: money(5_000_049), tauxReduitApplicableIn: true, plafondTauxReduitIn: money(3_000_000) }).impot)).toBe(950_000)
+    expect(cents(Cgi_219.impotAuPlafond({ dateAppreciationIn: date(CLOSING), beneficeImposableIn: money(5_000_049), tauxReduitApplicableIn: true, plafondTauxReduitIn: money(3_000_000) }).impot)).toBe(950_000)
   })
 })
 

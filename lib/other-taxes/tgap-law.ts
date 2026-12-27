@@ -11,33 +11,33 @@
  * of Cibs_l433_70 and Cibs_l433_103 (wasteTaxCalendarOf).
  */
 
-import * as A1013 from '@kledg/law/Arrete_2022_12_13_820130_10_13'
-import * as A1014 from '@kledg/law/Arrete_2022_12_13_820130_10_14'
-import * as A1016 from '@kledg/law/Arrete_2022_12_13_820130_10_16'
-import * as Cgi299 from '@kledg/law/Cgi_299'
-import * as Cgi299Quater from '@kledg/law/Cgi_299_quater'
-import * as Cgi299Septies from '@kledg/law/Cgi_299_septies'
-import * as CibsA16128 from '@kledg/law/Cibs_a161_28'
-import * as CibsD16127 from '@kledg/law/Cibs_d161_27'
-import * as L45 from '@kledg/law/Cibs_l433_45'
-import * as L56 from '@kledg/law/Cibs_l433_56'
-import * as L57 from '@kledg/law/Cibs_l433_57'
-import * as L58 from '@kledg/law/Cibs_l433_58'
-import * as L70 from '@kledg/law/Cibs_l433_70'
-import * as L74 from '@kledg/law/Cibs_l433_74'
-import * as L85 from '@kledg/law/Cibs_l433_85'
-import * as L86 from '@kledg/law/Cibs_l433_86'
-import * as L88 from '@kledg/law/Cibs_l433_88'
-import * as L89 from '@kledg/law/Cibs_l433_89'
-import * as L90 from '@kledg/law/Cibs_l433_90'
-import * as L103 from '@kledg/law/Cibs_l433_103'
-import * as D5 from '@kledg/law/Decret_2020_442_5'
-import * as D6 from '@kledg/law/Decret_2020_442_6'
-import * as D7 from '@kledg/law/Decret_2020_442_7'
-import * as Sexies from '@kledg/law/Douanes_266_sexies'
-import * as Nonies from '@kledg/law/Douanes_266_nonies'
-import * as Undecies from '@kledg/law/Douanes_266_undecies'
-import { UNIT, cents, date, decimal, integer, isoDate, money, optional, textInForce, type CDate, type Decimal, type Option } from '@kledg/law/valeurs'
+import * as Arrete_2022_12_13_820130_10_13 from '@kledg/law/Arrete_2022_12_13_820130_10_13'
+import * as Arrete_2022_12_13_820130_10_14 from '@kledg/law/Arrete_2022_12_13_820130_10_14'
+import * as Arrete_2022_12_13_820130_10_16 from '@kledg/law/Arrete_2022_12_13_820130_10_16'
+import * as Cgi_299 from '@kledg/law/Cgi_299'
+import * as Cgi_299_quater from '@kledg/law/Cgi_299_quater'
+import * as Cgi_299_septies from '@kledg/law/Cgi_299_septies'
+import * as Cibs_a161_28 from '@kledg/law/Cibs_a161_28'
+import * as Cibs_d161_27 from '@kledg/law/Cibs_d161_27'
+import * as Cibs_l433_45 from '@kledg/law/Cibs_l433_45'
+import * as Cibs_l433_56 from '@kledg/law/Cibs_l433_56'
+import * as Cibs_l433_57 from '@kledg/law/Cibs_l433_57'
+import * as Cibs_l433_58 from '@kledg/law/Cibs_l433_58'
+import * as Cibs_l433_70 from '@kledg/law/Cibs_l433_70'
+import * as Cibs_l433_74 from '@kledg/law/Cibs_l433_74'
+import * as Cibs_l433_85 from '@kledg/law/Cibs_l433_85'
+import * as Cibs_l433_86 from '@kledg/law/Cibs_l433_86'
+import * as Cibs_l433_88 from '@kledg/law/Cibs_l433_88'
+import * as Cibs_l433_89 from '@kledg/law/Cibs_l433_89'
+import * as Cibs_l433_90 from '@kledg/law/Cibs_l433_90'
+import * as Cibs_l433_103 from '@kledg/law/Cibs_l433_103'
+import * as Decret_2020_442_5 from '@kledg/law/Decret_2020_442_5'
+import * as Decret_2020_442_6 from '@kledg/law/Decret_2020_442_6'
+import * as Decret_2020_442_7 from '@kledg/law/Decret_2020_442_7'
+import * as Douanes_266_sexies from '@kledg/law/Douanes_266_sexies'
+import * as Douanes_266_nonies from '@kledg/law/Douanes_266_nonies'
+import * as Douanes_266_undecies from '@kledg/law/Douanes_266_undecies'
+import { UNIT, cents, date, decimal, integer, isoDate, money, optional, textInForce, type CDate, type Decimal, type Option, decimalOf } from '@kledg/law/valeurs'
 import { textSource, textSources, versionSource, type TextSource } from '@/lib/law/text-source'
 import { CIBS_L172_3 } from '@/lib/vat-returns/law-missing'
 
@@ -58,7 +58,7 @@ export type TgapReturn = 'annual-tgap-return' | 'vat-return-april' | 'vat-return
 /** The regime of declaration of the taxes on goods and services (CIBS art. D161-27). */
 export type CibsWasteRegime = 'monthly' | 'quarterly' | 'agricultural' | 'simplified' | 'annual'
 
-const NONIES: Record<TgapOperation, keyof typeof Nonies.Operation> = {
+const NONIES: Record<TgapOperation, keyof typeof Douanes_266_nonies.Operation> = {
   'storage-iso14001': 'StockageIso14001', 'storage-biogas': 'StockageBiogaz', 'storage-bioreactor': 'StockageBioreacteur', 'storage-biogas-bioreactor': 'StockageBiogazBioreacteur', 'storage-other': 'StockageAutre',
   'incineration-iso50001': 'IncinerationIso50001', 'incineration-nox': 'IncinerationNox', 'incineration-efficiency': 'IncinerationRendement', 'incineration-iso50001-nox': 'IncinerationIso50001Nox',
   'incineration-iso50001-efficiency': 'IncinerationIso50001Rendement', 'incineration-nox-efficiency': 'IncinerationNoxRendement', 'incineration-iso50001-nox-efficiency': 'IncinerationIso50001NoxRendement',
@@ -68,18 +68,18 @@ const NONIES: Record<TgapOperation, keyof typeof Nonies.Operation> = {
   copper: 'Cuivre', nickel: 'Nickel', cadmium: 'Cadmium', vanadium: 'Vanadium', lubricants: 'Lubrifiants', 'washing-phosphate-under-5': 'LessivesMoinsDe5', 'washing-phosphate-5-to-30': 'LessivesDe5A30',
   'washing-phosphate-over-30': 'LessivesPlusDe30', 'extraction-materials': 'MateriauxExtraction',
 }
-const noniesOf = (op: TgapOperation) => Nonies.Operation[NONIES[op]](UNIT)
+const noniesOf = (op: TgapOperation) => Douanes_266_nonies.Operation[NONIES[op]](UNIT)
 
 const SEXIES_COMPONENT: Record<string, TgapComponent> = {
   ReceptionDechets: 'waste-reception', TransfertDechets: 'waste-transfer', DechetsRadioactifsMetalliques: 'radioactive-metallic-waste',
   Emissions: 'emissions', Lubrifiants: 'lubricants', Lessives: 'washing-products', MateriauxExtraction: 'extraction-materials',
 }
-const SEXIES: Record<TgapComponent, keyof typeof Sexies.Composante> = {
+const SEXIES: Record<TgapComponent, keyof typeof Douanes_266_sexies.Composante> = {
   'waste-reception': 'ReceptionDechets', 'waste-transfer': 'TransfertDechets', 'radioactive-metallic-waste': 'DechetsRadioactifsMetalliques',
   emissions: 'Emissions', lubricants: 'Lubrifiants', 'washing-products': 'Lessives', 'extraction-materials': 'MateriauxExtraction',
 }
 
-const rateCentsOf = (d: Decimal): number => Math.round((Number(d.num) / Number(d.den)) * 100)
+const rateCentsOf = (d: Decimal): number => Math.round(decimalOf(d) * 100)
 const isoOrNull = (d: Option<CDate>): string | null => {
   const v = optional(d)
   return v === null ? null : isoDate(v)
@@ -88,16 +88,16 @@ const isoOrNull = (d: Option<CDate>): string | null => {
 /** Whether a person owes the TGAP for a component on `asOf` (C. douanes art. 266 sexies, then CGI art. 299). */
 export function tgapLiabilityOf(input: { asOf: string; component: TgapComponent; active: boolean; aboveThresholds?: boolean; ownWasteOnly?: boolean }): { componentProvided: boolean; liable: boolean; sources: TextSource[] } | null {
   const { asOf } = input
-  const r = Cgi299.redevableALaDate({ dateAppreciationIn: date(asOf), composanteIn: Sexies.Composante[SEXIES[input.component]](UNIT), activiteIn: input.active, auDelaDesSeuilsIn: input.aboveThresholds ?? false, dechetsPropresIn: input.ownWasteOnly ?? false })
+  const r = Cgi_299.redevableALaDate({ dateAppreciationIn: date(asOf), composanteIn: Douanes_266_sexies.Composante[SEXIES[input.component]](UNIT), activiteIn: input.active, auDelaDesSeuilsIn: input.aboveThresholds ?? false, dechetsPropresIn: input.ownWasteOnly ?? false })
   if (r.code.tag === 'AucunCodeTgap') return null
-  const sources = r.code.tag === 'CodeGeneralDesImpots' ? textSources(asOf, [['CGI, art. 299', Cgi299]]) : textSources(asOf, [['C. douanes, art. 266 sexies', Sexies]])
+  const sources = r.code.tag === 'CodeGeneralDesImpots' ? textSources(asOf, [['CGI, art. 299', Cgi_299]]) : textSources(asOf, [['C. douanes, art. 266 sexies', Douanes_266_sexies]])
   return { componentProvided: r.composantePrevue, liable: r.redevable, sources }
 }
 
 /** The article of the arrêté du 13 décembre 2022 that states the 2026 rate of an operation (art. 10-13, 10-14, 10-16), for its citation. */
 function statedRateSource(d: CDate, op: TgapOperation): TextSource | null {
   const label = 'Arrêté du 13 décembre 2022 constatant divers tarifs, art.'
-  for (const [m, n] of [[A1013, '10-13'], [A1014, '10-14'], [A1016, '10-16']] as const) {
+  for (const [m, n] of [[Arrete_2022_12_13_820130_10_13, '10-13'], [Arrete_2022_12_13_820130_10_14, '10-14'], [Arrete_2022_12_13_820130_10_16, '10-16']] as const) {
     const r = m.tarifDeLAnnee({ dateAppreciationIn: d, operationIn: noniesOf(op) })
     if (r.constate) return versionSource(`${label} ${n}`, m.versions, r.texte.tag)
   }
@@ -124,9 +124,9 @@ export interface TgapLine {
 export function tgapOf(input: { asOf: string; components: { operation: TgapOperation; quantity: number }[] }): { lines: TgapLine[]; totalCents: number; complete: boolean; minimumPerInstallationCents: number; sources: TextSource[] } | null {
   const { asOf } = input
   const d = date(asOf)
-  const r = Cgi299Quater.tgapALaDate({ dateAppreciationIn: d, operationsIn: input.components.map((c) => ({ operation: noniesOf(c.operation), quantite: decimal(c.quantity) })) })
+  const r = Cgi_299_quater.tgapALaDate({ dateAppreciationIn: d, operationsIn: input.components.map((c) => ({ operation: noniesOf(c.operation), quantite: decimal(c.quantity) })) })
   if (r.code.tag === 'AucunCodeDuTarif') return null
-  const sources: TextSource[] = r.code.tag === 'Article299Quater' ? textSources(asOf, [['CGI, art. 299 quater', Cgi299Quater]]) : textSources(asOf, [['C. douanes, art. 266 nonies', Nonies]])
+  const sources: TextSource[] = r.code.tag === 'Article299Quater' ? textSources(asOf, [['CGI, art. 299 quater', Cgi_299_quater]]) : textSources(asOf, [['C. douanes, art. 266 nonies', Douanes_266_nonies]])
   const lines: TgapLine[] = r.lignes.map((l, i) => {
     const { operation, quantity } = input.components[i]!
     if (l.tarifConstateParLArrete) {
@@ -141,7 +141,7 @@ export function tgapOf(input: { asOf: string; components: { operation: TgapOpera
 
 /** The components of the TGAP an operation belongs to on `asOf` and whether the table has a rate for it (C. douanes art. 266 nonies, then CGI art. 299 quater). */
 export function tgapOperationComponentsOf(asOf: string, operation: TgapOperation): { components: TgapComponent[]; provided: boolean } | null {
-  const r = Cgi299Quater.tarifALaDate({ dateAppreciationIn: date(asOf), operationIn: noniesOf(operation) })
+  const r = Cgi_299_quater.tarifALaDate({ dateAppreciationIn: date(asOf), operationIn: noniesOf(operation) })
   if (r.code.tag === 'AucunCodeDuTarif') return null
   return { components: r.composantes.map((c) => SEXIES_COMPONENT[c.tag]!), provided: r.prevu }
 }
@@ -158,11 +158,11 @@ export interface TgapCalendar {
 /** Where and by when the TGAP due on `asOf` is declared, and its instalments (C. douanes art. 266 undecies, then CGI art. 299 septies). */
 export function tgapCalendarOf(input: { asOf: string; vatRegime: 'normal' | 'simplified' | 'none'; waste?: boolean }): TgapCalendar | null {
   const { asOf } = input
-  const regime = { normal: Undecies.RegimeTva.ReelNormal, simplified: Undecies.RegimeTva.ReelSimplifie, none: Undecies.RegimeTva.AutreCas }[input.vatRegime]
-  const r = Cgi299Septies.declarationALaDate({ dateAppreciationIn: date(asOf), regimeTvaIn: regime(UNIT), dechetsIn: input.waste ?? false })
+  const regime = { normal: Douanes_266_undecies.RegimeTva.ReelNormal, simplified: Douanes_266_undecies.RegimeTva.ReelSimplifie, none: Douanes_266_undecies.RegimeTva.AutreCas }[input.vatRegime]
+  const r = Cgi_299_septies.declarationALaDate({ dateAppreciationIn: date(asOf), regimeTvaIn: regime(UNIT), dechetsIn: input.waste ?? false })
   if (r.code.tag === 'AucunCodeDeLaDeclaration') return null
   const ret = ({ DeclarationAnnuelle: 'annual-tgap-return', TvaAvril: 'vat-return-april', TvaPremierTrimestreOuAvril: 'vat-return-q1-or-april', TvaAnnuelle: 'vat-annual-return', ServiceDeRecouvrement: 'collection-office' } as const)[r.support.tag]
-  const sources = r.code.tag === 'Article299Septies' ? textSources(asOf, [['CGI, art. 299 septies', Cgi299Septies]]) : textSources(asOf, [['C. douanes, art. 266 undecies', Undecies]])
+  const sources = r.code.tag === 'Article299Septies' ? textSources(asOf, [['CGI, art. 299 septies', Cgi_299_septies]]) : textSources(asOf, [['C. douanes, art. 266 undecies', Douanes_266_undecies]])
   return { return: ret, dueOn: isoOrNull(r.dateLimite), instalmentsDueOn: r.acomptes.map(isoDate), maxInstalments: Number(r.nombreMaximalAcomptes), instalmentsByRegulation: r.acomptesReglementaires, sources }
 }
 
@@ -199,26 +199,26 @@ export function wasteTaxOf(input: { asOf: string; kind: 'storage' | 'thermal'; o
   // `sortingResidue` says the waste is the residue of an efficient sorting burnt in an installation authorised for non-hazardous waste
   const residue = (o: WasteTaxOperation) => ({ installationDeDechetsNonDangereux: true, residuDeTriPerformant: o.sortingResidue ?? false })
   const r = storage
-    ? L56.taxeDesOperations({ dateAppreciationIn: d, operationsIn: input.operations.map(common) })
-    : L85.taxeDesOperations({ dateAppreciationIn: d, operationsIn: input.operations.map((o) => ({ ...common(o), performance: decimal(o.performancePercent ?? 0), ...residue(o) })) })
+    ? Cibs_l433_56.taxeDesOperations({ dateAppreciationIn: d, operationsIn: input.operations.map(common) })
+    : Cibs_l433_85.taxeDesOperations({ dateAppreciationIn: d, operationsIn: input.operations.map((o) => ({ ...common(o), performance: decimal(o.performancePercent ?? 0), ...residue(o) })) })
   if (!r.applicable) return null
-  const used = new Map<string, TextSource | null>([[storage ? 'L433-45' : 'L433-74', textSource(storage ? 'CIBS, art. L433-45' : 'CIBS, art. L433-74', storage ? L45 : L74, asOf)]])
+  const used = new Map<string, TextSource | null>([[storage ? 'L433-45' : 'L433-74', textSource(storage ? 'CIBS, art. L433-45' : 'CIBS, art. L433-74', storage ? Cibs_l433_45 : Cibs_l433_74, asOf)]])
   const cite = (n: string, m: Parameters<typeof textSource>[1]) => {
     if (!used.has(n)) used.set(n, textSource(`CIBS, art. ${n}`, m, asOf))
   }
-  cite(storage ? 'L433-56' : 'L433-85', storage ? L56 : L85)
+  cite(storage ? 'L433-56' : 'L433-85', storage ? Cibs_l433_56 : Cibs_l433_85)
   for (const o of input.operations) {
     if (storage) {
-      cite('L433-57', L57)
-      cite('L433-58', L58)
+      cite('L433-57', Cibs_l433_57)
+      cite('L433-58', Cibs_l433_58)
       continue
     }
     // The article of the rate, for its citation: L433-90 for the residues of an efficient sorting, L433-86 otherwise
     const irregular = o.irregular ?? false
-    const l90 = L89.residuDeTriPerformant({ dateAppreciationIn: d, installationDeDechetsNonDangereuxIn: true, residuDeTriPerformantIn: o.sortingResidue ?? false, dechetNonDangereuxIn: !(o.hazardous ?? false), performanceIn: decimal(irregular ? 0 : (o.performancePercent ?? 0)), irreguliereIn: irregular }).tarifDeLArticleL433_90
-    if (l90) cite('L433-90', L90)
-    else cite('L433-86', L86)
-    cite('L433-88', L88)
+    const l90 = Cibs_l433_89.residuDeTriPerformant({ dateAppreciationIn: d, installationDeDechetsNonDangereuxIn: true, residuDeTriPerformantIn: o.sortingResidue ?? false, dechetNonDangereuxIn: !(o.hazardous ?? false), performanceIn: decimal(irregular ? 0 : (o.performancePercent ?? 0)), irreguliereIn: irregular }).tarifDeLArticleL433_90
+    if (l90) cite('L433-90', Cibs_l433_90)
+    else cite('L433-86', Cibs_l433_86)
+    cite('L433-88', Cibs_l433_88)
   }
   // A line whose rate is indexed (not in the text) has no amount: montantDonne false
   const lines: WasteTaxLine[] = r.lignes.map((l, i) => ({ tonnes: input.operations[i]!.tonnes, taxed: l.taxee, rateGiven: l.montantDonne, rateCents: rateCentsOf(l.tarif), surchargeCents: rateCentsOf(l.majoration), amountCents: l.montantDonne ? cents(l.montant) : null }))
@@ -244,11 +244,11 @@ export interface TgapInstalmentComponent {
 export function tgapInstalmentOf(input: { asOf: string; year: number; vatRegime: 'normal' | 'simplified' | 'none'; inflationRate: number; components: TgapInstalmentComponent[]; cessationBeforeInstalment?: boolean }) {
   const { asOf } = input
   const d = date(asOf)
-  if (!textInForce(D6, asOf)) return null
+  if (!textInForce(Decret_2020_442_6, asOf)) return null
   if (!Number.isInteger(input.year)) throw new RangeError(`year must be a whole year, got ${input.year}`)
   if (!Number.isFinite(input.inflationRate) || input.inflationRate < 0) throw new RangeError(`inflationRate must be a number at least 0, got ${input.inflationRate}`)
-  const n = D5.nombreDAcomptes({ dateAppreciationIn: d, cessationAvantLaDateDeLAcompteIn: input.cessationBeforeInstalment ?? false })
-  const r = D6.acompte({
+  const n = Decret_2020_442_5.nombreDAcomptes({ dateAppreciationIn: d, cessationAvantLaDateDeLAcompteIn: input.cessationBeforeInstalment ?? false })
+  const r = Decret_2020_442_6.acompte({
     dateAppreciationIn: d,
     tauxDu1BisIn: decimal(input.inflationRate),
     composantesIn: input.components.map((c) => ({
@@ -259,10 +259,10 @@ export function tgapInstalmentOf(input: { asOf: string; year: number; vatRegime:
       montantFinalementDu: money(c.finalCents ?? 0, 'finalCents'),
     })),
   })
-  const v = D7.versementDeLAcompte({ dateAppreciationIn: d, anneeIn: integer(input.year), regimeIn: { normal: D7.Regime.ReelNormal, simplified: D7.Regime.ReelSimplifie, none: D7.Regime.AutresCas }[input.vatRegime](UNIT) })
+  const v = Decret_2020_442_7.versementDeLAcompte({ dateAppreciationIn: d, anneeIn: integer(input.year), regimeIn: { normal: Decret_2020_442_7.Regime.ReelNormal, simplified: Decret_2020_442_7.Regime.ReelSimplifie, none: Decret_2020_442_7.Regime.AutresCas }[input.vatRegime](UNIT) })
   const none = n.nombreDAcomptes === BigInt(0)
   const label = 'Décret n° 2020-442 du 16 avril 2020, art.'
-  const sources = [versionSource(`${label} 5`, D5.versions, n.texte.tag), versionSource(`${label} 6`, D6.versions, r.texte.tag), versionSource(`${label} 7`, D7.versions, v.texte.tag)].filter((s): s is TextSource => s !== null)
+  const sources = [versionSource(`${label} 5`, Decret_2020_442_5.versions, n.texte.tag), versionSource(`${label} 6`, Decret_2020_442_6.versions, r.texte.tag), versionSource(`${label} 7`, Decret_2020_442_7.versions, v.texte.tag)].filter((s): s is TextSource => s !== null)
   return {
     count: Number(n.nombreDAcomptes),
     establishedAtOnce: n.etablieImmediatement,
@@ -287,12 +287,12 @@ export function tgapInstalmentOf(input: { asOf: string; year: number; vatRegime:
 export function wasteTaxCalendarOf(input: { asOf: string; kind: 'storage' | 'thermal'; regime: CibsWasteRegime; periodEnd: string; exerciceEnd?: string; filingDay?: number }): { paidByInstalments: boolean; instalmentsByRegulation: boolean; period: 'calendar_month' | 'calendar_quarter' | 'calendar_year' | 'exercice'; dueOn: string | null; sources: TextSource[] } | null {
   const { asOf } = input
   const d = date(asOf)
-  const m = input.kind === 'storage' ? L70 : L103
+  const m = input.kind === 'storage' ? Cibs_l433_70 : Cibs_l433_103
   if (!textInForce(m, asOf)) return null
-  const G = CibsD16127.Regime
+  const G = Cibs_d161_27.Regime
   const regimeIn = { monthly: G.Mensuel, quarterly: G.Trimestriel, agricultural: G.Agricole, simplified: G.Simplifie, annual: G.Annuel }[input.regime](UNIT)
   // The period first, to ask only the inputs the due date of A161-28 needs
-  const p = optional(CibsD16127.periodeDeclarative({ dateAppreciationIn: d, regimeIn, periodePropreIn: false }).periode)
+  const p = optional(Cibs_d161_27.periodeDeclarative({ dateAppreciationIn: d, regimeIn, periodePropreIn: false }).periode)
   if (p === null || p.tag === 'PeriodePropre') return null
   const period = ({ MoisCivil: 'calendar_month', TrimestreCivil: 'calendar_quarter', AnneeCivile: 'calendar_year', ExerciceComptable: 'exercice' } as const)[p.tag]
   const needsDay = input.regime === 'monthly' || input.regime === 'quarterly' || (input.regime === 'agricultural' && period === 'calendar_month')
@@ -300,15 +300,15 @@ export function wasteTaxCalendarOf(input: { asOf: string; kind: 'storage' | 'the
   if (needsDay && input.filingDay === undefined) throw new TypeError('filingDay is required for this regime and period')
   const needsExercice = input.regime === 'simplified' || (input.regime === 'agricultural' && (period === 'calendar_year' || period === 'exercice'))
   if (needsExercice && input.exerciceEnd === undefined) throw new TypeError('exerciceEnd is required for this regime and period')
-  const calendar = (input.kind === 'storage' ? L70.calendrier : L103.calendrier)({
+  const calendar = (input.kind === 'storage' ? Cibs_l433_70.calendrier : Cibs_l433_103.calendrier)({
     dateAppreciationIn: d,
     regimeIn,
     finPeriodeIn: date(input.periodEnd),
     clotureExerciceIn: date(needsExercice ? input.exerciceEnd! : input.periodEnd),
     jourA161_29In: integer(needsDay ? input.filingDay! : 15),
   })
-  const sources = [...textSources(asOf, [[input.kind === 'storage' ? 'CIBS, art. L433-70' : 'CIBS, art. L433-103', m]]), CIBS_L172_3, ...textSources(asOf, [['CIBS, art. D161-27', CibsD16127]])]
+  const sources = [...textSources(asOf, [[input.kind === 'storage' ? 'CIBS, art. L433-70' : 'CIBS, art. L433-103', m]]), CIBS_L172_3, ...textSources(asOf, [['CIBS, art. D161-27', Cibs_d161_27]])]
   const dueOn = isoOrNull(calendar.echeance)
-  if (textInForce(CibsA16128, asOf)) sources.push(...textSources(asOf, [['CIBS, art. A161-28', CibsA16128]]))
+  if (textInForce(Cibs_a161_28, asOf)) sources.push(...textSources(asOf, [['CIBS, art. A161-28', Cibs_a161_28]]))
   return { paidByInstalments: calendar.parAcomptes, instalmentsByRegulation: calendar.parAcomptes, period, dueOn, sources }
 }

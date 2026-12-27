@@ -18,10 +18,10 @@
  */
 
 import { PCG_2019_ACCOUNT_LIST, PCG_ACCOUNT_LIST } from '@kledg/law/plan-comptable'
-import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
-import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
-import type { ClasseDeCompte, ClasseDeCompteIn, Comptes } from '@kledg/law/Pcg_1111_1'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
+import type * as Pcg_1111_1 from '@kledg/law/Pcg_1111_1'
 import { date, optional, type Integer, type Option } from '@kledg/law/valeurs'
 
 const PARIS_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -90,13 +90,13 @@ export function roleAccount(answer: { applicable: boolean; numero: Integer }, be
 }
 
 /** The class of an account code as `Pcg_1111_1.classeDeCompte` takes it: its first digit, -1 when it does not start with one (outside the framework). */
-export function accountClassIn(code: string): ClasseDeCompteIn {
+export function accountClassIn(code: string): Pcg_1111_1.ClasseDeCompteIn {
   const first = code.charCodeAt(0) - 48
   return { classeIn: BigInt(first >= 0 && first <= 9 ? first : -1) }
 }
 
 /** The kind of accounts of a class (`Pcg_1111_1.classeDeCompte`): Bilan (1 to 5), Gestion (6, 7), Speciaux (8); null outside the framework. */
-export function classAccounts(r: ClasseDeCompte): Comptes['tag'] | null {
+export function classAccounts(r: Pcg_1111_1.ClasseDeCompte): Pcg_1111_1.Comptes['tag'] | null {
   return optional(r.comptes)?.tag ?? null
 }
 
@@ -185,7 +185,7 @@ export function chartAccount(ref: { number: string; label: string }): ChartAccou
  * does not hold it (a bug) or @kledg/law holds no list for that day.
  */
 export function listedAccount(code: string, asOf: string = currentChartDay()): ChartAccountRef {
-  const account = compteDuPlan({ dateAppreciationIn: date(asOf), numeroIn: accountNumberIn(code) })
+  const account = Pcg_1121_1.compteDuPlan({ dateAppreciationIn: date(asOf), numeroIn: accountNumberIn(code) })
   if (!account.applicable) return listedAccountBefore2025(code, asOf)
   const label = LABELS.get(code)
   if (!account.dansLaListe || label === undefined) throw new Error(`Account ${code} is not in the list of PCG art. 1121-1`)
@@ -199,7 +199,7 @@ export function listedAccount(code: string, asOf: string = currentChartDay()): C
  * false on a day @kledg/law holds no list for.
  */
 export function isListedOn(code: string, asOf: string): boolean {
-  const account = compteDuPlan({ dateAppreciationIn: date(asOf), numeroIn: accountNumberIn(code) })
+  const account = Pcg_1121_1.compteDuPlan({ dateAppreciationIn: date(asOf), numeroIn: accountNumberIn(code) })
   if (account.applicable) return account.dansLaListe
   const before = Pcg2019_932_1.compteDuPlan({ dateAppreciationIn: date(asOf), numeroIn: accountNumberIn(code) })
   return before.applicable && before.dansLeSystemeDeveloppe
@@ -235,7 +235,7 @@ export function listedSubdivision(code: string, root: { number: string }): Chart
  * a day the list of art. 1121-1 does not hold.
  */
 export function listedParent(number: string, asOf: string): AccountRef | null {
-  const r = compteDivisionnaire(subdivisionIn(number, asOf))
+  const r = Pcg_1131_1.compteDivisionnaire(subdivisionIn(number, asOf))
   return r.applicable ? listedOrNull(r.compteSubdivise) : null
 }
 

@@ -15,12 +15,12 @@
  */
 
 import { PCG_ACCOUNT_LIST, PCG_CLASS_8_ACCOUNTS, PCG_CLASS_8_NAME, PCG_CLASSES } from '@kledg/law/plan-comptable'
-import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
-import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
-import { Taxe, compteDeTaxe } from '@kledg/law/Pcg_1214_44'
-import { comptesDEngagements } from '@kledg/law/Pcg_1231_80'
-import { compte as compteDuResultatEnInstance } from '@kledg/law/Pcg_1231_88'
-import { comptes as comptesDeBilan } from '@kledg/law/Pcg_1231_89'
+import * as Pcg_1111_1 from '@kledg/law/Pcg_1111_1'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1231_80 from '@kledg/law/Pcg_1231_80'
+import * as Pcg_1231_88 from '@kledg/law/Pcg_1231_88'
+import * as Pcg_1231_89 from '@kledg/law/Pcg_1231_89'
 import { date, optional, UNIT, type Integer, type Option } from '@kledg/law/valeurs'
 import { chartLabel, currentChartDay, listedOrNull, subdivisionIn } from './pcg-labels'
 
@@ -41,7 +41,7 @@ const CHART_DAY = currentChartDay()
 function listAccounts(): PCGAccount[] {
   const classes: PCGAccount[] = [...PCG_CLASSES].map(([digit, label]) => ({ code: String(digit), label: classLabel(label) }))
   const accounts = PCG_ACCOUNT_LIST.map(([code, label]): PCGAccount => {
-    const account = compteDivisionnaire(subdivisionIn(code, CHART_DAY))
+    const account = Pcg_1131_1.compteDivisionnaire(subdivisionIn(code, CHART_DAY))
     const parent = account.applicable ? listedOrNull(account.compteSubdivise) : null
     const parentCode = parent ? parent.number : code.charAt(0)
     return { code, label: chartLabel(label), parentCode }
@@ -74,12 +74,12 @@ const optionalSpecial = (o: Option<Integer>) => {
  */
 function specialAccounts(): PCGAccount[] {
   const day = date(CHART_DAY)
-  const commitments = comptesDEngagements({ dateAppreciationIn: day })
+  const commitments = Pcg_1231_80.comptesDEngagements({ dateAppreciationIn: day })
   if (!commitments.applicable) throw new Error(`No class 8 accounts of the PCG on ${CHART_DAY}`)
   // Class 8, « COMPTES SPECIAUX » of the cadre comptable (art. 1111-1)
-  if (optional(classeDeCompte({ classeIn: BigInt(8) }).comptes)?.tag !== 'Speciaux') throw new Error('class 8 is not the class of special accounts')
-  const pending = compteDuResultatEnInstance({ dateAppreciationIn: day })
-  const balance = comptesDeBilan({ dateAppreciationIn: day })
+  if (optional(Pcg_1111_1.classeDeCompte({ classeIn: BigInt(8) }).comptes)?.tag !== 'Speciaux') throw new Error('class 8 is not the class of special accounts')
+  const pending = Pcg_1231_88.compte({ dateAppreciationIn: day })
+  const balance = Pcg_1231_89.comptes({ dateAppreciationIn: day })
   const refs = [...commitments.comptes.map(special), optionalSpecial(pending.compte), optionalSpecial(balance.compteBilan), optionalSpecial(balance.bilanDOuverture), optionalSpecial(balance.bilanDeCloture)]
     .filter((r): r is NonNullable<typeof r> => r !== null)
     .sort((a, b) => a.number.localeCompare(b.number))
@@ -103,8 +103,8 @@ export const PCG_ACCOUNTS: PCGAccount[] = [...listAccounts(), ...CLASS_8]
  * and 44571, the subdivisions `Pcg_1214_44.compteDeTaxe` of @kledg/law names (PCG art.
  * 1214-44 and list of accounts).
  */
-export const KLEDG_POSTING_ACCOUNTS: readonly string[] = [Taxe.DeductibleSurImmobilisations(UNIT), Taxe.DeductibleSurAutresBiensEtServices(UNIT), Taxe.Collectee(UNIT)].map(
-  (taxe) => listedOrNull(compteDeTaxe({ taxeIn: taxe }).subdivision)?.number as string,
+export const KLEDG_POSTING_ACCOUNTS: readonly string[] = [Pcg_1214_44.Taxe.DeductibleSurImmobilisations(UNIT), Pcg_1214_44.Taxe.DeductibleSurAutresBiensEtServices(UNIT), Pcg_1214_44.Taxe.Collectee(UNIT)].map(
+  (taxe) => listedOrNull(Pcg_1214_44.compteDeTaxe({ taxeIn: taxe }).subdivision)?.number as string,
 )
 
 /** Class 8 and accounts of more than 4 digits are optional in a chart, except KLEDG_POSTING_ACCOUNTS. */

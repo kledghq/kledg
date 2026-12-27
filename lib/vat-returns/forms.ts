@@ -17,27 +17,31 @@
  * (régime simplifié).
  */
 
-import * as Ca3A from '@kledg/law/Ca3_cadre_a'
-import { LigneDuCadreA, OperationParticuliere } from '@kledg/law/Ca3_cadre_a_types'
-import * as Ca3B from '@kledg/law/Ca3_cadre_b'
-import { Lieu as Ca3Lieu, LigneDuCadreB, Regularisation as Ca3Regularisation } from '@kledg/law/Ca3_cadre_b_types'
-import * as Ca12I from '@kledg/law/Ca12_cadre_i'
-import { Lieu as Ca12Lieu, LigneDuCadreI } from '@kledg/law/Ca12_cadre_i_types'
-import * as Ca12II from '@kledg/law/Ca12_cadre_ii'
-import { LigneDuCadreII, Regularisation as Ca12Regularisation } from '@kledg/law/Ca12_cadre_ii_types'
-import * as Ca12III from '@kledg/law/Ca12_cadre_iii'
-import { LigneDuCadreIII } from '@kledg/law/Ca12_cadre_iii_types'
-import * as Ca12VI from '@kledg/law/Ca12_cadre_vi'
-import { LigneDuCadreVI } from '@kledg/law/Ca12_cadre_vi_types'
+import * as Ca3_cadre_a from '@kledg/law/Ca3_cadre_a'
+import * as Ca3_cadre_a_types from '@kledg/law/Ca3_cadre_a_types'
+import * as Ca3_cadre_b from '@kledg/law/Ca3_cadre_b'
+import * as Ca3_cadre_b_types from '@kledg/law/Ca3_cadre_b_types'
+import * as Ca12_cadre_i from '@kledg/law/Ca12_cadre_i'
+import * as Ca12_cadre_i_types from '@kledg/law/Ca12_cadre_i_types'
+import * as Ca12_cadre_ii from '@kledg/law/Ca12_cadre_ii'
+import * as Ca12_cadre_ii_types from '@kledg/law/Ca12_cadre_ii_types'
+import * as Ca12_cadre_iii from '@kledg/law/Ca12_cadre_iii'
+import * as Ca12_cadre_iii_types from '@kledg/law/Ca12_cadre_iii_types'
+import * as Ca12_cadre_vi from '@kledg/law/Ca12_cadre_vi'
+import * as Ca12_cadre_vi_types from '@kledg/law/Ca12_cadre_vi_types'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { holdsMillesime, millesimeIn, type MillesimeDispatch } from '@/lib/law/millesime'
 import { UNIT, decimal, integer, money, option, optional } from '@kledg/law/valeurs'
-import { formulaire as ca3Formulaire } from '@kledg/law/Ca3_2026_cadre_a'
-import { formulaire as ca12Formulaire } from '@kledg/law/Ca12_2026_cadre_i'
-import { formulaire as a3310Formulaire } from '@kledg/law/A3310_2026_taxes'
-import { formulaire as avis3514Formulaire } from '@kledg/law/Avis3514_2015_avis'
-import { formulaire as demande3519Formulaire } from '@kledg/law/Demande3519_2017_demande'
+import * as Ca3_2026_cadre_a from '@kledg/law/Ca3_2026_cadre_a'
+import * as Ca12_2026_cadre_i from '@kledg/law/Ca12_2026_cadre_i'
+import * as A3310_2026_taxes from '@kledg/law/A3310_2026_taxes'
+import * as Avis3514_2015_avis from '@kledg/law/Avis3514_2015_avis'
+import * as Demande3519_2017_demande from '@kledg/law/Demande3519_2017_demande'
 import type { VatForm } from './periods'
+import * as Cgi_287 from '@kledg/law/Cgi_287'
+import * as Cgi_293_b from '@kledg/law/Cgi_293_b'
+import * as Cgian2_242_0_c from '@kledg/law/Cgian2_242_0_c'
+import { lawText, type Citation, type TextSource } from '@/lib/law/text-source'
 
 /**
  * The millésime of the forms these lines and box codes are read from: the
@@ -63,16 +67,14 @@ function codesOf<E extends { tag: string }>(lines: Record<string, (v: typeof UNI
   }))
 }
 
-export interface VatSource {
-  label: string
-  url: string
-}
+/** A source of the worksheet; an article @kledg/law holds is cited through its module (lawText), read on the last day of the period. */
+export type VatSource = TextSource
 
 export const VAT_SOURCES = {
-  ca3Form: { label: `Formulaire ${ca3Formulaire.form} (cerfa n° ${ca3Formulaire.cerfa})`, url: ca3Formulaire.url },
-  ca3Notice: { label: `Notice 3310-NOT-CA3-SD (n° ${ca3Formulaire.notice})`, url: ca3Formulaire.noticeUrl },
-  ca12Form: { label: `Formulaire ${ca12Formulaire.form} CA12 (cerfa n° ${ca12Formulaire.cerfa})`, url: ca12Formulaire.url },
-  ca12Notice: { label: `Notice 3517-S-NOT-SD (n° ${ca12Formulaire.notice})`, url: ca12Formulaire.noticeUrl },
+  ca3Form: { label: `Formulaire ${Ca3_2026_cadre_a.formulaire.form} (cerfa n° ${Ca3_2026_cadre_a.formulaire.cerfa})`, url: Ca3_2026_cadre_a.formulaire.url },
+  ca3Notice: { label: `Notice 3310-NOT-CA3-SD (n° ${Ca3_2026_cadre_a.formulaire.notice})`, url: Ca3_2026_cadre_a.formulaire.noticeUrl },
+  ca12Form: { label: `Formulaire ${Ca12_2026_cadre_i.formulaire.form} CA12 (cerfa n° ${Ca12_2026_cadre_i.formulaire.cerfa})`, url: Ca12_2026_cadre_i.formulaire.url },
+  ca12Notice: { label: `Notice 3517-S-NOT-SD (n° ${Ca12_2026_cadre_i.formulaire.notice})`, url: Ca12_2026_cadre_i.formulaire.noticeUrl },
   bofipDecla: {
     label: 'BOI-TVA-DECLA-20-20 (déclaration des opérations et paiement de la taxe)',
     url: 'https://bofip.impots.gouv.fr/bofip/911-PGP.html/identifiant=BOI-TVA-DECLA-20-20-20220216',
@@ -85,18 +87,15 @@ export const VAT_SOURCES = {
     label: 'BOI-TVA-DECLA-20-20-30-10 (régime simplifié)',
     url: 'https://bofip.impots.gouv.fr/bofip/2418-PGP.html/identifiant=BOI-TVA-DECLA-20-20-30-10-20230118',
   },
-  cgiAnn2Art2420C: {
-    label: 'CGI, annexe II, art. 242-0 C (montant minimal d’une demande de remboursement de crédit de TVA)',
-    url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000030066036',
-  },
-  cgi287: { label: 'CGI, art. 287', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048826856' },
-  cgi293B: { label: 'CGI, art. 293 B (franchise en base)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000052488142' },
+  cgiAnn2Art2420C: lawText('CGI, annexe II, art. 242-0 C (montant minimal d’une demande de remboursement de crédit de TVA)', Cgian2_242_0_c),
+  cgi287: lawText('CGI, art. 287', Cgi_287),
+  cgi293B: lawText('CGI, art. 293 B (franchise en base)', Cgi_293_b),
   bofipFranchise: {
     label: 'BOI-TVA-DECLA-40 (franchise en base)',
     url: 'https://bofip.impots.gouv.fr/bofip/218-PGP.html/identifiant=BOI-TVA-DECLA-40-20170705',
   },
   pcg944: { label: 'PCG, art. 1214-44 (comptes de taxes sur le chiffre d’affaires)', url: 'https://www.anc.gouv.fr/normes-comptables-francaises/reglements-de-lanc' },
-} as const satisfies Record<string, VatSource>
+} as const satisfies Record<string, Citation>
 
 /**
  * The forms of the documents that go with a return (annexes.ts, imports.ts),
@@ -105,15 +104,15 @@ export const VAT_SOURCES = {
  */
 export const FORM_SOURCES = {
   a3310: [
-    { label: `Formulaire ${a3310Formulaire.form} (cerfa n° ${a3310Formulaire.cerfa})`, url: a3310Formulaire.url },
-    { label: `Notice 3310-NOT-CA3-SD (n° ${a3310Formulaire.notice}), VI`, url: a3310Formulaire.noticeUrl },
+    { label: `Formulaire ${A3310_2026_taxes.formulaire.form} (cerfa n° ${A3310_2026_taxes.formulaire.cerfa})`, url: A3310_2026_taxes.formulaire.url },
+    { label: `Notice 3310-NOT-CA3-SD (n° ${A3310_2026_taxes.formulaire.notice}), VI`, url: A3310_2026_taxes.formulaire.noticeUrl },
   ],
   ca12: [
-    { label: `Formulaire ${ca12Formulaire.form} CA12 / CA12E (cerfa n° ${ca12Formulaire.cerfa})`, url: ca12Formulaire.url },
-    { label: `Notice 3517-S-NOT-SD (n° ${ca12Formulaire.notice})`, url: ca12Formulaire.noticeUrl },
+    { label: `Formulaire ${Ca12_2026_cadre_i.formulaire.form} CA12 / CA12E (cerfa n° ${Ca12_2026_cadre_i.formulaire.cerfa})`, url: Ca12_2026_cadre_i.formulaire.url },
+    { label: `Notice 3517-S-NOT-SD (n° ${Ca12_2026_cadre_i.formulaire.notice})`, url: Ca12_2026_cadre_i.formulaire.noticeUrl },
   ],
-  avis3514: [{ label: `Formulaire ${avis3514Formulaire.form} (cerfa n° ${avis3514Formulaire.cerfa})`, url: avis3514Formulaire.url }],
-  demande3519: [{ label: `Formulaire ${demande3519Formulaire.form} (cerfa n° ${demande3519Formulaire.cerfa})`, url: demande3519Formulaire.url }],
+  avis3514: [{ label: `Formulaire ${Avis3514_2015_avis.formulaire.form} (cerfa n° ${Avis3514_2015_avis.formulaire.cerfa})`, url: Avis3514_2015_avis.formulaire.url }],
+  demande3519: [{ label: `Formulaire ${Demande3519_2017_demande.formulaire.form} (cerfa n° ${Demande3519_2017_demande.formulaire.cerfa})`, url: Demande3519_2017_demande.formulaire.url }],
 } as const satisfies Record<string, readonly VatSource[]>
 
 export interface FormLineDef {
@@ -127,14 +126,14 @@ export interface FormLineDef {
 
 /** The box codes of the CA3 (cadres A and B) and of the CA12 (cadres I, II, III and VI), as the EDI-TVA and EFI channels take them (`codeDeCase` of each cadre). */
 const CA3_BOX_CODES = {
-  ...codesOf(LigneDuCadreA, (l) => Ca3A.codeDeCase({ millesimeIn: vatFormsMillesimeIn(Ca3A, '3310-CA3-SD'), ligneIn: l }).code),
-  ...codesOf(LigneDuCadreB, (l) => Ca3B.codeDeCase({ millesimeIn: vatFormsMillesimeIn(Ca3B, '3310-CA3-SD'), ligneIn: l }).code),
+  ...codesOf(Ca3_cadre_a_types.LigneDuCadreA, (l) => Ca3_cadre_a.codeDeCase({ millesimeIn: vatFormsMillesimeIn(Ca3_cadre_a, '3310-CA3-SD'), ligneIn: l }).code),
+  ...codesOf(Ca3_cadre_b_types.LigneDuCadreB, (l) => Ca3_cadre_b.codeDeCase({ millesimeIn: vatFormsMillesimeIn(Ca3_cadre_b, '3310-CA3-SD'), ligneIn: l }).code),
 }
 const CA12_BOX_CODES = {
-  ...codesOf(LigneDuCadreI, (l) => Ca12I.codeDeCase({ millesimeIn: vatFormsMillesimeIn(Ca12I, '3517-S-SD'), ligneIn: l }).code),
-  ...codesOf(LigneDuCadreII, (l) => Ca12II.codeDeCase({ millesimeIn: vatFormsMillesimeIn(Ca12II, '3517-S-SD'), ligneIn: l }).code),
-  ...codesOf(LigneDuCadreIII, (l) => Ca12III.codeDeCase({ millesimeIn: vatFormsMillesimeIn(Ca12III, '3517-S-SD'), ligneIn: l }).code),
-  ...codesOf(LigneDuCadreVI, (l) => Ca12VI.codeDeCase({ millesimeIn: vatFormsMillesimeIn(Ca12VI, '3517-S-SD'), ligneIn: l }).code),
+  ...codesOf(Ca12_cadre_i_types.LigneDuCadreI, (l) => Ca12_cadre_i.codeDeCase({ millesimeIn: vatFormsMillesimeIn(Ca12_cadre_i, '3517-S-SD'), ligneIn: l }).code),
+  ...codesOf(Ca12_cadre_ii_types.LigneDuCadreII, (l) => Ca12_cadre_ii.codeDeCase({ millesimeIn: vatFormsMillesimeIn(Ca12_cadre_ii, '3517-S-SD'), ligneIn: l }).code),
+  ...codesOf(Ca12_cadre_iii_types.LigneDuCadreIII, (l) => Ca12_cadre_iii.codeDeCase({ millesimeIn: vatFormsMillesimeIn(Ca12_cadre_iii, '3517-S-SD'), ligneIn: l }).code),
+  ...codesOf(Ca12_cadre_vi_types.LigneDuCadreVI, (l) => Ca12_cadre_vi.codeDeCase({ millesimeIn: vatFormsMillesimeIn(Ca12_cadre_vi, '3517-S-SD'), ligneIn: l }).code),
 }
 
 /**
@@ -170,8 +169,8 @@ export interface VatReturnLines {
   instalmentBaseLine: string | null
 }
 
-const ca3Where = Ca3B.ouSeDeclarent({ millesimeIn: vatFormsMillesimeIn(Ca3B, '3310-CA3-SD') })
-const ca12Where = Ca12VI.ouSeDeclarent({ millesimeIn: vatFormsMillesimeIn(Ca12VI, '3517-S-SD') })
+const ca3Where = Ca3_cadre_b.ouSeDeclarent({ millesimeIn: vatFormsMillesimeIn(Ca3_cadre_b, '3310-CA3-SD') })
+const ca12Where = Ca12_cadre_vi.ouSeDeclarent({ millesimeIn: vatFormsMillesimeIn(Ca12_cadre_vi, '3517-S-SD') })
 
 export const VAT_RETURN_LINES: Record<VatForm, VatReturnLines> = {
   CA3: {
@@ -229,7 +228,7 @@ const ca3Line = lineOf(CA3_BOX_CODES)
 const ca12Line = lineOf(CA12_BOX_CODES)
 
 /** CA3 lines Kledg fills or lists, in the order of the form. */
-// LAW-IN-KLEDG: the labels and columns of the lines of the 3310-CA3-SD 2026 (cerfa n° 10963*31), as printed: the modules Ca3_2026_cadre_a and Ca3_2026_cadre_b give the lines and their codes, not their labels
+// LABELS: the labels and columns of the lines of the 3310-CA3-SD 2026 (cerfa n° 10963*31), as printed: the modules Ca3_2026_cadre_a and Ca3_2026_cadre_b give the lines and their codes, not their labels
 export const CA3_LINES = {
   A1: ca3Line('A1', 'Ventes, prestations de services', 'base'),
   A2: ca3Line('A2', 'Autres opérations imposables', 'base'),
@@ -294,7 +293,7 @@ export const CA3_LINES = {
 } as const
 
 /** CA12 lines Kledg fills or lists, in the order of the form. */
-// LAW-IN-KLEDG: the labels and columns of the lines of the 3517-S-SD 2026 (cerfa n° 11417*27), as printed: the modules Ca12_2026_cadre_* give the lines and their codes, not their labels
+// LABELS: the labels and columns of the lines of the 3517-S-SD 2026 (cerfa n° 11417*27), as printed: the modules Ca12_2026_cadre_* give the lines and their codes, not their labels
 export const CA12_LINES = {
   L01: ca12Line('01', 'Achats en franchise', 'base'),
   L02: ca12Line('02', 'Exportations hors UE', 'base'),
@@ -385,15 +384,15 @@ export type VatReturnOperation =
   | 'distanceSaleTaxedElsewhere'
   | 'intraEuSupply'
 
-const OPERATIONS: Record<VatReturnOperation, OperationParticuliere> = {
-  fixedAssetDisposal: OperationParticuliere.CessionDImmobilisation(UNIT),
-  import: OperationParticuliere.Importation(UNIT),
-  serviceFromNonEstablished: OperationParticuliere.AchatDePrestationsAUnNonEtabli(UNIT),
-  intraEuAcquisition: OperationParticuliere.AcquisitionIntracommunautaire(UNIT),
-  purchaseFromNonEstablished283_1: OperationParticuliere.AchatAUnNonEtabliArticle283_1(UNIT),
-  serviceToForeignCustomer: OperationParticuliere.PrestationAUnPreneurEtabliALEtranger(UNIT),
-  distanceSaleTaxedElsewhere: OperationParticuliere.VenteADistanceTaxableDansUnAutreEtat(UNIT),
-  intraEuSupply: OperationParticuliere.LivraisonIntracommunautaire(UNIT),
+const OPERATIONS: Record<VatReturnOperation, Ca3_cadre_a_types.OperationParticuliere> = {
+  fixedAssetDisposal: Ca3_cadre_a_types.OperationParticuliere.CessionDImmobilisation(UNIT),
+  import: Ca3_cadre_a_types.OperationParticuliere.Importation(UNIT),
+  serviceFromNonEstablished: Ca3_cadre_a_types.OperationParticuliere.AchatDePrestationsAUnNonEtabli(UNIT),
+  intraEuAcquisition: Ca3_cadre_a_types.OperationParticuliere.AcquisitionIntracommunautaire(UNIT),
+  purchaseFromNonEstablished283_1: Ca3_cadre_a_types.OperationParticuliere.AchatAUnNonEtabliArticle283_1(UNIT),
+  serviceToForeignCustomer: Ca3_cadre_a_types.OperationParticuliere.PrestationAUnPreneurEtabliALEtranger(UNIT),
+  distanceSaleTaxedElsewhere: Ca3_cadre_a_types.OperationParticuliere.VenteADistanceTaxableDansUnAutreEtat(UNIT),
+  intraEuSupply: Ca3_cadre_a_types.OperationParticuliere.LivraisonIntracommunautaire(UNIT),
 }
 
 /**
@@ -407,16 +406,16 @@ const OPERATIONS: Record<VatReturnOperation, OperationParticuliere> = {
  * line of the VAT due on intra-EU acquisitions (17).
  */
 export function ca3OperationLines(operation: VatReturnOperation): { base: FormLineDef; deductibleVat: FormLineDef | null; dueVat: FormLineDef | null } {
-  const baseLine = printedLine(Ca3A.ligneDeLOperation({ millesimeIn: vatFormsMillesimeIn(Ca3A, '3310-CA3-SD'), operationIn: OPERATIONS[operation] }).ligne)
+  const baseLine = printedLine(Ca3_cadre_a.ligneDeLOperation({ millesimeIn: vatFormsMillesimeIn(Ca3_cadre_a, '3310-CA3-SD'), operationIn: OPERATIONS[operation] }).ligne)
   // The VAT deducted on an import (24) and the VAT due on intra-EU acquisitions (17), cadre B
-  const deductibleVat = operation === 'import' ? lineByCode(CA3_LINES, printedLine(Ca3B.ligneDeLaTvaDeductibleSurImportations({ millesimeIn: vatFormsMillesimeIn(Ca3B, '3310-CA3-SD') }).ligne), '3310-CA3-SD') : null
-  const dueVat = operation === 'intraEuAcquisition' ? lineByCode(CA3_LINES, printedLine(Ca3B.ligneDeLaTvaDesAcquisitionsIntracommunautaires({ millesimeIn: vatFormsMillesimeIn(Ca3B, '3310-CA3-SD') }).ligne), '3310-CA3-SD') : null
+  const deductibleVat = operation === 'import' ? lineByCode(CA3_LINES, printedLine(Ca3_cadre_b.ligneDeLaTvaDeductibleSurImportations({ millesimeIn: vatFormsMillesimeIn(Ca3_cadre_b, '3310-CA3-SD') }).ligne), '3310-CA3-SD') : null
+  const dueVat = operation === 'intraEuAcquisition' ? lineByCode(CA3_LINES, printedLine(Ca3_cadre_b.ligneDeLaTvaDesAcquisitionsIntracommunautaires({ millesimeIn: vatFormsMillesimeIn(Ca3_cadre_b, '3310-CA3-SD') }).ligne), '3310-CA3-SD') : null
   return { base: lineByCode(CA3_LINES, baseLine, '3310-CA3-SD'), deductibleVat, dueVat }
 }
 
 /** The line of the CA12 of the millésime for the disposals of fixed assets, left out of the base of the acomptes (`ligneDesCessionsDImmobilisations` of Ca12_cadre_i, notice 3517-S-NOT-SD: 11). */
 export function ca12DisposalLineDef(): FormLineDef {
-  return lineByCode(CA12_LINES, printedLine(Ca12I.ligneDesCessionsDImmobilisations({ millesimeIn: vatFormsMillesimeIn(Ca12I, '3517-S-SD') }).ligne), '3517-S-SD')
+  return lineByCode(CA12_LINES, printedLine(Ca12_cadre_i.ligneDesCessionsDImmobilisations({ millesimeIn: vatFormsMillesimeIn(Ca12_cadre_i, '3517-S-SD') }).ligne), '3517-S-SD')
 }
 
 /** Line 58 of the CA12: the July and December acomptes line 30 deducts, with their year, ticked as the form asks. */
@@ -449,8 +448,8 @@ export function ca12Line58(payments: ReadonlyArray<{ date: string; cents: number
     else decemberYear = Math.max(decemberYear ?? year - 1, year - 1)
   }
   const year = (y: number | null, name: string) => option(y === null ? null : integer(y, name))
-  const law = Ca12VI.acomptesDeduits({
-    millesimeIn: vatFormsMillesimeIn(Ca12VI, '3517-S-SD'),
+  const law = Ca12_cadre_vi.acomptesDeduits({
+    millesimeIn: vatFormsMillesimeIn(Ca12_cadre_vi, '3517-S-SD'),
     anneeDeJuilletIn: year(julyYear, 'julyYear'),
     anneeDeDecembreIn: year(decemberYear, 'decemberYear'),
     ligne30In: money(Math.max(line30Cents, 0), 'line30Cents'),
@@ -466,7 +465,7 @@ const REGULARISATIONS = {
   additionalDeduction: 'ComplementDeDeduction',
   collectedVatToRecover: 'TaxeCollecteeARecuperer',
   flatRateCoefficient: 'CoefficientDeTaxationForfaitaire',
-} as const satisfies Record<VatRegularisation, Ca3Regularisation['tag']>
+} as const satisfies Record<VatRegularisation, Ca3_cadre_b_types.Regularisation['tag']>
 
 const CA12_REGULARISATION_LINES = { Ligne18DuCadreI: '18', Ligne25DuCadreII: '25', CadreDeLaLigne25A: '25A' } as const
 
@@ -486,11 +485,11 @@ export interface RegularisationLines {
 export function regularisationLines(regularisation: VatRegularisation, millesime: number = VAT_FORMS_MILLESIME): RegularisationLines {
   const kind = REGULARISATIONS[regularisation]
   // The millésime held nearest to `millesime` (a later year takes the last one held)
-  const ca3Millesime = nearestHeldMillesime(millesime, (m) => holdsMillesime(Ca3B, m))
-  const ca12Millesime = nearestHeldMillesime(millesime, (m) => holdsMillesime(Ca12II, m))
+  const ca3Millesime = nearestHeldMillesime(millesime, (m) => holdsMillesime(Ca3_cadre_b, m))
+  const ca12Millesime = nearestHeldMillesime(millesime, (m) => holdsMillesime(Ca12_cadre_ii, m))
   if (!ca3Millesime || !ca12Millesime) throw new Error(`Kledg ne connaît pas les formulaires 3310-CA3-SD et 3517-S-SD (millésime ${millesime}).`)
-  const ca3 = Ca3B.ligneDeRegularisation({ millesimeIn: millesimeIn(Ca3B, ca3Millesime.millesime, '3310-CA3-SD'), regularisationIn: Ca3Regularisation[kind](UNIT) })
-  const ca12 = Ca12II.ligneDeLaRegularisation({ millesimeIn: millesimeIn(Ca12II, ca12Millesime.millesime, '3517-S-SD'), regularisationIn: Ca12Regularisation[kind](UNIT) })
+  const ca3 = Ca3_cadre_b.ligneDeRegularisation({ millesimeIn: millesimeIn(Ca3_cadre_b, ca3Millesime.millesime, '3310-CA3-SD'), regularisationIn: Ca3_cadre_b_types.Regularisation[kind](UNIT) })
+  const ca12 = Ca12_cadre_ii.ligneDeLaRegularisation({ millesimeIn: millesimeIn(Ca12_cadre_ii, ca12Millesime.millesime, '3517-S-SD'), regularisationIn: Ca12_cadre_ii_types.Regularisation[kind](UNIT) })
   const ca3Line = optional(ca3.ligne)
   return {
     ca3: { line: ca3Line === null ? null : printedLine(ca3Line), frame22A: ca3.cadre22a, collectedVat: ca3.dontTvaCollectee },
@@ -514,13 +513,13 @@ export const RATE_LINE_KINDS: ReadonlyArray<RateLineKind> = ['normal', 'reduced'
 export function rateLineOf(form: VatForm, rateBp: number, place: 'mainland' | 'overseas' | 'import' = 'mainland'): FormLineDef | null {
   // The rate as the forms print it, in percent (20, 5.5, 2.1)
   const tauxIn = decimal(rateBp / 100)
-  const ca3Places = { mainland: Ca3Lieu.FranceContinentale(UNIT), overseas: Ca3Lieu.Dom(UNIT), import: Ca3Lieu.Importation(UNIT) }
+  const ca3Places = { mainland: Ca3_cadre_b_types.Lieu.FranceContinentale(UNIT), overseas: Ca3_cadre_b_types.Lieu.Dom(UNIT), import: Ca3_cadre_b_types.Lieu.Importation(UNIT) }
   const found =
     form === 'CA3'
-      ? optional(Ca3B.ligneDuTaux({ millesimeIn: vatFormsMillesimeIn(Ca3B, '3310-CA3-SD'), lieuIn: ca3Places[place], tauxIn }).ligne)
+      ? optional(Ca3_cadre_b.ligneDuTaux({ millesimeIn: vatFormsMillesimeIn(Ca3_cadre_b, '3310-CA3-SD'), lieuIn: ca3Places[place], tauxIn }).ligne)
       : place === 'import'
         ? null
-        : optional(Ca12I.ligneDuTaux({ millesimeIn: vatFormsMillesimeIn(Ca12I, '3517-S-SD'), lieuIn: place === 'mainland' ? Ca12Lieu.FranceMetropolitaine(UNIT) : Ca12Lieu.Dom(UNIT), corseIn: false, tauxIn }).ligne)
+        : optional(Ca12_cadre_i.ligneDuTaux({ millesimeIn: vatFormsMillesimeIn(Ca12_cadre_i, '3517-S-SD'), lieuIn: place === 'mainland' ? Ca12_cadre_i_types.Lieu.FranceMetropolitaine(UNIT) : Ca12_cadre_i_types.Lieu.Dom(UNIT), corseIn: false, tauxIn }).ligne)
   if (found === null) return null
   const code = printedLine(found)
   const lines: Record<string, FormLineDef> = form === 'CA3' ? CA3_LINES : CA12_LINES

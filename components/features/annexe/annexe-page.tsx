@@ -22,8 +22,8 @@ import { downloadFile } from '@/components/features/reports/download-file'
 import { sendJson, useJson } from '@/components/features/year-end/shared'
 import { COMMITMENT_KINDS, COMMITMENT_LABELS, type AnnexeDetails, type CommitmentKind } from '@/lib/annexe/schemas'
 import type { AnnexeView } from '@/lib/annexe/get-annexe.service'
-import { annexeSelonLEntite, type Annexe as Pcg811_6Annexe } from '@kledg/law/Pcg_811_6'
-import type { Mention } from '@kledg/law/Pcg_811_7'
+import * as Pcg_811_6 from '@kledg/law/Pcg_811_6'
+import type * as Pcg_811_7 from '@kledg/law/Pcg_811_7'
 import type { Block } from '@/lib/approval/documents/model'
 
 type Answer = { none: boolean; text: string | null } | null
@@ -100,17 +100,17 @@ function AnswerField({ id, label, hint, value, onChange }: { id: string; label: 
 interface Annex {
   list: 'micro' | 'simplified' | 'small' | 'full'
   articles: string[]
-  mentionsAfterBalanceSheet: Mention['tag'][]
+  mentionsAfterBalanceSheet: Pcg_811_7.Mention['tag'][]
 }
 
 const articleNum = (a: { chapitre: bigint; numero: bigint; etSuivants: boolean }) => `${a.chapitre}-${a.numero}${a.etSuivants ? ' et suivants' : ''}`
 
 /** The list of each annex of `Pcg_811_6.annexeSelonLEntite`. */
-const LIST_OF: Record<Pcg811_6Annexe['tag'], Annex['list']> = { SansAnnexe: 'micro', ListeDuRegimeSimplifie: 'simplified', ListeDeLaPetiteEntreprise: 'small', AnnexeComplete: 'full' }
+const LIST_OF: Record<Pcg_811_6.Annexe['tag'], Annex['list']> = { SansAnnexe: 'micro', ListeDuRegimeSimplifie: 'simplified', ListeDeLaPetiteEntreprise: 'small', AnnexeComplete: 'full' }
 
 /** Which annex the annual accounts carry (`Pcg_811_6.annexeSelonLEntite`). */
 function annexOf(input: { category: string; simplifiedRegime: boolean; securitiesHolding: boolean }): Annex {
-  const r = annexeSelonLEntite({
+  const r = Pcg_811_6.annexeSelonLEntite({
     dispenseeDAnnexeIn: input.category === 'micro' && !input.securitiesHolding,
     sansAnnexeIn: true,
     regimeReelSimplifieIn: input.simplifiedRegime,

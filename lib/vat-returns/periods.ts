@@ -139,7 +139,7 @@ export function deadlineIdOfPeriod(period: Pick<VatPeriod, 'id' | 'form'>): stri
  * The CA12 the deadline calendar dates for an exercice that does not end on
  * 31 December (lib/deadlines/engine.ts, `period` of its tva-ca12
  * deadlines): the return of the exercice, and the periods of CIBS art.
- * D162-2 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049803740;
+ * D162-2 (`Cibs_d162_2`;
  * `simplifiedRegimeFirstPeriod`, `simplifiedRegimeLastPeriod` and
  * `simplifiedRegimeAdditionalPeriod` of @kledg/law, called by the engine):
  * "1° La première période déclarative relevant du régime simplifié débute

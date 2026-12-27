@@ -53,11 +53,11 @@
  * so they sum exactly to the transaction amount. Amounts are integer cents.
  */
 
-import * as Cgian2206 from '@kledg/law/Cgian2_206'
-import { niveauxDeTaux, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgian2_206 from '@kledg/law/Cgian2_206'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, textInForce, UNIT, money, optional } from '@kledg/law/valeurs'
-import { bienDeFaibleValeur, NatureDuBien } from '@kledg/law/Pcg_212_6'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_212_6 from '@kledg/law/Pcg_212_6'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { classDigit } from '@/lib/accounting/pcg-labels'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { trustedBankVatCents } from '@/lib/banking/bank-vat'
@@ -69,6 +69,7 @@ import { wholePercentOf } from '@/lib/utils/money'
 import { recoverableVatByRule, vatIncludedCents, RECOVERY_LABELS } from '@/lib/expense-reports/vat-recovery'
 import { NON_DEDUCTIBLE_MEALS_ACCOUNT, splitExploitantMeal, type MealSplit } from '@/lib/expense-reports/exploitant-meals'
 import { EXPLOITANT_MEAL_ANSWER, LOW_VALUE_EXPENSED_ANSWER, type CategoryKind, type Posting, type Question, type SimpleCategory } from './categories'
+import { bpCut } from '@/lib/law/numbers'
 
 export type Side = 'debit' | 'credit'
 export type Answers = Record<string, string>
@@ -80,7 +81,7 @@ export type Resolution =
 
 /** The subdivision `Pcg_1214_44.compteDeTaxe` of @kledg/law names (PCG art. 1214-44 and list of accounts art. 1121-1). */
 const vatSubdivision = (kind: 'DeductibleSurImmobilisations' | 'DeductibleSurAutresBiensEtServices' | 'Collectee'): string => {
-  const accounts = compteDeTaxe({ taxeIn: Taxe[kind](UNIT) })
+  const accounts = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe[kind](UNIT) })
   return String(optional(accounts.subdivision) ?? accounts.compte)
 }
 
@@ -114,9 +115,9 @@ export function defaultAnswerOf(category: SimpleCategory, amountCents: number, b
   if (!question) return undefined
   if (question.lowValueAsset === undefined) return question.defaultAnswerId
   const day = asOf ?? new Date().toISOString().slice(0, 10)
-  const law = bienDeFaibleValeur({
+  const law = Pcg_212_6.bienDeFaibleValeur({
     dateAppreciationIn: date(day),
-    natureIn: NatureDuBien[question.lowValueAsset](UNIT),
+    natureIn: Pcg_212_6.NatureDuBien[question.lowValueAsset](UNIT),
     valeurUnitaireHorsTaxesIn: money(exclTaxCents(amountCents, category.posting.vatRateBp, bankVatCents, day), 'unitValueExclTaxCents'),
     objetMemeDeLActiviteIn: false,
     equipementInitialOuRenouvellementCompletIn: false,
@@ -265,9 +266,9 @@ const DETECTED_NONE_NOTE = 'Opération exonérée (CGI art. 261 C, 1°)\u00a0: a
  * the payment (lib/invoices/vat-citations.ts). The entry is dated on the
  * bank payment, while this VAT is due when the service is performed, or on
  * an advance payment (CGI art. 269, 2, b bis,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827;
+ * `Cgi_269`;
  * CIBS art. L214-7 from 2027-01-01,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525645): a
+ * `Cibs_l214_7`): a
  * payment in advance or on the spot (a card subscription) is on the right
  * day, a service paid after it was performed in an earlier period is not.
  * Kledg does not know the day of the service: the note says so, for the
@@ -333,9 +334,9 @@ function selfAssessedPlan(input: PostingInput, line: (accountCode: string, cents
 /** The normal VAT rate of mainland France on `day`, basis points; null on a day no rule is held for. */
 function normalRateBp(day: string): number | null {
   const d = date(day)
-  const levels = niveauxDeTaux({ dateAppreciationIn: d, territoireIn: TerritoireDesTaux.Metropole(UNIT) })
+  const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
-  return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den)
+  return rate === null ? null : bpCut(rate)
 }
 
 /**
@@ -359,9 +360,9 @@ function selfAssessedRateBp(day: string | undefined): number {
 function passengerVehicleExclusion(day: string | undefined): { excluded: boolean; note: string } {
   const on = day ?? new Date().toISOString().slice(0, 10)
   const d = date(on)
-  if (!textInForce(Cgian2206, d)) return { excluded: true, note: RECOVERY_LABELS['unknown-rule'] }
+  if (!textInForce(Cgian2_206, d)) return { excluded: true, note: RECOVERY_LABELS['unknown-rule'] }
   const exclusionCase = Number(
-    Cgian2206.admissionNulle({ dateAppreciationIn: d, depenseIn: Cgian2206.Depense.VehiculeTransportDePersonnes(Cgian2206.ExceptionVehicule.AucuneException(UNIT)), serviceAfferentIn: true }).cas,
+    Cgian2_206.admissionNulle({ dateAppreciationIn: d, depenseIn: Cgian2_206.Depense.VehiculeTransportDePersonnes(Cgian2_206.ExceptionVehicule.AucuneException(UNIT)), serviceAfferentIn: true }).cas,
   )
   return { excluded: exclusionCase > 0, note: `Véhicule de tourisme\u00a0: TVA non récupérable (CGI ann. II art. 206, IV, 2, ${exclusionCase}°)` }
 }

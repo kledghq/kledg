@@ -25,24 +25,24 @@ import { currentChartDay, pcgCitation, roleAccount } from '@/lib/accounting/pcg-
 import { fromCents, parseCents } from '@/lib/utils/money'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { draftTool, type RegisterDraftTool } from './define'
-import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
-import { Rubrique } from '@kledg/law/Pcg_1212_28'
-import { dotation, Element } from '@kledg/law/Pcg_1221_68'
-import { reprise } from '@kledg/law/Pcg_1222_78'
-import { ecartDeConversion, ElementEnDevises } from '@kledg/law/Pcg_420_8'
+import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
+import * as Pcg_1221_68 from '@kledg/law/Pcg_1221_68'
+import * as Pcg_1222_78 from '@kledg/law/Pcg_1222_78'
+import * as Pcg_420_8 from '@kledg/law/Pcg_420_8'
 import { date, optional, UNIT } from '@kledg/law/valeurs'
 
 /** Accounts and articles the descriptions name, from the PCG in @kledg/law. */
-const LEVELS: Rubrique['tag'][] = ['Exploitation', 'Financiere', 'Exceptionnelle']
-const PROVISION_CHARGES = LEVELS.map((level) => String(dotation({ elementIn: Element.Provision(UNIT), rubriqueIn: Rubrique[level](UNIT) }).compteDebite)).join('/')
-const PROVISION_REVERSALS = LEVELS.map((level) => String(reprise({ elementIn: Element.Provision(UNIT), rubriqueIn: Rubrique[level](UNIT) }).compteCredite)).join('/')
-const conversionAccount = (increase: boolean) => optional(ecartDeConversion({ elementIn: ElementEnDevises.Creance(UNIT), augmentationIn: increase }).compte)?.toString() ?? ''
+const LEVELS: Pcg_1212_28.Rubrique['tag'][] = ['Exploitation', 'Financiere', 'Exceptionnelle']
+const PROVISION_CHARGES = LEVELS.map((level) => String(Pcg_1221_68.dotation({ elementIn: Pcg_1221_68.Element.Provision(UNIT), rubriqueIn: Pcg_1212_28.Rubrique[level](UNIT) }).compteDebite)).join('/')
+const PROVISION_REVERSALS = LEVELS.map((level) => String(Pcg_1222_78.reprise({ elementIn: Pcg_1221_68.Element.Provision(UNIT), rubriqueIn: Pcg_1212_28.Rubrique[level](UNIT) }).compteCredite)).join('/')
+const conversionAccount = (increase: boolean) => optional(Pcg_420_8.ecartDeConversion({ elementIn: Pcg_420_8.ElementEnDevises.Creance(UNIT), augmentationIn: increase }).compte)?.toString() ?? ''
 const CONVERSION_ASSET = conversionAccount(false)
 const CONVERSION_LIABILITY = conversionAccount(true)
 const goodwillImpairmentRule = (() => {
   const asOf = date(currentChartDay())
-  return roleAccount(compteDuRole({ dateAppreciationIn: asOf, roleIn: Role.DepreciationDuFondsCommercial(UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: asOf, roleIn: Pcg2019_932_1.Role.DepreciationDuFondsCommercial(UNIT) }))
+  return roleAccount(Pcg_1121_1.compteDuRole({ dateAppreciationIn: asOf, roleIn: Pcg_1121_1.Role.DepreciationDuFondsCommercial(UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: asOf, roleIn: Pcg2019_932_1.Role.DepreciationDuFondsCommercial(UNIT) }))
 })()
 /** The account of the impairments of goodwill in the list of the PCG of today (2907, PCG art. 214-19 and 1121-1). */
 const GOODWILL_IMPAIRMENT = goodwillImpairmentRule?.number ?? 'unknown to @kledg/law today'

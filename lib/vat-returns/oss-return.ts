@@ -32,10 +32,10 @@
  *   bases (allocateCents), as the posting plan splits it.
  */
 
-import * as Cgi298SexdeciesG from '@kledg/law/Cgi_298_sexdecies_g'
-import * as Cgi298SexdeciesF from '@kledg/law/Cgi_298_sexdecies_f'
-import * as Cgian441Nonies from '@kledg/law/Cgian4_41_nonies'
-import { paiementGuichetUnique } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgi_298_sexdecies_g from '@kledg/law/Cgi_298_sexdecies_g'
+import * as Cgi_298_sexdecies_f from '@kledg/law/Cgi_298_sexdecies_f'
+import * as Cgian4_41_nonies from '@kledg/law/Cgian4_41_nonies'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, date, isoDate, optional, textInForce } from '@kledg/law/valeurs'
 import { allocateCents } from '@/lib/invoices/amounts'
 
@@ -110,8 +110,8 @@ const pad = (n: number) => String(n).padStart(2, '0')
 /** The quarter of the Union scheme return of a service supplied on `day` (CGI art. 298 sexdecies G, V); null before the first version held. */
 function ossPeriodOf(day: string): { start: string; end: string } | null {
   const d = date(day)
-  if (!textInForce(Cgi298SexdeciesG, d)) return null
-  const r = Cgi298SexdeciesG.regimeParticulier({ dateAppreciationIn: d, operationIn: Cgi298SexdeciesG.Operation.PrestationDeServices(UNIT), etabliEnFranceIn: true, destinataireNonAssujettiIn: true, imposableDansUnAutreEtatMembreIn: true, etabliDansLEtatDeConsommationIn: false, serviceDeLArticle259DIn: false, departEtArriveeDansLeMemeEtatIn: false })
+  if (!textInForce(Cgi_298_sexdecies_g, d)) return null
+  const r = Cgi_298_sexdecies_g.regimeParticulier({ dateAppreciationIn: d, operationIn: Cgi_298_sexdecies_g.Operation.PrestationDeServices(UNIT), etabliEnFranceIn: true, destinataireNonAssujettiIn: true, imposableDansUnAutreEtatMembreIn: true, etabliDansLEtatDeConsommationIn: false, serviceDeLArticle259DIn: false, departEtArriveeDansLeMemeEtatIn: false })
   return { start: isoDate(r.debutPeriode), end: isoDate(r.finPeriode) }
 }
 
@@ -130,12 +130,12 @@ export function ossQuarterOf(key: string): OssQuarter | null {
   const scheme = ossPeriodOf(`${year}-${pad((quarter - 1) * 3 + 1)}-01`)
   if (!scheme) return null
   const end = date(scheme.end)
-  const dueDate = textInForce(Cgian441Nonies, end) ? optional(Cgian441Nonies.delaiDeDepot({ dateAppreciationIn: end }).dernierJour) : null
-  const paymentDueDate = optional(paiementGuichetUnique({ dateAppreciationIn: end }).dernierJour)
+  const dueDate = textInForce(Cgian4_41_nonies, end) ? optional(Cgian4_41_nonies.delaiDeDepot({ dateAppreciationIn: end }).dernierJour) : null
+  const paymentDueDate = optional(Ordonnance_2025_1247_49.paiementGuichetUnique({ dateAppreciationIn: end }).dernierJour)
   if (dueDate === null || paymentDueDate === null) return null
   // A company established in France (Kledg's) is never eligible to the non-Union scheme
   const start = date(scheme.start)
-  const nonUnion = textInForce(Cgi298SexdeciesF, start) !== null && Cgi298SexdeciesF.regimeParticulier({ dateAppreciationIn: start, etabliDansLUnionIn: true, destinataireNonAssujettiDansLUnionIn: true }).peutSePrevaloir
+  const nonUnion = textInForce(Cgi_298_sexdecies_f, start) !== null && Cgi_298_sexdecies_f.regimeParticulier({ dateAppreciationIn: start, etabliDansLUnionIn: true, destinataireNonAssujettiDansLUnionIn: true }).peutSePrevaloir
   return {
     period: key,
     year,
@@ -157,8 +157,8 @@ export function ossCorrectionWindow(period: string, asOf: string): { lastDay: st
   const corrected = ossQuarterOf(period)
   if (!corrected) return null
   const day = date(asOf)
-  if (!textInForce(Cgi298SexdeciesG, day)) throw new RangeError(`No rule on the correction of a one-stop shop return on ${asOf}`)
-  const law = Cgi298SexdeciesG.modificationDeclaration({ dateAppreciationIn: day, dateLimiteInitialeIn: date(corrected.dueDate) })
+  if (!textInForce(Cgi_298_sexdecies_g, day)) throw new RangeError(`No rule on the correction of a one-stop shop return on ${asOf}`)
+  const law = Cgi_298_sexdecies_g.modificationDeclaration({ dateAppreciationIn: day, dateLimiteInitialeIn: date(corrected.dueDate) })
   return { lastDay: isoDate(law.dateLimiteModification), inTime: law.dansLeDelai }
 }
 

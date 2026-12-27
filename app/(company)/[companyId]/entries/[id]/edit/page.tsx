@@ -13,7 +13,7 @@ import { toIsoDateUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import Link from 'next/link'
-import { caractereDefinitif } from '@kledg/law/Pcg_1031_3'
+import * as Pcg_1031_3 from '@kledg/law/Pcg_1031_3'
 
 interface Journal {
   id: string
@@ -174,7 +174,7 @@ export default function EditEntryPage() {
   }
 
   // A validated entry is definitive (PCG art. 1031-3, through @kledg/law): no edit form
-  if (!caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: entry.status === 'validated' }).modificationPermise) {
+  if (!Pcg_1031_3.caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: entry.status === 'validated' }).modificationPermise) {
     return (
       <div className="space-y-6">
         <PageHeader title={`Écriture n° ${entry.entryNumber}`} description="Écriture validée" />

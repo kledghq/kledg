@@ -25,16 +25,16 @@
  * Server side only (imports @kledg/law).
  */
 
-import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { UNIT, cents, date, decimalOf, int, integer, isoDate, money, textInForce } from '@kledg/law/valeurs'
-import * as Cgi1478 from '@kledg/law/Cgi_1478'
-import * as Cgi1647d from '@kledg/law/Cgi_1647_d'
-import * as Cgi1679quinquies from '@kledg/law/Cgi_1679_quinquies'
+import * as Cgi_1478 from '@kledg/law/Cgi_1478'
+import * as Cgi_1647_d from '@kledg/law/Cgi_1647_d'
+import * as Cgi_1679_quinquies from '@kledg/law/Cgi_1679_quinquies'
 import { textSource } from '@/lib/law/text-source'
 import { listed } from '@/lib/accounting/pcg-labels'
 
 // PCG art. 1214-44 and the list of accounts: the CET (CFE) is charged to 63511, credited to 447.
-const CET_ACCOUNTS = autresImpots({ impotIn: AutreImpot.ContributionEconomiqueTerritoriale(UNIT) })
+const CET_ACCOUNTS = Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.ContributionEconomiqueTerritoriale(UNIT) })
 const CET_CHARGE = listed(CET_ACCOUNTS.compteDeCharge)
 const CET_PAYABLE = listed(CET_ACCOUNTS.compteCredite)
 export const CFE_CHARGE_ACCOUNT = { code: CET_CHARGE.number, label: CET_CHARGE.label }
@@ -52,7 +52,7 @@ export type CfeYearSituation =
 /** CGI art. 1478, II (@kledg/law `Cgi_1478.situationAnnee`) for `year` and a company founded in `foundationYear`; null without a version for the year. */
 function yearSituationLaw(year: number, foundationYear: number) {
   const yearStart = `${year}-01-01`
-  return textInForce(Cgi1478, yearStart) ? Cgi1478.situationAnnee({ dateAppreciationIn: date(yearStart), anneeCreationIn: integer(foundationYear, 'creationYear') }) : null
+  return textInForce(Cgi_1478, yearStart) ? Cgi_1478.situationAnnee({ dateAppreciationIn: date(yearStart), anneeCreationIn: integer(foundationYear, 'creationYear') }) : null
 }
 
 /** The situation of `year` for a company founded in `foundationYear` (CGI art. 1478, II, @kledg/law `Cgi_1478.situationAnnee`); 'unknown' without the foundation year or a rule for the year. */
@@ -74,7 +74,7 @@ export function cfeBaseShare(year: number, foundationYear: number | null): numbe
 /** The acompte of the CFE of `year` (CGI art. 1679 quinquies, @kledg/law `Cgi_1679_quinquies.acompteCfe`) from the CFE of the year before; null without a version for the year. */
 function instalmentLaw(year: number, previousTotalCents: number) {
   const yearStart = `${year}-01-01`
-  return textInForce(Cgi1679quinquies, yearStart) ? Cgi1679quinquies.acompteCfe({ dateAppreciationIn: date(yearStart), cotisationAnneePrecedenteIn: money(Math.max(previousTotalCents, 0), 'previousYearCfeCents') }) : null
+  return textInForce(Cgi_1679_quinquies, yearStart) ? Cgi_1679_quinquies.acompteCfe({ dateAppreciationIn: date(yearStart), cotisationAnneePrecedenteIn: money(Math.max(previousTotalCents, 0), 'previousYearCfeCents') }) : null
 }
 
 /**
@@ -228,9 +228,9 @@ export function cfeMinimum(year: number, referenceTurnoverCents: number | null, 
   if (referenceTurnoverCents === null || months <= 0) return null
   // A negative turnover (credit notes above the sales) falls in the first band, as zero does.
   const asOf = `${year}-12-31`
-  const source = textSource('CGI, art. 1647 D, I', Cgi1647d, asOf)
+  const source = textSource('CGI, art. 1647 D, I', Cgi_1647_d, asOf)
   if (!source) return null
-  const base = Cgi1647d.baseMinimum({ dateAppreciationIn: date(asOf), chiffreAffairesIn: money(Math.max(referenceTurnoverCents, 0), 'turnoverCents'), dureeMoisIn: integer(months, 'months') })
+  const base = Cgi_1647_d.baseMinimum({ dateAppreciationIn: date(asOf), chiffreAffairesIn: money(Math.max(referenceTurnoverCents, 0), 'turnoverCents'), dureeMoisIn: integer(months, 'months') })
   return {
     turnoverTwelveMonthsCents: cents(base.chiffreAffairesSurDouzeMois),
     exempt: base.exonerationPrevue && base.exonere,

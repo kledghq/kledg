@@ -39,8 +39,8 @@
 
 import * as Ccom_l223_42 from '@kledg/law/Ccom_l223_42'
 import * as Ccom_l225_248 from '@kledg/law/Ccom_l225_248'
-import { capitalMinimal, texteApplicable as minimumCapitalText } from '@kledg/law/Ccom_l224_2'
-import { regleDesSocietesAnonymes, RegleSocieteAnonyme, texteApplicable as sasRulesText } from '@kledg/law/Ccom_l227_1'
+import * as Ccom_l224_2 from '@kledg/law/Ccom_l224_2'
+import * as Ccom_l227_1 from '@kledg/law/Ccom_l227_1'
 import { cents, date, isoDate, money, percentOf, UNIT } from '@kledg/law/valeurs'
 
 import { addMonthsEom } from '@/lib/deadlines/engine'
@@ -182,8 +182,8 @@ function equityArticle(ruleForm: RuleForm, readOn: string) {
   }
   const { texte } = Ccom_l225_248.texteApplicable({ dateAppreciationIn: asOf })
   if (texte.tag === 'AucunTexte') return null
-  if (ruleForm === 'SAS' && sasRulesText({ dateAppreciationIn: asOf }).texte.tag === 'AucunTexte') return null
-  if (ruleForm === 'SAS' && !regleDesSocietesAnonymes({ dateAppreciationIn: asOf, dispositionIn: RegleSocieteAnonyme.ArticleL225_248(UNIT) }).applicable) return null
+  if (ruleForm === 'SAS' && Ccom_l227_1.texteApplicable({ dateAppreciationIn: asOf }).texte.tag === 'AucunTexte') return null
+  if (ruleForm === 'SAS' && !Ccom_l227_1.regleDesSocietesAnonymes({ dateAppreciationIn: asOf, dispositionIn: Ccom_l227_1.RegleSocieteAnonyme.ArticleL225_248(UNIT) }).applicable) return null
   return { module: Ccom_l225_248, reductionVersion: texte.tag === 'Ccoml225248_2023_03_11' }
 }
 
@@ -210,8 +210,8 @@ export function equityBelowHalfCapital(input: EquityInput): EquityAlert | null {
   // Minimum capital of an SA (L224-2), the floor of its capital threshold (R225-166-1, b); none for an SAS (L227-1)
   let minimumCents: number | null = null
   if (input.form === 'SA') {
-    if (minimumCapitalText({ dateAppreciationIn: asOf }).texte.tag === 'AucunTexte') throw new RangeError(`No version of Code de commerce art. L224-2 on ${readOn}`)
-    minimumCents = cents(capitalMinimal({ dateAppreciationIn: asOf, societeDeRedacteursDePresseIn: false, capitalSocialIn: capital }).capitalMinimal)
+    if (Ccom_l224_2.texteApplicable({ dateAppreciationIn: asOf }).texte.tag === 'AucunTexte') throw new RangeError(`No version of Code de commerce art. L224-2 on ${readOn}`)
+    minimumCents = cents(Ccom_l224_2.capitalMinimal({ dateAppreciationIn: asOf, societeDeRedacteursDePresseIn: false, capitalSocialIn: capital }).capitalMinimal)
   }
   const equity = article.module.capitauxPropres({
     dateAppreciationIn: asOf,

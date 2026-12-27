@@ -18,22 +18,22 @@ import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER } from './descriptions'
 import { accountIdsByCode, euros, fiscalYearOfDay, isoDate, ownedFiscalYear } from './resolve'
 import { accountCode } from '@/lib/api/zod-fields'
-import * as Cgian222 from '@kledg/law/Cgian2_22'
-import { Rubrique } from '@kledg/law/Pcg_1212_28'
-import { dotation, Element } from '@kledg/law/Pcg_1221_68'
-import { ModeEntree, valeurEntree, type Base as EntryBase } from '@kledg/law/Pcg_213_1'
-import { apportEnNature } from '@kledg/law/Pcg_213_2'
-import { actifEchange, type Base as ExchangeBase } from '@kledg/law/Pcg_213_3'
+import * as Cgian2_22 from '@kledg/law/Cgian2_22'
+import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
+import * as Pcg_1221_68 from '@kledg/law/Pcg_1221_68'
+import * as Pcg_213_1 from '@kledg/law/Pcg_213_1'
+import * as Pcg_213_2 from '@kledg/law/Pcg_213_2'
+import * as Pcg_213_3 from '@kledg/law/Pcg_213_3'
 import { date, money, optional, UNIT } from '@kledg/law/valeurs'
 import { pcgCitation } from '@/lib/accounting/pcg-labels'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** Depreciation accounts (PCG art. 1221-68, 1212-28) and the article on used assets (CGI ann. II art. 22), from @kledg/law. */
-const DEPRECIATION = dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn: Rubrique.Exploitation(UNIT) })
+const DEPRECIATION = Pcg_1221_68.dotation({ elementIn: Pcg_1221_68.Element.Amortissement(UNIT), rubriqueIn: Pcg_1212_28.Rubrique.Exploitation(UNIT) })
 const DEPRECIATION_CREDIT = optional(DEPRECIATION.compteCredite)?.toString() ?? ''
 const DEPRECIATION_CHARGE = String(optional(DEPRECIATION.subdivisionDebitee) ?? DEPRECIATION.compteDebite)
 const USED_ASSET_RULE = (() => {
-  if (Cgian222.texteApplicable({ dateAppreciationIn: date(lawToday()) }).texte.tag === 'AucunTexte') throw new Error(`CGI ann. II art. 22: aucune règle de @kledg/law au ${lawToday()}`)
+  if (Cgian2_22.texteApplicable({ dateAppreciationIn: date(lawToday()) }).texte.tag === 'AucunTexte') throw new Error(`CGI ann. II art. 22: aucune règle de @kledg/law au ${lawToday()}`)
   return 'CGI, annexe II, art. 22'
 })()
 
@@ -106,25 +106,25 @@ const createJournalTool = fullControlTool({
  * `Pcg_213_1.valeurEntree`, 213-2 `Pcg_213_2.apportEnNature`, 213-3
  * `Pcg_213_3.actifEchange`): its basis and the article.
  */
-const ENTRY_BASIS: Record<EntryBase['tag'] | ExchangeBase['tag'], string> = {
+const ENTRY_BASIS: Record<Pcg_213_1.Base['tag'] | Pcg_213_3.Base['tag'], string> = {
   CoutAcquisition: 'acquisition cost',
   CoutProduction: 'production cost',
   ValeurVenale: 'market value',
   ValeurComptableDeLActifCede: 'carrying amount of the asset given',
 }
-const ENTRY_MODES = { purchase: 'AcquisTitreOnereux', production: 'ProduitParLEntite', gift: 'AcquisTitreGratuit' } as const satisfies Record<string, ModeEntree['tag']>
+const ENTRY_MODES = { purchase: 'AcquisTitreOnereux', production: 'ProduitParLEntite', gift: 'AcquisTitreGratuit' } as const satisfies Record<string, Pcg_213_1.ModeEntree['tag']>
 const cited = (...articles: [string, number][]) => articles.map(([article, page]) => pcgCitation(article, page).label).join(', ')
 // An exchange: the basis with and without commercial substance (the facts only choose the basis here, no amount is read)
 const exchangeBasis = (commercialSubstance: boolean) =>
-  ENTRY_BASIS[actifEchange({ substanceCommercialeIn: commercialSubstance, valeurVenaleFiableIn: true, valeurVenaleIn: money(0), valeurComptableDeLActifCedeIn: money(0) }).base.tag]
+  ENTRY_BASIS[Pcg_213_3.actifEchange({ substanceCommercialeIn: commercialSubstance, valeurVenaleFiableIn: true, valeurVenaleIn: money(0), valeurComptableDeLActifCedeIn: money(0) }).base.tag]
 const contributionBasis = () =>
-  apportEnNature({ actifsIsolesIn: false }).evaluation.tag === 'ValeursDuTraiteDApport' ? `values of the traité d’apport, ${cited(['213-2', 16])}` : `${exchangeBasis(true)}, ${cited(['213-2', 16], ['213-3', 16])}`
+  Pcg_213_2.apportEnNature({ actifsIsolesIn: false }).evaluation.tag === 'ValeursDuTraiteDApport' ? `values of the traité d’apport, ${cited(['213-2', 16])}` : `${exchangeBasis(true)}, ${cited(['213-2', 16], ['213-3', 16])}`
 const ACQUISITION_TYPES_TEXT = ACQUISITION_TYPES.map((mode) =>
   mode === 'exchange'
     ? `exchange (${exchangeBasis(true)}, ${cited(['213-1', 16], ['213-3', 16])}; without commercial substance or a reliable market value: ${exchangeBasis(false)}, ${cited(['213-1', 16], ['213-3', 16])})`
     : mode === 'contribution'
       ? `contribution (${contributionBasis()})`
-      : `${mode} (${ENTRY_BASIS[valeurEntree({ modeIn: ModeEntree[ENTRY_MODES[mode]](UNIT), constammentRenouveleeIn: false }).base.tag]}, ${cited(['213-1', 16])})`,
+      : `${mode} (${ENTRY_BASIS[Pcg_213_1.valeurEntree({ modeIn: Pcg_213_1.ModeEntree[ENTRY_MODES[mode]](UNIT), constammentRenouveleeIn: false }).base.tag]}, ${cited(['213-1', 16])})`,
 ).join(', ')
 
 const createFixedAssetTool = fullControlTool({

@@ -4,7 +4,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
+import * as Pcg_1111_1 from '@kledg/law/Pcg_1111_1'
 import { accountClassIn, classAccounts, classDigit } from '../pcg-labels'
 import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
 import { date, isoDate, textInForce } from '@kledg/law/valeurs'
@@ -196,7 +196,7 @@ export async function validateFiscalYearClosure(
     GROUP BY a."code"
     HAVING SUM(l."debit") <> SUM(l."credit")
   `
-  for (const s of balances.filter((row) => classAccounts(classeDeCompte(accountClassIn(row.code))) === 'Speciaux')) {
+  for (const s of balances.filter((row) => classAccounts(Pcg_1111_1.classeDeCompte(accountClassIn(row.code))) === 'Speciaux')) {
     warnings.push(
       `Le compte ${s.code} (classe ${classDigit(s.code)}) a un solde de ${formatAmount((parseCents(s.balance) ?? 0))} €\u00a0: il n'est pas reporté sur l'exercice suivant.`
     )

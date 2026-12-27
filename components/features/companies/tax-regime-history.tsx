@@ -43,8 +43,8 @@ import { toast } from 'sonner'
 import { Plus, Trash2, Edit, Loader2 } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { AmountInput } from '@/components/ui/amount-input'
-import * as Cgi500 from '@kledg/law/Cgi_50_0'
-import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgi_50_0 from '@kledg/law/Cgi_50_0'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, textInForce, UNIT, type CDate } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-regime'
@@ -157,19 +157,19 @@ const EXEMPT_OPERATIONS: Record<string, ExemptOperation[]> = {
  * 4, 4° a, 261 C and 261 D, 2°; CIBS art. L213-93, L213-129, L213-137,
  * L213-140, L231-28).
  */
-const PROVISIONS: Record<ExemptOperation, { operation: Tva.OperationExoneree; cibs: string; cgi: string }> = {
-  vocational_training: { operation: Tva.OperationExoneree.FormationProfessionnelleContinue(true), cibs: 'article L. 213-93 du CIBS', cgi: 'article 261, 4, 4° a du CGI' },
-  credit: { operation: Tva.OperationExoneree.Credit(UNIT), cibs: 'article L. 213-137, 1° du CIBS', cgi: 'article 261 C, 1°, a du CGI' },
-  money_transfer: { operation: Tva.OperationExoneree.TransfertDArgent(false), cibs: 'article L. 213-140 du CIBS', cgi: 'article 261 C, 1°, c du CGI' },
-  insurance: { operation: Tva.OperationExoneree.Assurance(UNIT), cibs: 'article L. 213-129, 1° du CIBS', cgi: 'article 261 C, 2° du CGI' },
-  insurance_intermediation: { operation: Tva.OperationExoneree.Assurance(UNIT), cibs: 'article L. 213-129, 2° du CIBS', cgi: 'article 261 C, 2° du CGI' },
-  bare_rental: { operation: Tva.OperationExoneree.LocationNue(UNIT), cibs: 'article L. 231-28 du CIBS', cgi: 'article 261 D, 2° du CGI' },
+const PROVISIONS: Record<ExemptOperation, { operation: Ordonnance_2025_1247_49.OperationExoneree; cibs: string; cgi: string }> = {
+  vocational_training: { operation: Ordonnance_2025_1247_49.OperationExoneree.FormationProfessionnelleContinue(true), cibs: 'article L. 213-93 du CIBS', cgi: 'article 261, 4, 4° a du CGI' },
+  credit: { operation: Ordonnance_2025_1247_49.OperationExoneree.Credit(UNIT), cibs: 'article L. 213-137, 1° du CIBS', cgi: 'article 261 C, 1°, a du CGI' },
+  money_transfer: { operation: Ordonnance_2025_1247_49.OperationExoneree.TransfertDArgent(false), cibs: 'article L. 213-140 du CIBS', cgi: 'article 261 C, 1°, c du CGI' },
+  insurance: { operation: Ordonnance_2025_1247_49.OperationExoneree.Assurance(UNIT), cibs: 'article L. 213-129, 1° du CIBS', cgi: 'article 261 C, 2° du CGI' },
+  insurance_intermediation: { operation: Ordonnance_2025_1247_49.OperationExoneree.Assurance(UNIT), cibs: 'article L. 213-129, 2° du CIBS', cgi: 'article 261 C, 2° du CGI' },
+  bare_rental: { operation: Ordonnance_2025_1247_49.OperationExoneree.LocationNue(UNIT), cibs: 'article L. 231-28 du CIBS', cgi: 'article 261 D, 2° du CGI' },
 }
 
 /** The provision of an exempt operation on `d`, null when no code holds it. */
 function provisionOn(op: ExemptOperation, d: CDate): string | null {
   const p = PROVISIONS[op]
-  const { code } = Tva.exoneration({ dateAppreciationIn: d, operationIn: p.operation })
+  const { code } = Ordonnance_2025_1247_49.exoneration({ dateAppreciationIn: d, operationIn: p.operation })
   return code.tag === 'AucunCode' ? null : code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? p.cibs : p.cgi
 }
 
@@ -440,7 +440,7 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
   // CGI art. 50-0, 1: the 1° bis (unclassified tourist lettings) exists only in the versions whose ceilings carry it (Cgi_50_0.plafondsMicro)
   const microStart = formData.startDate ? localDateToIso(formData.startDate) : null
   const microDay = microStart ? `${microStart.slice(0, 4)}-12-31` : null
-  const micro = microDay && textInForce(Cgi500, microDay) ? Cgi500.plafondsMicro({ dateAppreciationIn: date(microDay) }) : null
+  const micro = microDay && textInForce(Cgi_50_0, microDay) ? Cgi_50_0.plafondsMicro({ dateAppreciationIn: date(microDay) }) : null
   const turnoverFields = micro && !micro.categorieMeublesDeTourisme ? TURNOVER_FIELDS.filter((f) => f.key !== 'touristLettings') : TURNOVER_FIELDS
   const currentRegimes =
     formData.regimeType === 'vat'

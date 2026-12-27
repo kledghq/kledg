@@ -159,7 +159,7 @@ export const URSSAF_CODES: Record<string, UrssafCode[]> = {
  */
 type DsnContribution = 'forfait_social_20' | 'termination_employer_contribution'
 
-// LAW-IN-KLEDG: the DSN codes of the forfait social at 20 % and of the employer contribution of CSS art. L137-12, from
+// SPEC: the DSN codes of the forfait social at 20 % and of the employer contribution of CSS art. L137-12, from
 // the data types of the cahier technique of the DSN (net-entreprises.fr, CT2026 and CT2027, the same codes in both;
 // not a law text) and the CTP the URSSAF publishes (forfait social at 20 %, CTP 012; rupture conventionnelle, CTP 719).
 // No compiled module of @kledg/law holds them: a Catala table of the cahier technique by DSN period would replace it.

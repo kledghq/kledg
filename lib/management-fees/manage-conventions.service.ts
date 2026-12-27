@@ -23,11 +23,11 @@ import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { dayToDate, todayParis } from '@/lib/accounting/entry-date'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
-import * as Cgi293B from '@kledg/law/Cgi_293_b'
-import * as Cgi293E from '@kledg/law/Cgi_293_e'
-import { Activite } from '@kledg/law/Cibs_l233_3'
-import * as CibsL23321 from '@kledg/law/Cibs_l233_21'
-import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgi_293_b from '@kledg/law/Cgi_293_b'
+import * as Cgi_293_e from '@kledg/law/Cgi_293_e'
+import * as Cibs_l233_3 from '@kledg/law/Cibs_l233_3'
+import * as Cibs_l233_21 from '@kledg/law/Cibs_l233_21'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, absent, date, money, textInForce } from '@kledg/law/valeurs'
 import { franchiseCeilingsOn } from '@/lib/vat-returns/franchise'
 import { calendarDay, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
@@ -218,8 +218,8 @@ export async function getConvention(holdingId: string, id: string, access: Group
 function franchiseInvoicesWithoutVat(day: string): boolean {
   const on = date(day)
   const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
-  const dispense = Tva.franchise({ dateAppreciationIn: on, activiteIn: Activite.Generale(UNIT), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, debutActiviteIn: absent })
-  const mention = Tva.mentionFranchise({ dateAppreciationIn: on, baseIn: Cgi293E.BaseDeLaFranchise.Article293B(UNIT) })
+  const dispense = Ordonnance_2025_1247_49.franchise({ dateAppreciationIn: on, activiteIn: Cibs_l233_3.Activite.Generale(UNIT), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, debutActiviteIn: absent })
+  const mention = Ordonnance_2025_1247_49.mentionFranchise({ dateAppreciationIn: on, baseIn: Cgi_293_e.BaseDeLaFranchise.Article293B(UNIT) })
   if (dispense.code.tag !== 'AucunCode' && mention.code.tag !== 'AucunCode') return mention.taxeSurFactureInterdite && dispense.dispenseDuPaiement
   if (mention.code.tag !== 'AucunCode') return mention.taxeSurFactureInterdite
   // LAW-MISSING: before 2025-03-01, the versions of CGI art. 293 B, I (dispense du paiement) and 293 E (no VAT on invoices) in force: Cgi_293_b and Cgi_293_e start on 2025-03-01
@@ -228,8 +228,8 @@ function franchiseInvoicesWithoutVat(day: string): boolean {
 
 /** The article of the franchise on `day`: CIBS L233-21 from 2027, CGI art. 293 B, I from 2025-03-01, else the text the ceilings are read from (CGI art. 293 B). */
 function franchiseArticle(day: string): string {
-  if (textInForce(CibsL23321, day)) return 'CIBS, art. L233-21'
-  if (textInForce(Cgi293B, day)) return 'CGI, art. 293 B, I et I bis'
+  if (textInForce(Cibs_l233_21, day)) return 'CIBS, art. L233-21'
+  if (textInForce(Cgi_293_b, day)) return 'CGI, art. 293 B, I et I bis'
   const ceilings = franchiseCeilingsOn('general', day)
   if (!ceilings) throw new ValidationError(`Kledg ne connaît pas la franchise en base de TVA en vigueur le ${day}.`)
   return ceilings.sources[0].label

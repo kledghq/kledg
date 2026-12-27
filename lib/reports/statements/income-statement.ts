@@ -26,7 +26,7 @@ import type {
   IncomeStatementLineConfig,
   IncomeStatementSection,
 } from '../income-statement/types'
-import { compteDeResultat } from '@kledg/law/Pcg_821_2'
+import * as Pcg_821_2 from '@kledg/law/Pcg_821_2'
 import { cents, money } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 import { formResults, resultBoxes } from './result-forms'
@@ -83,7 +83,7 @@ function resultsOf(values: ReadonlyMap<string, number>, produitsCents: number, c
   const ownExceptional = firstOf(values, 'HI')
   const m = (c: number) => money(c)
   const zero = <T extends string>(keys: readonly T[]) => Object.fromEntries(keys.map((k) => [k, money(0)])) as Record<T, ReturnType<typeof money>>
-  const totals = compteDeResultat({
+  const totals = Pcg_821_2.compteDeResultat({
     produitsDExploitationIn: { ...zero(['ventesDeMarchandises', 'productionVendue', 'productionStockee', 'productionImmobilisee', 'subventions', 'reprises', 'produitsDesCessions'] as const), autresProduits: m(ownOperating ?? firstOf(values, 'FR', '232') ?? 0) },
     chargesDExploitationIn: {
       ...zero(['achatsDeMarchandises', 'variationDeStocksDeMarchandises', 'achatsDeMatieres', 'variationDeStocksDeMatieres', 'autresAchatsEtChargesExternes', 'impotsEtTaxes', 'salaires', 'cotisationsSociales', 'dotationsAuxAmortissements', 'dotationsAuxDepreciationsDesImmobilisations', 'dotationsAuxDepreciationsDeLActifCirculant', 'dotationsAuxProvisions', 'valeursComptablesDesCessions'] as const),

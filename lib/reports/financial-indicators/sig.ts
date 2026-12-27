@@ -27,7 +27,7 @@
  * totals: they bring classes 6 and 7 to zero.
  */
 
-import { participation } from '@kledg/law/Pcg_1221_69'
+import * as Pcg_1221_69 from '@kledg/law/Pcg_1221_69'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 
 /** Where an account of class 6 or 7 goes in the cascade. */
@@ -118,7 +118,7 @@ const PREFIXES: Array<[prefix: string, bucket: SigBucket]> = [
   ['68', 'dotationsExploitation'], // 681 Dotations (charges d'exploitation)
   ['686', 'dotationsFinancieres'],
   ['687', 'dotationsExceptionnelles'],
-  [String(participation({}).compteCharge), 'participationSalaries'], // 691 Participation des salariés (PCG art. 1221-69, Pcg_1221_69.participation)
+  [String(Pcg_1221_69.participation({}).compteCharge), 'participationSalaries'], // 691 Participation des salariés (PCG art. 1221-69, Pcg_1221_69.participation)
   ['69', 'impotsBenefices'], // 695 Impôts sur les bénéfices, 696, 698 intégration fiscale, 699
 ]
 

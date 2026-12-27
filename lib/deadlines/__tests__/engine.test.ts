@@ -1,6 +1,6 @@
 import { newCa3RuleOn, liasseLegalDate as lawLiasseLegalDate, shiftedCa12DueDate } from '../engine'
 import { importVatFilingDay, importVatFiledOn24th } from '../vat-filing-day'
-import { expirationDuDelai } from '@kledg/law/Procedure_civile_641'
+import * as Procedure_civile_641 from '@kledg/law/Procedure_civile_641'
 /**
  * Deadline engine (lib/deadlines/engine.ts). Each rule is checked against its
  * source, verified on 4 October 2026:
@@ -32,14 +32,14 @@ import { expirationDuDelai } from '@kledg/law/Procedure_civile_641'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { declarationsCfe } from '@kledg/law/Cgi_1477'
-import { declarationValeurAjoutee } from '@kledg/law/Cgi_1586_octies'
-import { acomptesCvae } from '@kledg/law/Cgi_1679_septies'
-import { acomptesDetermines } from '@kledg/law/Cgian2_242_septies_a'
-import { echeanceDeclarative, Periode, Regime } from '@kledg/law/Cibs_a161_28'
-import { dernierePeriode, periodeAdditionnelle, premierePeriode } from '@kledg/law/Cibs_d162_2'
-import { Activite as ActiviteL1624, conditionAnneePrecedente } from '@kledg/law/Cibs_l162_4'
-import { Activite as ActiviteL1625, conditionAnneeEnCours } from '@kledg/law/Cibs_l162_5'
+import * as Cgi_1477 from '@kledg/law/Cgi_1477'
+import * as Cgi_1586_octies from '@kledg/law/Cgi_1586_octies'
+import * as Cgi_1679_septies from '@kledg/law/Cgi_1679_septies'
+import * as Cgian2_242_septies_a from '@kledg/law/Cgian2_242_septies_a'
+import * as Cibs_a161_28 from '@kledg/law/Cibs_a161_28'
+import * as Cibs_d162_2 from '@kledg/law/Cibs_d162_2'
+import * as Cibs_l162_4 from '@kledg/law/Cibs_l162_4'
+import * as Cibs_l162_5 from '@kledg/law/Cibs_l162_5'
 import { cents, date, integer, isoDate, money, UNIT } from '@kledg/law/valeurs'
 import {
   acompteReferenceNotFollowedNote,
@@ -127,7 +127,7 @@ describe('date helpers', () => {
 
   it('counts from another day as Code de procédure civile art. 641 does (Procedure_civile_641.expirationDuDelai of @kledg/law)', () => {
     for (const [from, months] of [['2026-01-15', 1], ['2026-01-30', 1], ['2024-01-29', 1], ['2026-08-30', 6], ['2026-05-10', 0]] as const) {
-      const law = expirationDuDelai({ dateAppreciationIn: date(from), nombreAnneesIn: integer(0), nombreMoisIn: integer(months), nombreJoursIn: integer(0) })
+      const law = Procedure_civile_641.expirationDuDelai({ dateAppreciationIn: date(from), nombreAnneesIn: integer(0), nombreMoisIn: integer(months), nombreJoursIn: integer(0) })
       expect(law.applicable).toBe(true)
       expect(addMonthsEom(from, months)).toBe(isoDate(law.dateExpiration))
     }
@@ -425,7 +425,7 @@ describe('TVA, réel simplifié: acomptes of a shifted exercice (CGI ann. II art
     const notes = acompteNotes([6, 30], '2026-01-01', '2026-12-31')
     expect(notes['tva-acompte:2026-07']).toContain("fixé par la déclaration annuelle de l'exercice clos le 30/06/2025, à déposer au plus tard le 30/09/2025 (CGI, annexe II, art. 242 septies A, 2)")
     expect(notes['tva-acompte:2026-12']).toContain("de l'exercice clos le 30/06/2026, à déposer au plus tard le 30/09/2026")
-    expect(acomptesDetermines({ dateAppreciationIn: date('2026-09-30'), moisLimiteIn: integer(9), anneeLimiteIn: integer(2026) }).acomptes.map((a) => ({ year: Number(a.anneeAcompte), month: Number(a.moisAcompte) }))).toEqual([{ year: 2026, month: 12 }, { year: 2027, month: 7 }])
+    expect(Cgian2_242_septies_a.acomptesDetermines({ dateAppreciationIn: date('2026-09-30'), moisLimiteIn: integer(9), anneeLimiteIn: integer(2026) }).acomptes.map((a) => ({ year: Number(a.anneeAcompte), month: Number(a.moisAcompte) }))).toEqual([{ year: 2026, month: 12 }, { year: 2027, month: 7 }])
   })
 
   it('takes the return of the year before when the deadline falls in June (July acompte) or in November or December (December acompte)', () => {
@@ -453,7 +453,7 @@ describe('TVA, réel simplifié: acomptes of a shifted exercice (CGI ann. II art
     const years = [fy('2012-07-01', '2013-06-30'), fy('2013-07-01', '2014-06-30')]
     const ids = ofRule(run({ company: { ...simplified, foundationDate: '2010-01-04' }, fiscalYears: years, from: '2014-01-01', to: '2014-12-31' }), 'tva-acompte').map((d) => d.id)
     expect(ids).toEqual(['tva-acompte:2014-04', 'tva-acompte:2014-07', 'tva-acompte:2014-10', 'tva-acompte:2014-12'])
-    expect(acomptesDetermines({ dateAppreciationIn: date('2014-09-30'), moisLimiteIn: integer(9), anneeLimiteIn: integer(2014) }).acomptes.length).toBeGreaterThan(0)
+    expect(Cgian2_242_septies_a.acomptesDetermines({ dateAppreciationIn: date('2014-09-30'), moisLimiteIn: integer(9), anneeLimiteIn: integer(2014) }).acomptes.length).toBeGreaterThan(0)
   })
 })
 
@@ -472,7 +472,7 @@ describe('TVA, réel simplifié: start and end periods of a shifted exercice (CI
     const last = byId(deadlines, 'tva-ca12:periode-2025-07-01-2025-12-31')
     expect(last?.note).toContain('CIBS, art. D162-2, 2°')
     expect(last?.period).toEqual({ start: '2025-07-01', end: '2025-12-31' })
-    const lastPeriod = dernierePeriode({ dateAppreciationIn: date('2025-12-31'), ouvertureExerciceIn: date('2025-07-01') })
+    const lastPeriod = Cibs_d162_2.dernierePeriode({ dateAppreciationIn: date('2025-12-31'), ouvertureExerciceIn: date('2025-07-01') })
     expect([isoDate(lastPeriod.debutPeriode), isoDate(lastPeriod.finPeriode)]).toEqual(['2025-07-01', '2025-12-31'])
     // CA3 from January 2026, no return of the exercice closed on 30 June 2026
     expect(byId(deadlines, 'tva-ca12:exercice-2026-06-30')).toBeUndefined()
@@ -490,7 +490,7 @@ describe('TVA, réel simplifié: start and end periods of a shifted exercice (CI
     const first = byId(deadlines, 'tva-ca12:exercice-2025-06-30')
     expect(first).toMatchObject({ legalDate: '2025-09-30', label: 'Déclaration annuelle de TVA du 01/01/2025 au 30/06/2025' })
     expect(first?.note).toContain('CIBS, art. D162-2, 1°')
-    const firstPeriod = premierePeriode({ dateAppreciationIn: date('2025-06-30'), clotureExerciceIn: date('2025-06-30') })
+    const firstPeriod = Cibs_d162_2.premierePeriode({ dateAppreciationIn: date('2025-06-30'), clotureExerciceIn: date('2025-06-30') })
     expect([isoDate(firstPeriod.debutPeriode), isoDate(firstPeriod.finPeriode)]).toEqual(['2025-01-01', '2025-06-30'])
     expect(byId(deadlines, 'tva-ca12:exercice-2026-06-30')?.label).toBe("Déclaration annuelle de TVA de l'exercice clos le 30/06/2026")
   })
@@ -504,7 +504,7 @@ describe('TVA, réel simplifié: start and end periods of a shifted exercice (CI
       ['tva-ca12:exercice-2026-03-31', '2026-06-30', 'Déclaration annuelle de TVA du 01/01/2026 au 31/03/2026'],
     ])
     expect(byId(deadlines, 'tva-ca12:periode-2025-01-01-2025-12-31')?.note).toContain('CIBS, art. D162-2, 3° et 1°')
-    const additional = periodeAdditionnelle({ dateAppreciationIn: date('2025-12-31'), anneeCivileIn: integer(2025), cloturesIn: long.map((x) => date(x.endDate)) })
+    const additional = Cibs_d162_2.periodeAdditionnelle({ dateAppreciationIn: date('2025-12-31'), anneeCivileIn: integer(2025), cloturesIn: long.map((x) => date(x.endDate)) })
     expect([additional.additionnelle, isoDate(additional.debutPeriode), isoDate(additional.finPeriode)]).toEqual([true, '2025-01-01', '2025-12-31'])
   })
 })
@@ -516,8 +516,8 @@ describe('TVA, réel simplifié: turnover thresholds (CIBS art. L162-4 LEGIARTI0
   it('reads the 2026 thresholds from @kledg/law: 945 000 € and 286 000 € the year before, 1 040 000 € and 323 000 € in the year', () => {
     const at = { dateAppreciationIn: date('2026-12-31'), anneeIn: integer(2026) }
     const thresholds = (sales: boolean) => [
-      cents(conditionAnneePrecedente({ ...at, activiteIn: (sales ? ActiviteL1624.VenteRestaurationLogement : ActiviteL1624.Autres)(UNIT), montantOperationsAnneePrecedenteIn: money(0) }).seuil),
-      cents(conditionAnneeEnCours({ ...at, activiteIn: (sales ? ActiviteL1625.VenteRestaurationLogement : ActiviteL1625.Autres)(UNIT), montantOperationsAnneeEnCoursIn: money(0) }).seuil),
+      cents(Cibs_l162_4.conditionAnneePrecedente({ ...at, activiteIn: (sales ? Cibs_l162_4.Activite.VenteRestaurationLogement : Cibs_l162_4.Activite.Autres)(UNIT), montantOperationsAnneePrecedenteIn: money(0) }).seuil),
+      cents(Cibs_l162_5.conditionAnneeEnCours({ ...at, activiteIn: (sales ? Cibs_l162_5.Activite.VenteRestaurationLogement : Cibs_l162_5.Activite.Autres)(UNIT), montantOperationsAnneeEnCoursIn: money(0) }).seuil),
     ]
     expect(thresholds(true)).toEqual([94_500_000, 104_000_000])
     expect(thresholds(false)).toEqual([28_600_000, 32_300_000])
@@ -1261,7 +1261,7 @@ describe('figures of the summaries from @kledg/law', () => {
 describe('working day of May from the ranks of @kledg/law (CIBS art. A161-28; CGI art. 1586 octies, 1679 septies, 1477)', () => {
   it('dates the CA12 of a period ending on 31 December on the working day of the rank CIBS art. A161-28 gives (rangJourOuvreDeMai)', () => {
     const asOf = date('2026-01-01')
-    expect(Number(echeanceDeclarative({ dateAppreciationIn: asOf, regimeIn: Regime.Simplifie(UNIT), periodeIn: Periode.AnneeCivile(UNIT), finPeriodeIn: asOf, clotureExerciceIn: asOf, jourA161_29In: integer(15) }).rangJourOuvreDeMai)).toBe(2)
+    expect(Number(Cibs_a161_28.echeanceDeclarative({ dateAppreciationIn: asOf, regimeIn: Cibs_a161_28.Regime.Simplifie(UNIT), periodeIn: Cibs_a161_28.Periode.AnneeCivile(UNIT), finPeriodeIn: asOf, clotureExerciceIn: asOf, jourA161_29In: integer(15) }).rangJourOuvreDeMai)).toBe(2)
     expect(ca12MayDueDate(2025)).toBe('2026-05-05')
     expect(ca12MayDueDate(2026)).toBe('2027-05-04')
     // Before CIBS art. A161-28 (2025): the same second working day, not held (LAW-MISSING)
@@ -1272,9 +1272,9 @@ describe('working day of May from the ranks of @kledg/law (CIBS art. A161-28; CG
     const word = (n: number) => ({ 1: 'premier', 2: 'deuxième', 3: 'troisième' })[n]
     const d = date('2026-01-01')
     const ranks = [
-      declarationValeurAjoutee({ dateAppreciationIn: d }).rangJourOuvre,
-      acomptesCvae({ dateAppreciationIn: d, cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) }).rangJourOuvre,
-      declarationsCfe({ dateAppreciationIn: d }).rangJourOuvre,
+      Cgi_1586_octies.declarationValeurAjoutee({ dateAppreciationIn: d }).rangJourOuvre,
+      Cgi_1679_septies.acomptesCvae({ dateAppreciationIn: d, cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) }).rangJourOuvre,
+      Cgi_1477.declarationsCfe({ dateAppreciationIn: d }).rangJourOuvre,
     ]
     expect(ranks.map(Number)).toEqual([2, 2, 2])
     expect(RULES['tva-ca12'].summary).toContain(`CA12 due le ${word(2)} jour ouvré qui suit le 1er mai`)

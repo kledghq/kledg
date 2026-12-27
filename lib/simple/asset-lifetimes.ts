@@ -25,13 +25,13 @@
  * industriels) or 2818 (autres immobilisations corporelles).
  */
 
-import { Rubrique } from '@kledg/law/Pcg_1212_28'
-import { dotation, Element } from '@kledg/law/Pcg_1221_68'
+import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
+import * as Pcg_1221_68 from '@kledg/law/Pcg_1221_68'
 import { optional, UNIT } from '@kledg/law/valeurs'
 
 /** The allowance account of every asset simple mode creates: 6811, the subdivision of 681 for depreciation (PCG art. 1221-68, `Pcg_1221_68.dotation` of @kledg/law). */
 export const DEPRECIATION_EXPENSE_ACCOUNT = (() => {
-  const accounts = dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn: Rubrique.Exploitation(UNIT) })
+  const accounts = Pcg_1221_68.dotation({ elementIn: Pcg_1221_68.Element.Amortissement(UNIT), rubriqueIn: Pcg_1212_28.Rubrique.Exploitation(UNIT) })
   return String(optional(accounts.subdivisionDebitee) ?? accounts.compteDebite)
 })()
 

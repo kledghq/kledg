@@ -20,6 +20,7 @@ import { assignRevenue, bpfFilingYear, bpfMillesime, frameC, frameD, frameDAccou
 import { isTrainingOrigin, type TrainingOrigin } from './origins'
 import { parseTrainingReportData, type TrainingReportData } from './schemas'
 import { TRAINING_REPORT_SOURCES, type TrainingReportSource } from './sources'
+import { citeAll } from '@/lib/law/text-source'
 import { bpfDeadlineOf } from './deadline'
 
 export const TrainingReportQuerySchema = z.object({
@@ -168,7 +169,7 @@ export async function loadTrainingReport(companyId: string, query: TrainingRepor
     establishments: establishments.map((e) => ({ id: e.id, name: e.name, siret: e.siret, declarationNumber: e.trainingActivityDeclarationNumber })),
     fiscalYears,
     fiscalYear,
-    sources: Object.values(TRAINING_REPORT_SOURCES),
+    sources: citeAll(today, Object.values(TRAINING_REPORT_SOURCES)),
   }
   if (!fiscalYear) {
     const data = parseTrainingReportData({})

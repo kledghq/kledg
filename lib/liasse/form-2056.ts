@@ -41,7 +41,7 @@
  * account of their own.
  */
 
-import * as F2056Form from '@kledg/law/F2050_2056'
+import * as F2050_2056 from '@kledg/law/F2050_2056'
 import { millesimeIn } from '@/lib/law/millesime'
 import { money } from '@kledg/law/valeurs'
 import { liasseLineOf, type LiasseLine } from './table-lines'
@@ -70,7 +70,7 @@ import {
 const isSplitLine = (l: LiasseLine) => l.role === 'of' && l.boxes.length === 2
 
 function lines2056(millesime: number): LiasseLine[] {
-  return F2056Form.lignesDuTableau({ millesimeIn: millesimeIn(F2056Form, millesime, '2056-SD') })
+  return F2050_2056.lignesDuTableau({ millesimeIn: millesimeIn(F2050_2056, millesime, '2056-SD') })
     .lignes.map((l) => liasseLineOf('2056', l))
 }
 
@@ -95,7 +95,7 @@ function provisionsBoxes(defs: readonly ProvisionDef[], boxes: Readonly<Record<s
   const [regulated, risks, impairment] = ['TotalI', 'TotalII', 'TotalIII'].map(groupOf)
   const column = (g: typeof regulated, col: 'opening' | 'increase' | 'decrease') => g.lines.map((l) => money(boxes[l.codes[col]] ?? 0, `2056-SD ${l.codes[col]}`))
   const zero = money(0)
-  const r = F2056Form.provisionsInscritesAuBilan({ millesimeIn: millesimeIn(F2056Form, millesime, '2056-SD'), 
+  const r = F2050_2056.provisionsInscritesAuBilan({ millesimeIn: millesimeIn(F2050_2056, millesime, '2056-SD'), 
     reglementeesDebutIn: column(regulated, 'opening'),
     reglementeesDotationsIn: column(regulated, 'increase'),
     reglementeesReprisesIn: column(regulated, 'decrease'),

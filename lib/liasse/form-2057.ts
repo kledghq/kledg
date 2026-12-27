@@ -54,8 +54,8 @@
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
-import { comptesCourants } from '@kledg/law/Pcg_1214_45'
-import * as F2057Form from '@kledg/law/F2050_2057'
+import * as Pcg_1214_45 from '@kledg/law/Pcg_1214_45'
+import * as F2050_2057 from '@kledg/law/F2050_2057'
 import { millesimeIn } from '@/lib/law/millesime'
 import { money } from '@kledg/law/valeurs'
 import { liasseLineOf, type LiasseLine } from './table-lines'
@@ -63,7 +63,7 @@ import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers
 import { amount, cell, check, eurosAmount, eurosOf, accountStarts, lawEuros, manual, sumCells, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 
 /** The partners' current account, 455 (PCG art. 1214-45). */
-const PARTNERS_ACCOUNT = String(comptesCourants({}).compteDesAssocies)
+const PARTNERS_ACCOUNT = String(Pcg_1214_45.comptesCourants({}).compteDesAssocies)
 
 /** A renvoi at the foot of the 2057-SD (`renvoisDuTableau`): its box, the lines where the form calls it, and what it counts. */
 interface Form2057Footnote {
@@ -132,7 +132,7 @@ function grossByLine(table: readonly LiasseLine[], accounts: readonly AccountYea
     if (balance === 0) continue
     const side = balance > 0 ? 'debit' : 'credit'
     const candidates = /^[1-9]\d*$/.test(a.code)
-      ? F2057Form.lignesDuCompte({ millesimeIn: millesimeIn(F2057Form, millesime, '2057-SD'), debutsDuNumeroIn: accountStarts(a.code), soldeDebiteurIn: side === 'debit' })
+      ? F2050_2057.lignesDuCompte({ millesimeIn: millesimeIn(F2050_2057, millesime, '2057-SD'), debutsDuNumeroIn: accountStarts(a.code), soldeDebiteurIn: side === 'debit' })
           .lignes.map((l) => liasseLineOf('2057', l))
           .filter((l) => out.has(l.line))
       : []
@@ -204,7 +204,7 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   const dm = input.debtMaturities
   const answers = input.answers ?? {}
   const day = liasseDay(millesime)
-  const table = F2057Form.lignesDuTableau({ millesimeIn: millesimeIn(F2057Form, millesime, '2057-SD') })
+  const table = F2050_2057.lignesDuTableau({ millesimeIn: millesimeIn(F2050_2057, millesime, '2057-SD') })
     .lignes.map((l) => liasseLineOf('2057', l))
   const cadre = (section: 'A' | 'B') => table.filter((l) => l.section === section)
   const totalOf = (section: 'A' | 'B') => cadre(section).find((l) => l.role === 'total')!
@@ -267,7 +267,7 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   }
   const receivableTotal = totalOf('A')
   const [vtBox, vuBox, vvBox] = receivableTotal.boxes as [string, string, string]
-  const receivableLaw = F2057Form.etatDesCreances({ millesimeIn: millesimeIn(F2057Form, millesime, '2057-SD'), brutIn: grossColumn(cadre('A'), receivableCents), aUnAnAuPlusIn: zeros('A') })
+  const receivableLaw = F2050_2057.etatDesCreances({ millesimeIn: millesimeIn(F2050_2057, millesime, '2057-SD'), brutIn: grossColumn(cadre('A'), receivableCents), aUnAnAuPlusIn: zeros('A') })
   const vt = { ...sumCells(vtBox, 'Montant brut', receivableGross), value: eurosAmount(lawEuros(receivableLaw.ligneVt)) }
   const vtEuros = eurosOf(vt) ?? 0
   /** Exact total of the books, for the checks: the boxes are rounded. */
@@ -334,7 +334,7 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   }
   const debtTotal = totalOf('B')
   const [vyBox, vzBox] = debtTotal.boxes as [string, string]
-  const vy = { ...sumCells(vyBox, 'Montant brut', debtGross), value: eurosAmount(lawEuros(F2057Form.etatDesDettes({ millesimeIn: millesimeIn(F2057Form, millesime, '2057-SD'), brutIn: grossColumn(cadre('B'), debtCents), aUnAnAuPlusIn: zeros('B'), aPlusDUnAnEtCinqAnsAuPlusIn: zeros('B') }).ligneVy)) }
+  const vy = { ...sumCells(vyBox, 'Montant brut', debtGross), value: eurosAmount(lawEuros(F2050_2057.etatDesDettes({ millesimeIn: millesimeIn(F2050_2057, millesime, '2057-SD'), brutIn: grossColumn(cadre('B'), debtCents), aUnAnAuPlusIn: zeros('B'), aPlusDUnAnEtCinqAnsAuPlusIn: zeros('B') }).ligneVy)) }
   const vyEuros = eurosOf(vy) ?? 0
   // Columns 3 and 4 are rounded, column 2 is the rest of the rounded total.
   // Kledg holds the parts at more than one and five years for all the debts,
@@ -355,7 +355,7 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   })
 
   // The renvois (`renvoisDuTableau`): the accounts of the lines each one covers
-  const footnotes: Form2057Footnote[] = F2057Form.renvoisDuTableau({ millesimeIn: millesimeIn(F2057Form, millesime, '2057-SD') })
+  const footnotes: Form2057Footnote[] = F2050_2057.renvoisDuTableau({ millesimeIn: millesimeIn(F2050_2057, millesime, '2057-SD') })
     .renvois.map((r) => ({ box: r.caseDuRenvoi.tag, lines: r.lignes.map((l) => l.tag), amount: FOOTNOTE_AMOUNTS[r.montant.tag]! }))
   const footnoteCells = (section: 'A' | 'B') =>
     footnotes.filter((f) => f.lines.every((name) => table.find((l) => l.line === name)?.section === section))

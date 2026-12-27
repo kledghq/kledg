@@ -56,8 +56,8 @@
  */
 
 import { z } from 'zod'
-import { Activite } from '@kledg/law/Cibs_l233_3'
-import { franchise } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cibs_l233_3 from '@kledg/law/Cibs_l233_3'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, absent, date, money } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { calendarDay } from '@/lib/api/zod-fields'
@@ -244,7 +244,7 @@ async function deductionFor(companyId: string, day: string): Promise<VatDeductio
 function franchiseCollectsNoVat(day: string): boolean {
   const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
   const facts = { dateAppreciationIn: date(day), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, debutActiviteIn: absent }
-  const r = franchise({ ...facts, activiteIn: Activite.Generale(UNIT) })
+  const r = Ordonnance_2025_1247_49.franchise({ ...facts, activiteIn: Cibs_l233_3.Activite.Generale(UNIT) })
   // LAW-MISSING: CGI art. 293 B before 1 March 2025 (Cgi_293_b holds the versions from then): the franchise collects no VAT
   if (r.code.tag === 'AucunCode') return true
   return r.dispenseDuPaiement

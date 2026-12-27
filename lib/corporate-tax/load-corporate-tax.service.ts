@@ -53,18 +53,18 @@ import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { formatPercent } from '@/lib/utils/law-format'
-import * as Cgi1655sexies from '@kledg/law/Cgi_1655_sexies'
-import * as Cgi206 from '@kledg/law/Cgi_206'
-import * as Cgi209 from '@kledg/law/Cgi_209'
-import * as Cgi219 from '@kledg/law/Cgi_219'
+import * as Cgi_1655_sexies from '@kledg/law/Cgi_1655_sexies'
+import * as Cgi_206 from '@kledg/law/Cgi_206'
+import * as Cgi_209 from '@kledg/law/Cgi_209'
+import * as Cgi_219 from '@kledg/law/Cgi_219'
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
-import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
-import { Rubrique } from '@kledg/law/Pcg_1212_28'
-import { impotSurLesBenefices } from '@kledg/law/Pcg_1214_44'
-import { comptesCourants } from '@kledg/law/Pcg_1214_45'
-import { dotation, Element } from '@kledg/law/Pcg_1221_68'
-import { integrationFiscale, Nature as TaxGroupNature } from '@kledg/law/Pcg_1221_69'
-import { reprise } from '@kledg/law/Pcg_1222_78'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_45 from '@kledg/law/Pcg_1214_45'
+import * as Pcg_1221_68 from '@kledg/law/Pcg_1221_68'
+import * as Pcg_1221_69 from '@kledg/law/Pcg_1221_69'
+import * as Pcg_1222_78 from '@kledg/law/Pcg_1222_78'
 import { roleAccount } from '@/lib/accounting/pcg-labels'
 import { cents as lawCents, date, decimal, money, optional, textInForce, UNIT } from '@kledg/law/valeurs'
 import { contributionsPaid, exceptionalContributionSchedule, firstAcompteOnPrevious, mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type ContributionsPaid, type AcompteReference, type AcompteSchedule, paidOnline } from './acomptes'
@@ -100,7 +100,8 @@ import { refundClaims, type RefundClaim } from './form-2573'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle, type VehicleDepreciationResult } from './vehicle-depreciation'
 import { loadVehicles, type VehicleRow } from './vehicle-register.service'
 import { provisionTaxOfYear, type ProvisionTaxRecord, type ProvisionTaxYear } from '@/lib/provisions/tax'
-import { carriedBackOf, durationOf, LawInputError, LawNotHeldError, reducedRateNaturalPersonsShare, type FiscalYearDuration } from './rules'
+import { carriedBackOf, durationOf, reducedRateNaturalPersonsShare, type FiscalYearDuration } from './rules'
+import { LawInputError, LawNotHeldError } from '@/lib/law/held'
 import { millesimeWarning } from '@/lib/forms/millesime'
 import type { CorporateTaxSource } from './sources'
 
@@ -116,8 +117,8 @@ export type CorporateTaxQuery = z.infer<typeof CorporateTaxQuerySchema>
  * SELARL are SARL, SASU and SELAS are SAS, an SCI a société civile. Null for
  * an EI: an entrepreneur, not a company, outside art. 206.
  */
-const F = Cgi206.Forme
-const TAX_FORM: Record<string, Cgi206.Forme | null> = {
+const F = Cgi_206.Forme
+const TAX_FORM: Record<string, Cgi_206.Forme | null> = {
   SASU: F.SocieteParActionsSimplifiee(UNIT),
   SAS: F.SocieteParActionsSimplifiee(UNIT),
   SELAS: F.SocieteParActionsSimplifiee(UNIT),
@@ -144,8 +145,8 @@ function incomeTaxForm(legalType: string | null | undefined, closing: string): b
   if (!legalType) return false
   const form = TAX_FORM[legalType]
   if (!form) return false
-  if (textInForce(Cgi206, closing) === null) return false
-  const law = Cgi206.assujettissementImpotSocietes({
+  if (textInForce(Cgi_206, closing) === null) return false
+  const law = Cgi_206.assujettissementImpotSocietes({
     dateAppreciationIn: date(closing),
     formeIn: form,
     optionImpotSurLesSocietesIn: false,
@@ -422,8 +423,8 @@ export function corporateTaxStatusOf(company: CompanyContext['company'], fy: Pic
   // An entrepreneur individuel is at the IS only by the option for the assimilation to an EURL, open outside the micro regimes (CGI art. 1655 sexies): the IS regime recorded is that option
   if (company.legalType === 'EI') {
     const atIs =
-      textInForce(Cgi1655sexies, fy.endDate) !== null &&
-      Cgi1655sexies.impositionDeLEntrepreneur({ dateAppreciationIn: date(fy.endDate), entrepriseIn: Cgi1655sexies.Entreprise.EntrepreneurIndividuel(UNIT), microIn: value === 'micro', optionExerceeIn: regime !== null, renonciationIn: false }).impotSurLesSocietes
+      textInForce(Cgi_1655_sexies, fy.endDate) !== null &&
+      Cgi_1655_sexies.impositionDeLEntrepreneur({ dateAppreciationIn: date(fy.endDate), entrepriseIn: Cgi_1655_sexies.Entreprise.EntrepreneurIndividuel(UNIT), microIn: value === 'micro', optionExerceeIn: regime !== null, renonciationIn: false }).impotSurLesSocietes
     return atIs && regime ? { status: 'ready', regime } : { status: 'not-subject' }
   }
   if (regime) return { status: 'ready', regime }
@@ -485,15 +486,15 @@ const sumWhere = (accounts: readonly AccountTotals[], test: (code: string) => bo
 function ebitdaInputs(accounts: readonly AccountTotals[], taxResultCents: number, adjustments: { depreciation: readonly Adjustment[]; provisions: readonly Adjustment[] }, firstDay: string): EbitdaInputs {
   const debitOf = (roots: readonly string[]) => Math.max(sumWhere(accounts, (code) => roots.some((r) => code.startsWith(r))), 0)
   const creditOf = (roots: readonly string[]) => Math.max(-sumWhere(accounts, (code) => roots.some((r) => code.startsWith(r))), 0)
-  const subdivision = (rubriqueIn: Rubrique) => {
-    const s = optional(dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn }).subdivisionDebitee)
+  const subdivision = (rubriqueIn: Pcg_1212_28.Rubrique) => {
+    const s = optional(Pcg_1221_68.dotation({ elementIn: Pcg_1221_68.Element.Amortissement(UNIT), rubriqueIn }).subdivisionDebitee)
     return s === null ? [] : [String(s)]
   }
-  const depreciation = [...subdivision(Rubrique.Exploitation(UNIT)), ...subdivision(Rubrique.Exceptionnelle(UNIT))]
-  const reversalSubdivision = optional(reprise({ elementIn: Element.Amortissement(UNIT), rubriqueIn: Rubrique.Exploitation(UNIT) }).subdivisionCreditee)
+  const depreciation = [...subdivision(Pcg_1212_28.Rubrique.Exploitation(UNIT)), ...subdivision(Pcg_1212_28.Rubrique.Exceptionnelle(UNIT))]
+  const reversalSubdivision = optional(Pcg_1222_78.reprise({ elementIn: Pcg_1221_68.Element.Amortissement(UNIT), rubriqueIn: Pcg_1212_28.Rubrique.Exploitation(UNIT) }).subdivisionCreditee)
   const reversal = reversalSubdivision === null ? null : { number: String(reversalSubdivision) }
-  const listed = (roles: readonly Role['tag'][]) => roles.flatMap((role) => {
-    const account = roleAccount(compteDuRole({ dateAppreciationIn: date(firstDay), roleIn: Role[role](UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: date(firstDay), roleIn: Pcg2019_932_1.Role[role](UNIT) }))
+  const listed = (roles: readonly Pcg_1121_1.Role['tag'][]) => roles.flatMap((role) => {
+    const account = roleAccount(Pcg_1121_1.compteDuRole({ dateAppreciationIn: date(firstDay), roleIn: Pcg_1121_1.Role[role](UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: date(firstDay), roleIn: Pcg2019_932_1.Role[role](UNIT) }))
     return account ? [account.number] : []
   })
   const impairments = listed(['DotationsPourDepreciationsDesImmobilisations', 'DotationsPourDepreciationsDesActifsCirculants', 'DotationsPourDepreciationDesElementsFinanciers', 'DotationsPourDepreciationsExceptionnelles'])
@@ -692,7 +693,7 @@ export async function depreciatedVehiclesOf(companyId: string, fy: Pick<Fy, 'sta
 async function averagePartnerSumsOf(companyId: string, fy: Fy): Promise<number> {
   const lines = await prisma.entryLine.findMany({
     where: {
-      account: { companyId, fiscalYearId: fy.id, code: { startsWith: String(comptesCourants({}).compteDesAssocies) } },
+      account: { companyId, fiscalYearId: fy.id, code: { startsWith: String(Pcg_1214_45.comptesCourants({}).compteDesAssocies) } },
       accountingEntry: { companyId, fiscalYearId: fy.id, status: 'validated', journal: { code: { not: 'CL' } } },
     },
     take: MAX_CURRENT_ACCOUNT_LINES,
@@ -736,7 +737,7 @@ async function registerLoansOf(companyId: string, fy: Fy, duration: FiscalYearDu
     const from = loan.concludedOn > fy.startDate ? loan.concludedOn : fy.startDate
     booksAverageCents.set(loan.id, await averageAccountSumsOf(companyId, fy, loan.accountCode, from))
   }
-  return registerLoanSums({ loans, opening: fy.startDate, closing: fy.endDate, duration, currentAccountRoot: String(comptesCourants({}).compteDesAssocies), booksAverageCents })
+  return registerLoanSums({ loans, opening: fy.startDate, closing: fy.endDate, duration, currentAccountRoot: String(Pcg_1214_45.comptesCourants({}).compteDesAssocies), booksAverageCents })
 }
 
 /** The average credit balance of one account (and its subdivisions) from `from` to the closing, day by day. */
@@ -957,9 +958,9 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const complete = totalBp === 10_000
   const unpaid = unpaidCapitalInBooks(accounts)
   const capitalLaw =
-    textInForce(Cgi219, fy.endDate) === null
+    textInForce(Cgi_219, fy.endDate) === null
       ? null
-      : Cgi219.detentionCapital({
+      : Cgi_219.detentionCapital({
           dateAppreciationIn: date(fy.endDate),
           capitalSouscritNonAppeleIn: money(unpaid.uncalledCents),
           capitalAppeleNonVerseIn: money(unpaid.calledUnpaidCents),
@@ -1000,9 +1001,9 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     // it (opening plus transferred less imputed, never below zero), plus the loss of the year less the part carried back; unknown
     // on a year @kledg/law holds no rule for. The deficit of the year does not depend on the opening, known or not.
     const rolled =
-      textInForce(Cgi209, y.endDate) === null
+      textInForce(Cgi_209, y.endDate) === null
         ? null
-        : Cgi209.suiviDesDeficits({
+        : Cgi_209.suiviDesDeficits({
             dateAppreciationIn: date(y.endDate),
             deficitsALOuvertureIn: money(opening ?? 0),
             deficitsTransferesIn: money(typedLines.transferredDeficitsCents),
@@ -1214,7 +1215,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const acomptesPaid = parseList(AcomptePaidSchema, row?.acomptesPaid)
   // The acomptes the books show: the debits of 444 of the year, less the balance of the year before paid during it (the
   // credit opening of 444) and the carry-back claim booked to 444 (debit 444, credit 699, PCG art. 1214-44)
-  const carryBackBookedCents = Math.max(-sumWhere(accounts, (code) => code.startsWith(String(impotSurLesBenefices({}).compteDuReportEnArriere))), 0)
+  const carryBackBookedCents = Math.max(-sumWhere(accounts, (code) => code.startsWith(String(Pcg_1214_44.impotSurLesBenefices({}).compteDuReportEnArriere))), 0)
   const openingCreditCents = Math.max(cents(opening444._sum.credit) - cents(opening444._sum.debit), 0)
   const acomptesBookedCents = Math.max(cents(booked444._sum.debit) - openingCreditCents - carryBackBookedCents, 0)
   const paidFrom: 'recorded' | 'books' = acomptesPaid.length > 0 ? 'recorded' : 'books'
@@ -1321,7 +1322,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     // 6954 « Impôts dus à l'étranger » (PCG art. 1121-1, `pcgAccount` through `listedAccount`)
     foreignTaxCents: sumWhere(accounts, (code) => code.startsWith(FOREIGN_TAX_ACCOUNT)),
     // 698 « Intégration fiscale » (PCG art. 1221-69, `Pcg_1221_69.integrationFiscale`)
-    taxGroupCents: sumWhere(accounts, (code) => code.startsWith(String(integrationFiscale({ natureIn: TaxGroupNature.Charge(UNIT) }).compte))),
+    taxGroupCents: sumWhere(accounts, (code) => code.startsWith(String(Pcg_1221_69.integrationFiscale({ natureIn: Pcg_1221_69.Nature.Charge(UNIT) }).compte))),
     acomptes: { recordedCents: paidCents, bookedCents: acomptesBookedCents },
     nonProfessionalAssets: nonProfessionalAssetsTest({ endDate: fy.endDate, accounts, rentsIn706: context.company.legalType === 'SCI' }),
     nonProfessionalAssetsTax: assetsTax,
@@ -1431,7 +1432,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     charge,
     filing,
     notFromTheBooks: notFromTheBooks(fy.endDate),
-    sources: sourcesFor(regime),
+    sources: sourcesFor(regime, fy.endDate),
   }
   return { view, fiscalYear: fy, nextFiscalYear: nextFy }
 }

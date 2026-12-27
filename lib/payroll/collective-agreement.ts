@@ -13,32 +13,33 @@
  * integer cents.
  */
 
-import * as Ccn15 from '@kledg/law/Idcc1486_ccn_1987_15'
-import * as Ccn18 from '@kledg/law/Idcc1486_ccn_1987_18'
-import * as Ccn19 from '@kledg/law/Idcc1486_ccn_1987_19'
-import * as Ccn42 from '@kledg/law/Idcc1486_ccn_4_2'
-import * as Ccn45 from '@kledg/law/Idcc1486_ccn_4_5'
-import * as Missions from '@kledg/law/Idcc1486_duree_travail_3_1'
-import * as Forfait from '@kledg/law/Idcc1486_duree_travail_4_4'
-import * as Etam from '@kledg/law/Idcc1486_salaires_etam'
-import * as Ic from '@kledg/law/Idcc1486_salaires_ingenieurs_et_cadres'
-import * as Hcr from '@kledg/law/Idcc1979_salaires_grille'
-import * as Alim from '@kledg/law/Idcc2216_salaires_grille'
+import * as Idcc1486_ccn_1987_15 from '@kledg/law/Idcc1486_ccn_1987_15'
+import * as Idcc1486_ccn_1987_18 from '@kledg/law/Idcc1486_ccn_1987_18'
+import * as Idcc1486_ccn_1987_19 from '@kledg/law/Idcc1486_ccn_1987_19'
+import * as Idcc1486_ccn_4_2 from '@kledg/law/Idcc1486_ccn_4_2'
+import * as Idcc1486_ccn_4_5 from '@kledg/law/Idcc1486_ccn_4_5'
+import * as Idcc1486_duree_travail_3_1 from '@kledg/law/Idcc1486_duree_travail_3_1'
+import * as Idcc1486_duree_travail_4_4 from '@kledg/law/Idcc1486_duree_travail_4_4'
+import * as Idcc1486_salaires_etam from '@kledg/law/Idcc1486_salaires_etam'
+import * as Idcc1486_salaires_ingenieurs_et_cadres from '@kledg/law/Idcc1486_salaires_ingenieurs_et_cadres'
+import * as Idcc1979_salaires_grille from '@kledg/law/Idcc1979_salaires_grille'
+import * as Idcc2216_salaires_grille from '@kledg/law/Idcc2216_salaires_grille'
 import * as Travail_d3231_5 from '@kledg/law/Travail_d3231_5'
 import * as Travail_l1234_9 from '@kledg/law/Travail_l1234_9'
 import * as Travail_r1234_2 from '@kledg/law/Travail_r1234_2'
 import * as Travail_r1234_4 from '@kledg/law/Travail_r1234_4'
-import { UNIT, cents, date, integer, money, textInForce, type Decimal, type Versioned } from '@kledg/law/valeurs'
+import { UNIT, cents, date, integer, money, textInForce, type Versioned, decimalOf } from '@kledg/law/valeurs'
 import { textSource, type TextSource } from '@/lib/law/text-source'
 import { minimumWage } from '@/lib/payroll/minimum-wage'
 import { socialSecurityCeiling } from '@/lib/payroll/social-security-ceiling'
 import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
+import { LEGIFRANCE } from '@/lib/law/unheld-texts'
 
 /** IDCC of the DSN for an employer without collective agreement (S21.G00.40.017). */
 export const NO_AGREEMENT = '9999'
 
 /** The page of KALI that lists the agreements by IDCC, for an agreement Kledg does not hold. */
-export const KALI_IDCC_LIST_URL = 'https://www.legifrance.gouv.fr/liste/idcc'
+export const KALI_IDCC_LIST_URL = LEGIFRANCE.kaliIdccList
 
 export const WORKING_TIME_ARRANGEMENTS = ['standard', 'missions', 'forfait-jours'] as const
 export type WorkingTimeArrangement = (typeof WORKING_TIME_ARRANGEMENTS)[number]
@@ -83,7 +84,7 @@ function firstFrom(versions: readonly Versions[]): string | null {
   return days.length ? days.reduce((a, b) => (b < a ? b : a)) : null
 }
 
-// LAW-IN-KLEDG: the agreements Kledg holds (C. trav. art. L2261-2), their name, their text on KALI (KALICONT), the
+// PRODUCT: the agreements Kledg holds (C. trav. art. L2261-2), their name, their text on KALI (KALICONT), the
 // classification fields of their grid, and the modules of each clause: IDCC 1486 (Syntec: salaires minimaux, CCN
 // art. 15, 18, 19 of 1987 and 4.2, 4.5 of the avenant n° 46, accord du 22 juin 1999 chap. II art. 3 and 4.4), IDCC
 // 1979 (HCR: salaires) and IDCC 2216 (commerce alimentaire: salaires). The spans come from the modules' versions.
@@ -91,16 +92,16 @@ const AGREEMENTS: readonly { idcc: string; name: string; url: string; period: 'm
   {
     idcc: '1486',
     name: "Bureaux d'études techniques, cabinets d'ingénieurs-conseils et sociétés de conseils (Syntec)",
-    url: 'https://www.legifrance.gouv.fr/conv_coll/id/KALICONT000005635173',
+    url: LEGIFRANCE.kaliIdcc1486,
     period: 'month',
     fields: ['category', 'coefficient', 'arrangement'],
-    minimumWage: [Etam.versions, Ic.versions],
-    notice: [Ccn15.versions, Ccn42.versions],
-    dismissal: [Ccn19.versions, Ccn45.versions],
-    workingTime: [Missions.versions, Forfait.versions],
+    minimumWage: [Idcc1486_salaires_etam.versions, Idcc1486_salaires_ingenieurs_et_cadres.versions],
+    notice: [Idcc1486_ccn_1987_15.versions, Idcc1486_ccn_4_2.versions],
+    dismissal: [Idcc1486_ccn_1987_19.versions, Idcc1486_ccn_4_5.versions],
+    workingTime: [Idcc1486_duree_travail_3_1.versions, Idcc1486_duree_travail_4_4.versions],
   },
-  { idcc: '1979', name: 'Hôtels, cafés, restaurants (HCR)', url: 'https://www.legifrance.gouv.fr/conv_coll/id/KALICONT000005635534', period: 'hour', fields: ['level', 'echelon'], minimumWage: [Hcr.versions], notice: [], dismissal: [], workingTime: [] },
-  { idcc: '2216', name: 'Commerce de détail et de gros à prédominance alimentaire', url: 'https://www.legifrance.gouv.fr/conv_coll/id/KALICONT000005635085', period: 'month', fields: ['level', 'welcomePeriod'], minimumWage: [Alim.versions], notice: [], dismissal: [], workingTime: [] },
+  { idcc: '1979', name: 'Hôtels, cafés, restaurants (HCR)', url: LEGIFRANCE.kaliIdcc1979, period: 'hour', fields: ['level', 'echelon'], minimumWage: [Idcc1979_salaires_grille.versions], notice: [], dismissal: [], workingTime: [] },
+  { idcc: '2216', name: 'Commerce de détail et de gros à prédominance alimentaire', url: LEGIFRANCE.kaliIdcc2216, period: 'month', fields: ['level', 'welcomePeriod'], minimumWage: [Idcc2216_salaires_grille.versions], notice: [], dismissal: [], workingTime: [] },
 ]
 
 const HELD: readonly HeldAgreement[] = AGREEMENTS.map((a) => ({
@@ -168,7 +169,6 @@ export function classificationOf(row: {
 }
 
 /** A Catala decimal (an exact fraction) as a number. */
-const num = (d: Decimal): number => Number(d.num) / Number(d.den)
 
 /** The version of `module` in force on `asOf` and its page under `label`, or null that day. */
 function inForce(module: Module, label: string, asOf: string): { version: string; sources: TextSource[] } | null {
@@ -206,16 +206,16 @@ function gridMinimum(held: HeldAgreement, c: ContractClassification, asOf: strin
   let text: { version: string; sources: TextSource[] } | null
   if (held.idcc === '1486') {
     const ic = c.category === 'ic'
-    const mod = ic ? Ic : Etam
-    r = Ic.salaireMinimalDeLaCategorie({ dateAppreciationIn: day, categorieIn: ic ? Ic.Categorie.IngenieurOuCadre(UNIT) : Ic.Categorie.Etam(UNIT), coefficientIn: integer(c.coefficient ?? 0, 'coefficient'), remunerationIn: pay })
+    const mod = ic ? Idcc1486_salaires_ingenieurs_et_cadres : Idcc1486_salaires_etam
+    r = Idcc1486_salaires_ingenieurs_et_cadres.salaireMinimalDeLaCategorie({ dateAppreciationIn: day, categorieIn: ic ? Idcc1486_salaires_ingenieurs_et_cadres.Categorie.IngenieurOuCadre(UNIT) : Idcc1486_salaires_ingenieurs_et_cadres.Categorie.Etam(UNIT), coefficientIn: integer(c.coefficient ?? 0, 'coefficient'), remunerationIn: pay })
     text = inForce(mod, `IDCC 1486, salaires minimaux hiérarchiques, grille ${ic ? 'ingénieurs et cadres' : 'ETAM'}`, asOf)
   } else if (held.idcc === '1979') {
-    r = Hcr.salaireMinimal({ dateAppreciationIn: day, niveauIn: integer(c.level ?? 0, 'level'), echelonIn: integer(c.echelon ?? 0, 'echelon'), remunerationIn: pay })
-    text = inForce(Hcr, 'IDCC 1979, avenant relatif aux salaires, art. 2', asOf)
+    r = Idcc1979_salaires_grille.salaireMinimal({ dateAppreciationIn: day, niveauIn: integer(c.level ?? 0, 'level'), echelonIn: integer(c.echelon ?? 0, 'echelon'), remunerationIn: pay })
+    text = inForce(Idcc1979_salaires_grille, 'IDCC 1979, avenant relatif aux salaires, art. 2', asOf)
   } else {
-    const a = Alim.salaireMinimal({ dateAppreciationIn: day, niveauIn: integer(c.level ?? 0, 'level'), periodeDAccueilIn: c.welcomePeriod, remunerationIn: pay })
+    const a = Idcc2216_salaires_grille.salaireMinimal({ dateAppreciationIn: day, niveauIn: integer(c.level ?? 0, 'level'), periodeDAccueilIn: c.welcomePeriod, remunerationIn: pay })
     r = { ...a, classificationConnue: a.classificationConnue && !a.horsGrille }
-    text = inForce(Alim, 'IDCC 2216, avenant relatif aux salaires, art. 2', asOf)
+    text = inForce(Idcc2216_salaires_grille, 'IDCC 2216, avenant relatif aux salaires, art. 2', asOf)
   }
   if (!r.applicable || !r.classificationConnue || !text) return null
   const minimumCents = cents(r.salaireMinimal)
@@ -281,16 +281,16 @@ function workingTimePayFloor(arrangement: Exclude<WorkingTimeArrangement, 'stand
   const pay = money(annualPayCents, 'annualPayCents')
   if (arrangement === 'missions') {
     // The floor of "réalisation de missions" must also reach the plafond annuel de la sécurité sociale of the day.
-    const text = inForce(Missions, `${SYNTEC_1999}3`, asOf)
-    const r = Missions.plancherDuJour({ dateAppreciationIn: day, salaireMinimalMensuelIn: monthly, remunerationAnnuelleIn: pay })
+    const text = inForce(Idcc1486_duree_travail_3_1, `${SYNTEC_1999}3`, asOf)
+    const r = Idcc1486_duree_travail_3_1.plancherDuJour({ dateAppreciationIn: day, salaireMinimalMensuelIn: monthly, remunerationAnnuelleIn: pay })
     if (!r.applicable || !text) return null
     const ceilingSources = socialSecurityCeiling(asOf)?.sources ?? []
     return { rate: cents(r.plancherConventionnel) / (12 * minimum.minimumCents), ceilingCents: cents(r.plafondAnnuelSecuriteSociale), floorCents: cents(r.plancher), compliant: r.conforme, version: text.version, sources: [...text.sources, ...minimum.sources.slice(0, 1), ...ceilingSources] }
   }
-  const text = inForce(Forfait, `${SYNTEC_1999}4.4`, asOf)
-  const r = Forfait.plancherForfaitJours({ dateAppreciationIn: day, salaireMinimalMensuelIn: monthly, position2_3In: c.category === 'ic' && c.coefficient === 150, remunerationAnnuelleIn: pay })
+  const text = inForce(Idcc1486_duree_travail_4_4, `${SYNTEC_1999}4.4`, asOf)
+  const r = Idcc1486_duree_travail_4_4.plancherForfaitJours({ dateAppreciationIn: day, salaireMinimalMensuelIn: monthly, position2_3In: c.category === 'ic' && c.coefficient === 150, remunerationAnnuelleIn: pay })
   if (!r.applicable || !text) return null
-  return { rate: num(r.taux), ceilingCents: null, floorCents: cents(r.plancher), compliant: r.conforme, version: text.version, sources: [...text.sources, ...minimum.sources.slice(0, 1)] }
+  return { rate: decimalOf(r.taux), ceilingCents: null, floorCents: cents(r.plancher), compliant: r.conforme, version: text.version, sources: [...text.sources, ...minimum.sources.slice(0, 1)] }
 }
 
 /** What the payslip says of the agreement of the contract. */
@@ -466,15 +466,15 @@ export function agreementNotice(input: {
 
 /** IDCC 1486: the notice in months on `asOf`, or null on a day no article holds. */
 function syntecNotice(c: ContractClassification, asOf: string, seniorityMonths: number, noNotice: boolean) {
-  const r = Ccn42.dureeDuPreavisDuJour({
+  const r = Idcc1486_ccn_4_2.dureeDuPreavisDuJour({
     dateAppreciationIn: date(asOf),
-    categorieIn: c.category === 'ic' ? Ccn42.Categorie.IngenieurOuCadre(UNIT) : Ccn42.Categorie.Etam(UNIT),
+    categorieIn: c.category === 'ic' ? Idcc1486_ccn_4_2.Categorie.IngenieurOuCadre(UNIT) : Idcc1486_ccn_4_2.Categorie.Etam(UNIT),
     coefficientIn: integer(c.coefficient ?? 0, 'coefficient'),
     ancienneteMoisIn: integer(seniorityMonths, 'seniorityMonths'),
     sansPreavisIn: noNotice,
   })
   if (!r.applicable) return null
-  const text = r.article.tag === 'Article4_2' ? inForce(Ccn42, `${SYNTEC_2023}4.2`, asOf) : inForce(Ccn15, `${SYNTEC_1987}15`, asOf)
+  const text = r.article.tag === 'Article4_2' ? inForce(Idcc1486_ccn_4_2, `${SYNTEC_2023}4.2`, asOf) : inForce(Idcc1486_ccn_1987_15, `${SYNTEC_1987}15`, asOf)
   return text ? { noticeDue: r.preavisDu, months: Number(r.dureeMois), ...text } : null
 }
 
@@ -507,9 +507,9 @@ export interface ConventionalDismissal {
  * legal indemnity (C. trav. art. R1234-4).
  */
 function syntecDismissal(c: ContractClassification, asOf: string, seniorityMonths: number, last12MonthsCents: number, months: number, last3MonthsCents: number, seriousMisconduct: boolean) {
-  const r = Ccn45.indemniteDuJour({
+  const r = Idcc1486_ccn_4_5.indemniteDuJour({
     dateAppreciationIn: date(asOf),
-    categorieIn: c.category === 'ic' ? Ccn45.Categorie.IngenieurOuCadre(UNIT) : Ccn45.Categorie.Etam(UNIT),
+    categorieIn: c.category === 'ic' ? Idcc1486_ccn_4_5.Categorie.IngenieurOuCadre(UNIT) : Idcc1486_ccn_4_5.Categorie.Etam(UNIT),
     ancienneteMoisIn: integer(seniorityMonths, 'seniorityMonths'),
     anneesPleinesIn: integer(Math.floor(seniorityMonths / 12), 'fullYears'),
     moisCompletsIn: integer(seniorityMonths % 12, 'extraMonths'),
@@ -522,13 +522,13 @@ function syntecDismissal(c: ContractClassification, asOf: string, seniorityMonth
   if (!r.applicable) return null
   const referenceText = inForce(Travail_r1234_4, `${CT}R1234-4`, asOf)
   const article45 = r.article.tag === 'Article4_5'
-  const text = article45 ? inForce(Ccn45, `${SYNTEC_2023}4.5`, asOf) : inForce(Ccn19, `${SYNTEC_1987}19`, asOf)
+  const text = article45 ? inForce(Idcc1486_ccn_4_5, `${SYNTEC_2023}4.5`, asOf) : inForce(Idcc1486_ccn_1987_19, `${SYNTEC_1987}19`, asOf)
   if (!text) return null
   const legalCents = cents(r.indemniteLegale)
   const legal = !article45 && legalCents > 0
   return {
     due: r.due,
-    monthsOfPay: num(r.moisDeRemuneration),
+    monthsOfPay: decimalOf(r.moisDeRemuneration),
     conventionalCents: cents(r.indemniteConventionnelle),
     legalCents,
     indemnityCents: cents(r.indemnite),
@@ -537,7 +537,7 @@ function syntecDismissal(c: ContractClassification, asOf: string, seniorityMonth
       ? [...text.sources, ...(referenceText?.sources ?? [])]
       : [
           ...text.sources,
-          ...[textSource(`${SYNTEC_1987}18`, Ccn18, asOf)].filter((x) => x !== null),
+          ...[textSource(`${SYNTEC_1987}18`, Idcc1486_ccn_1987_18, asOf)].filter((x) => x !== null),
           ...(inForce(Travail_l1234_9, `${CT}L1234-9`, asOf)?.sources ?? []),
           ...(legal ? [...(inForce(Travail_r1234_2, `${CT}R1234-2`, asOf)?.sources ?? []), ...(referenceText?.sources ?? [])] : []),
         ],

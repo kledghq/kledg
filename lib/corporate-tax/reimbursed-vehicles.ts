@@ -19,8 +19,8 @@
  *   law-missing.ts `companyBorneMinorationSplit`.
  */
 
-import * as CibsL421110 from '@kledg/law/Cibs_l421_110'
-import * as CibsL421111 from '@kledg/law/Cibs_l421_111'
+import * as Cibs_l421_110 from '@kledg/law/Cibs_l421_110'
+import * as Cibs_l421_111 from '@kledg/law/Cibs_l421_111'
 import { cents, date, integer, money, percentOf } from '@kledg/law/valeurs'
 import { textSources, type TextSource } from '@/lib/law/text-source'
 import { companyBorneMinorationSplit } from './law-missing'
@@ -29,8 +29,8 @@ import { mulDivRound } from './rules'
 /** The share of the taxes of a reimbursed vehicle for `yearlyKm` kilometres of its user in `year`; null when the law holds no rule that year (before 2022). */
 export function reimbursedShare(year: number, yearlyKm: number): { percent: number; sources: TextSource[] } | null {
   const asOf = `${year}-12-31`
-  const law = CibsL421110.pourcentage({ dateAppreciationIn: date(asOf), distanceAnnuelleIn: integer(yearlyKm, 'yearlyKm') })
-  return law.applicable ? { percent: percentOf(law.pourcentage), sources: textSources(asOf, [['CIBS, art. L421-110', CibsL421110]]) } : null
+  const law = Cibs_l421_110.pourcentage({ dateAppreciationIn: date(asOf), distanceAnnuelleIn: integer(yearlyKm, 'yearlyKm') })
+  return law.applicable ? { percent: percentOf(law.pourcentage), sources: textSources(asOf, [['CIBS, art. L421-110', Cibs_l421_110]]) } : null
 }
 
 /** A tax of the year weighted by the share (cents, rounded half away from zero). */
@@ -50,9 +50,9 @@ export interface ReimbursedMinoration {
 export function reimbursedMinoration(year: number, taxes: { co2Cents: number; pollutantsCents: number }): ReimbursedMinoration | null {
   const cumulatedCents = taxes.co2Cents + taxes.pollutantsCents
   const asOf = `${year}-12-31`
-  const law = CibsL421111.minoration({ dateAppreciationIn: date(asOf), montantCumuleIn: money(cumulatedCents, 'cumulatedTaxesCents') })
+  const law = Cibs_l421_111.minoration({ dateAppreciationIn: date(asOf), montantCumuleIn: money(cumulatedCents, 'cumulatedTaxesCents') })
   if (!law.applicable) return null
   const reduction = cumulatedCents - cents(law.montantDu)
   const split = companyBorneMinorationSplit({ ...taxes, minorationCents: reduction })
-  return { cumulatedCents, minorationCents: cents(law.minoration), co2Cents: split.co2Cents, pollutantsCents: split.pollutantsCents, sources: textSources(asOf, [['CIBS, art. L421-111', CibsL421111]]) }
+  return { cumulatedCents, minorationCents: cents(law.minoration), co2Cents: split.co2Cents, pollutantsCents: split.pollutantsCents, sources: textSources(asOf, [['CIBS, art. L421-111', Cibs_l421_111]]) }
 }

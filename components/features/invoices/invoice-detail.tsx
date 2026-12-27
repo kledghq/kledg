@@ -19,9 +19,9 @@ import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-wit
 import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate } from '@/lib/invoices/amounts'
 import { VAT_PENDING_PREFIX } from '@/lib/liasse/vat'
-import type { Moment } from '@kledg/law/Cgi_269'
-import { exigibilite, OperationExigibilite } from '@kledg/law/Ordonnance_2025_1247_49'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import type * as Cgi_269 from '@kledg/law/Cgi_269'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { date, optional, UNIT } from '@kledg/law/valeurs'
 import { INVOICE_STATUS_LABELS, INVOICE_STATUS_TONES, type InvoiceStatus } from '@/lib/invoices/status'
 import { WriteOffDialog } from './write-off-dialog'
@@ -113,7 +113,7 @@ async function send(url: string, method: string, body?: unknown, fallback = 'L�
   return response.status === 204 ? null : response.json()
 }
 
-const DUE_MOMENT: Record<Moment['tag'], string> = {
+const DUE_MOMENT: Record<Cgi_269.Moment['tag'], string> = {
   FaitGenerateur: 'à la réalisation de la prestation',
   Encaissement: 'à l’encaissement',
   Debit: 'à la facturation',
@@ -128,11 +128,11 @@ const DUE_MOMENT: Record<Moment['tag'], string> = {
  * the collected VAT of the list (PCG art. 1214-44).
  */
 function servicesVatNote(day: string): string {
-  const r = exigibilite({ dateAppreciationIn: date(day), operationIn: OperationExigibilite.Prestation(UNIT), optionDebitsIn: false })
+  const r = Ordonnance_2025_1247_49.exigibilite({ dateAppreciationIn: date(day), operationIn: Ordonnance_2025_1247_49.OperationExigibilite.Prestation(UNIT), optionDebitsIn: false })
   const cibs = r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
   if (r.code.tag === 'AucunCode') return 'TVA sur les prestations de services\u00a0: Kledg ne connaît pas sa règle d’exigibilité à cette date. L’option pour les débits se règle sur la page Factures de vente.'
   const dueOn = r.moment.tag
-  const collected = compteDeTaxe({ taxeIn: Taxe.Collectee(UNIT) })
+  const collected = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.Collectee(UNIT) })
   const sources = cibs ? 'CIBS, art. L214-6' : 'CGI, art. 269, 2, c'
   const waiting = dueOn === 'Encaissement' ? ` Sans option, elle attend au compte ${VAT_PENDING_PREFIX} et passe au ${optional(collected.subdivision) ?? collected.compte} quand un règlement est enregistré sur la facture.` : ''
   return `TVA sur les prestations de services\u00a0: exigible ${DUE_MOMENT[dueOn]}, sauf option pour les débits (${sources}).${waiting} L’option se règle sur la page Factures de vente.`

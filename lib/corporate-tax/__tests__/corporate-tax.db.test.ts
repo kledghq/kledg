@@ -22,7 +22,7 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
-import * as Cgi209 from '@kledg/law/Cgi_209'
+import * as Cgi_209 from '@kledg/law/Cgi_209'
 import { cents as lawCents, date, money } from '@kledg/law/valeurs'
 
 const state = await vi.hoisted(async () => {
@@ -348,7 +348,7 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
     })
     const { view } = await load.buildCorporateTax(small.companyId, { fiscalYearId: small.fiscalYearId }, { now: NOW })
     expect(view.deficits.history[0]).toMatchObject({ year: 2025, basis: 'filed', openingCents: k(1_000), imputedCents: 0, createdCents: k(8_000), closingCents: k(9_000) })
-    const rolled = Cgi209.suiviDesDeficits({ dateAppreciationIn: date('2025-12-31'), deficitsALOuvertureIn: money(k(1_000)), deficitsTransferesIn: money(0), deficitsImputesIn: money(0), resultatFiscalIn: money(-k(8_000)), deficitReporteEnArriereIn: money(0) })
+    const rolled = Cgi_209.suiviDesDeficits({ dateAppreciationIn: date('2025-12-31'), deficitsALOuvertureIn: money(k(1_000)), deficitsTransferesIn: money(0), deficitsImputesIn: money(0), resultatFiscalIn: money(-k(8_000)), deficitReporteEnArriereIn: money(0) })
     expect(lawCents(rolled.deficitsALaCloture)).toBe(k(9_000))
     await prisma.corporateTaxReturn.deleteMany({ where: { companyId: small.companyId, fiscalYearId: small.closedFiscalYearId } })
   })

@@ -23,34 +23,35 @@ import {
   type VatType,
 } from './rule-form'
 import { RuleSection } from './rule-section'
-import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
-import { niveauxDeTaux, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, UNIT, optional } from '@kledg/law/valeurs'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { lawToday } from '@/lib/utils/law-format'
+import { bpCut } from '@/lib/law/numbers'
 
 /** The account of a VAT movement (PCG art. 1214-44): the subdivision the article or the list names, else the account. */
-const vatAccount = (taxe: Taxe) => {
-  const accounts = compteDeTaxe({ taxeIn: taxe })
+const vatAccount = (taxe: Pcg_1214_44.Taxe) => {
+  const accounts = Pcg_1214_44.compteDeTaxe({ taxeIn: taxe })
   return String(optional(accounts.subdivision) ?? accounts.compte)
 }
 /** Accounts of the presets: VAT of the list (PCG art. 1214-44), Kledg's sub-account of imports (self-assessed-accounts.ts), banks (art. 1215-51). */
-const COLLECTED = vatAccount(Taxe.Collectee(UNIT))
-const DEDUCTIBLE = vatAccount(Taxe.DeductibleSurAutresBiensEtServices(UNIT))
-const DEDUCTIBLE_ROOT = String(compteDeTaxe({ taxeIn: Taxe.DeductibleSurAutresBiensEtServices(UNIT) }).compte)
-const INTRA_EU_DUE = vatAccount(Taxe.DueIntracommunautaire(UNIT))
+const COLLECTED = vatAccount(Pcg_1214_44.Taxe.Collectee(UNIT))
+const DEDUCTIBLE = vatAccount(Pcg_1214_44.Taxe.DeductibleSurAutresBiensEtServices(UNIT))
+const DEDUCTIBLE_ROOT = String(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.DeductibleSurAutresBiensEtServices(UNIT) }).compte)
+const INTRA_EU_DUE = vatAccount(Pcg_1214_44.Taxe.DueIntracommunautaire(UNIT))
 const IMPORT_DUE = SELF_ASSESSED_DUE_ACCOUNTS.imports.code
-const BANK = String(soldesBancaires({ soldesIn: [] }).compte)
+const BANK = String(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)
 /** Kledg's first bank sub-account. */
 const FIRST_BANK = `${BANK}101`
 
 /** The normal VAT rate of mainland France on `day`, basis points; null on a day no rule is held for. */
 function normalRateBp(day: string): number | null {
   const d = date(day)
-  const levels = niveauxDeTaux({ dateAppreciationIn: d, territoireIn: TerritoireDesTaux.Metropole(UNIT) })
+  const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
-  return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den)
+  return rate === null ? null : bpCut(rate)
 }
 
 /** The normal VAT rate of mainland France today, in percent (CGI art. 278; CIBS art. L213-151 from 2027); undefined when no rule is held. */

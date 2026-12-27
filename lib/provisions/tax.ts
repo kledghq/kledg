@@ -24,7 +24,7 @@
  * and says what it does not know.
  */
 
-import * as Cgi39 from '@kledg/law/Cgi_39'
+import * as Cgi_39 from '@kledg/law/Cgi_39'
 import { cents, date, money, textInForce, UNIT } from '@kledg/law/valeurs'
 import type { ProvisionCategory } from './rules'
 import { parisIsoDay } from '@/lib/utils/date'
@@ -58,18 +58,18 @@ export const TAX_NATURE_LABELS: Record<ProvisionTaxNature, string> = {
   FINES_AND_PENALTIES: 'Amendes et pénalités (non déductible)',
 }
 
-const LAW_NATURE: Record<ProvisionTaxNature, () => Cgi39.NatureProvision> = {
-  PROBABLE_LOSS_OR_CHARGE: () => Cgi39.NatureProvision.PertesOuChargesProbables(UNIT),
-  RETIREMENT: () => Cgi39.NatureProvision.DepartALaRetraite(UNIT),
-  LOSS_ON_CONTRACT_IN_PROGRESS: () => Cgi39.NatureProvision.PertesSurOperationsEnCours(UNIT),
-  UNSOLD_STOCK_MARKETING: () => Cgi39.NatureProvision.CommercialisationDeProduitsEnStock(UNIT),
-  ARTWORK: () => Cgi39.NatureProvision.DepreciationOeuvreDArt(UNIT),
-  LENT_PLEDGED_OR_REPO_SECURITIES: () => Cgi39.NatureProvision.DepreciationTitresPretesEnPensionOuEnGarantie(UNIT),
-  REAL_ESTATE_COMPANY_SHARES: () => Cgi39.NatureProvision.DepreciationTitresDeSocietesAPreponderanceImmobiliere(UNIT),
-  ECONOMIC_REDUNDANCY: () => Cgi39.NatureProvision.LicenciementPourMotifEconomique(UNIT),
-  EXCHANGE_RISK_ON_OPTED_LOANS: () => Cgi39.NatureProvision.RisqueDeChangeDesPretsSurOption(UNIT),
-  INVESTMENT_PROPERTY_IMPAIRMENT: () => Cgi39.NatureProvision.DepreciationImmeublesDePlacement(UNIT),
-  FINES_AND_PENALTIES: () => Cgi39.NatureProvision.SanctionsEtPenalites(UNIT),
+const LAW_NATURE: Record<ProvisionTaxNature, () => Cgi_39.NatureProvision> = {
+  PROBABLE_LOSS_OR_CHARGE: () => Cgi_39.NatureProvision.PertesOuChargesProbables(UNIT),
+  RETIREMENT: () => Cgi_39.NatureProvision.DepartALaRetraite(UNIT),
+  LOSS_ON_CONTRACT_IN_PROGRESS: () => Cgi_39.NatureProvision.PertesSurOperationsEnCours(UNIT),
+  UNSOLD_STOCK_MARKETING: () => Cgi_39.NatureProvision.CommercialisationDeProduitsEnStock(UNIT),
+  ARTWORK: () => Cgi_39.NatureProvision.DepreciationOeuvreDArt(UNIT),
+  LENT_PLEDGED_OR_REPO_SECURITIES: () => Cgi_39.NatureProvision.DepreciationTitresPretesEnPensionOuEnGarantie(UNIT),
+  REAL_ESTATE_COMPANY_SHARES: () => Cgi_39.NatureProvision.DepreciationTitresDeSocietesAPreponderanceImmobiliere(UNIT),
+  ECONOMIC_REDUNDANCY: () => Cgi_39.NatureProvision.LicenciementPourMotifEconomique(UNIT),
+  EXCHANGE_RISK_ON_OPTED_LOANS: () => Cgi_39.NatureProvision.RisqueDeChangeDesPretsSurOption(UNIT),
+  INVESTMENT_PROPERTY_IMPAIRMENT: () => Cgi_39.NatureProvision.DepreciationImmeublesDePlacement(UNIT),
+  FINES_AND_PENALTIES: () => Cgi_39.NatureProvision.SanctionsEtPenalites(UNIT),
 }
 
 /** What Kledg knows of one allowance, as Cgi_39.provisionDeductible takes it (amounts in cents, 0 when not known). */
@@ -92,7 +92,7 @@ const positiveMoney = (amountCents: number, name: string) => {
 /** Cgi_39.provisionDeductible on `asOf`: the deductible and non-deductible parts of the allowance, in cents. */
 function deductibleOf(asOf: string, nature: ProvisionTaxNature, a: Allowance): { deductibleCents: number; nonDeductibleCents: number } {
   inForce39(asOf)
-  const r = Cgi39.provisionDeductible({
+  const r = Cgi_39.provisionDeductible({
     dateAppreciationIn: date(asOf),
     natureIn: LAW_NATURE[nature](),
     dotationIn: positiveMoney(a.allowanceCents, 'allowanceCents'),
@@ -181,7 +181,7 @@ export interface ProvisionTaxYear {
 }
 
 function inForce39(asOf: string): void {
-  if (textInForce(Cgi39, asOf) === null) throw new RangeError(`No rule on the deductibility of provisions on ${asOf}`)
+  if (textInForce(Cgi_39, asOf) === null) throw new RangeError(`No rule on the deductibility of provisions on ${asOf}`)
 }
 
 /** Non-deductible part of one allowance of a provision whose nature is not judged on a set. */
@@ -271,7 +271,7 @@ export function provisionTaxOfYear(records: readonly ProvisionTaxRecord[], closi
       let nonTaxable = 0
       if (m.repriseCents > 0) {
         inForce39(c)
-        nonTaxable = cents(Cgi39.repriseDeProvision({ dateAppreciationIn: date(c), repriseIn: positiveMoney(m.repriseCents, 'reversalCents'), partNonAdmiseIn: positiveMoney(before, 'nonDeductibleCents') }).repriseNonImposable)
+        nonTaxable = cents(Cgi_39.repriseDeProvision({ dateAppreciationIn: date(c), repriseIn: positiveMoney(m.repriseCents, 'reversalCents'), partNonAdmiseIn: positiveMoney(before, 'nonDeductibleCents') }).repriseNonImposable)
       }
       const added = nonDeductible.get(r.id) ?? 0
       outstanding.set(r.id, before - nonTaxable + added)

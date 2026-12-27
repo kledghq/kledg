@@ -28,11 +28,11 @@
  * produits exceptionnels; 444 État, impôts sur les bénéfices.
  */
 
-import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
-import { changementALInitiative } from '@kledg/law/Pcg_122_2'
-import { traitementDuChangementDeMethode, type Imputation } from '@kledg/law/Pcg_122_3'
-import { changementDEstimation } from '@kledg/law/Pcg_122_5'
-import { correctionDErreur } from '@kledg/law/Pcg_122_6'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
+import * as Pcg_122_2 from '@kledg/law/Pcg_122_2'
+import * as Pcg_122_3 from '@kledg/law/Pcg_122_3'
+import * as Pcg_122_5 from '@kledg/law/Pcg_122_5'
+import * as Pcg_122_6 from '@kledg/law/Pcg_122_6'
 import { cents, money } from '@kledg/law/valeurs'
 import { listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 
@@ -107,7 +107,7 @@ export const CHANGE_SOURCES: Record<ChangeKind, string> = {
 }
 
 /** Kledg's treatment for where PCG art. 122-3 books the effect of a method change (`Pcg_122_3.Imputation`). */
-const TREATMENT_OF_IMPUTATION: Record<Imputation['tag'], ChangeTreatment> = {
+const TREATMENT_OF_IMPUTATION: Record<Pcg_122_3.Imputation['tag'], ChangeTreatment> = {
   ReportANouveau: 'EQUITY',
   ResultatHorsResultatCourant: 'RESULT',
   AucuneALOuverture: 'PROSPECTIVE',
@@ -115,11 +115,11 @@ const TREATMENT_OF_IMPUTATION: Record<Imputation['tag'], ChangeTreatment> = {
 
 /** The treatment of a method change by its effect at the opening (PCG art. 122-3, `Pcg_122_3.traitementDuChangementDeMethode`). */
 const methodTreatment = (c: { openingEffectComputable: boolean; taxRulesRequireResult?: boolean }): ChangeTreatment =>
-  TREATMENT_OF_IMPUTATION[traitementDuChangementDeMethode({ effetALOuvertureCalculableIn: c.openingEffectComputable, reglesFiscalesImposentLeResultatIn: c.taxRulesRequireResult ?? false, effetAvantImpotIn: money(0), impotIn: money(0) }).imputation.tag]
+  TREATMENT_OF_IMPUTATION[Pcg_122_3.traitementDuChangementDeMethode({ effetALOuvertureCalculableIn: c.openingEffectComputable, reglesFiscalesImposentLeResultatIn: c.taxRulesRequireResult ?? false, effetAvantImpotIn: money(0), impotIn: money(0) }).imputation.tag]
 
 /** The treatment of an error correction (PCG art. 122-6, `Pcg_122_6.correctionDErreur`): equity when it corrects an entry booked there, else the result. */
 const errorTreatment = (correctsEquityEntry: boolean): ChangeTreatment =>
-  correctionDErreur({ ecritureImputeeSurLesCapitauxPropresIn: correctsEquityEntry, significativeIn: true }).comptabilisation.tag === 'CapitauxPropres' ? 'EQUITY' : 'RESULT'
+  Pcg_122_6.correctionDErreur({ ecritureImputeeSurLesCapitauxPropresIn: correctsEquityEntry, significativeIn: true }).comptabilisation.tag === 'CapitauxPropres' ? 'EQUITY' : 'RESULT'
 
 /**
  * The cases of each kind the form offers, the usual one first: for a method
@@ -142,12 +142,12 @@ function treatmentsOf(kind: ChangeKind): (ChangeTreatment | null)[] {
     case 'REGULATION_CHANGE':
       return METHOD_CASES.map(methodTreatment)
     case 'METHOD_CHANGE': {
-      const q = changementALInitiative({ choixEntreMethodesConformesIn: true, meilleureInformationFinanciereIn: true, remetEnCauseUneMeilleureMethodeIn: false, operationsNouvellesOuNonSignificativesIn: false }).qualification.tag
+      const q = Pcg_122_2.changementALInitiative({ choixEntreMethodesConformesIn: true, meilleureInformationFinanciereIn: true, remetEnCauseUneMeilleureMethodeIn: false, operationsNouvellesOuNonSignificativesIn: false }).qualification.tag
       if (q === 'ChangementDeMethodeRefuse') return [null]
       return q === 'ChangementDEstimation' ? ['PROSPECTIVE'] : METHOD_CASES.map(methodTreatment)
     }
     case 'ESTIMATE_CHANGE': {
-      const r = changementDEstimation({ donneesAnterieuresManifestementErroneesIn: false })
+      const r = Pcg_122_5.changementDEstimation({ donneesAnterieuresManifestementErroneesIn: false })
       if (r.qualification.tag === 'CorrectionDErreur') return [errorTreatment(false)]
       // Art. 122-5: a change of estimate is prospective (`prospectif`), on the fiscal year and the following ones
       return ['PROSPECTIVE']
@@ -202,7 +202,7 @@ export interface ChangeEntryLine {
 
 /** The label of an account of the list of PCG art. 1121-1 on `asOf` (`Pcg_1131_1.compteDivisionnaire`). */
 export function pcgLabel(code: string, asOf: string): string {
-  const law = compteDivisionnaire(subdivisionIn(code, asOf))
+  const law = Pcg_1131_1.compteDivisionnaire(subdivisionIn(code, asOf))
   const label = law.applicable && law.dansLaListe ? listLabel(code) : null
   if (label === null) throw new Error(`Kledg ne connaît pas le compte ${code} de la liste du PCG (art. 1121-1) le ${asOf}.`)
   return label
@@ -215,14 +215,14 @@ export function pcgLabel(code: string, asOf: string): string {
  * better method).
  */
 export function referenceMethodReversible(): boolean {
-  const law = changementALInitiative({ choixEntreMethodesConformesIn: true, meilleureInformationFinanciereIn: false, remetEnCauseUneMeilleureMethodeIn: true, operationsNouvellesOuNonSignificativesIn: false })
+  const law = Pcg_122_2.changementALInitiative({ choixEntreMethodesConformesIn: true, meilleureInformationFinanciereIn: false, remetEnCauseUneMeilleureMethodeIn: true, operationsNouvellesOuNonSignificativesIn: false })
   return law.qualification.tag !== 'ChangementDeMethodeRefuse'
 }
 
 /** The impact after tax, the tax (positive) going against the impact (PCG art. 122-3, `Pcg_122_3.traitementDuChangementDeMethode`). */
 export function netImpactCents(impactCents: number, taxCents: number): number {
   const signedTax = impactCents >= 0 ? taxCents : -taxCents
-  const law = traitementDuChangementDeMethode({ effetALOuvertureCalculableIn: true, reglesFiscalesImposentLeResultatIn: false, effetAvantImpotIn: money(impactCents), impotIn: money(signedTax) })
+  const law = Pcg_122_3.traitementDuChangementDeMethode({ effetALOuvertureCalculableIn: true, reglesFiscalesImposentLeResultatIn: false, effetAvantImpotIn: money(impactCents), impotIn: money(signedTax) })
   if (law.application.tag !== 'Retrospective') throw new Error('Impact après impôt non calculé (PCG art. 122-3).')
   return cents(law.impactApresImpot)
 }

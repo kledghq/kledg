@@ -28,7 +28,7 @@ import { UNIT, date, money, percentOf, textInForce, type Versioned } from '@kled
 import { socialSecurityCeiling } from '@/lib/payroll/social-security-ceiling'
 import { selfEmployedDividendThresholdPercent } from '@/lib/remuneration/dividend-share'
 import { formatBp, formatEuros, formatPercent, lawToday } from '@/lib/utils/law-format'
-import * as Cgi219 from '@kledg/law/Cgi_219'
+import * as Cgi_219 from '@kledg/law/Cgi_219'
 import { corporateTaxRatesQuery } from '@/lib/corporate-tax/rules'
 
 /** Two decimals at most: 12,345 % is refused, never rounded to 1 235 basis points. */
@@ -39,8 +39,8 @@ const percent = percentInput
  * itself applies those of its fiscal year, and its result gives the rates it applied).
  */
 function remunerationFigures(asOf: string) {
-  if (textInForce(Cgi219, asOf) === null) throw new Error(`CGI art. 219: aucune règle de @kledg/law au ${asOf}`)
-  const is = Cgi219.impotSurLesSocietes(corporateTaxRatesQuery(asOf))
+  if (textInForce(Cgi_219, asOf) === null) throw new Error(`CGI art. 219: aucune règle de @kledg/law au ${asOf}`)
+  const is = Cgi_219.impotSurLesSocietes(corporateTaxRatesQuery(asOf))
   const held = (module: Versioned<string>, rule: string) => {
     if (!textInForce(module, asOf)) throw new Error(`${rule}: aucune règle de @kledg/law au ${asOf}`)
   }

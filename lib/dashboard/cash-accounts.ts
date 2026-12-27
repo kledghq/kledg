@@ -1,4 +1,4 @@
-import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { roleAccount } from '@/lib/accounting/pcg-labels'
@@ -20,7 +20,7 @@ function parisToday(): string {
  */
 export function cashAccountPrefixes(asOf: string = parisToday()): readonly string[] {
   const day = date(asOf)
-  const otherFinancialBodies = roleAccount(compteDuRole({ dateAppreciationIn: day, roleIn: Role.AutresOrganismesFinanciers(UNIT) }), () =>
+  const otherFinancialBodies = roleAccount(Pcg_1121_1.compteDuRole({ dateAppreciationIn: day, roleIn: Pcg_1121_1.Role.AutresOrganismesFinanciers(UNIT) }), () =>
     Pcg2019_932_1.compteDuRole({ dateAppreciationIn: day, roleIn: Pcg2019_932_1.Role.AutresOrganismesFinanciers(UNIT) }),
   )
   if (!otherFinancialBodies) {

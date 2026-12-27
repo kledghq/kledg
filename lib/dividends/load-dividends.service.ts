@@ -8,9 +8,9 @@
 
 import { z } from 'zod'
 import type { TextSource } from '@/lib/law/text-source'
-import { dividendesAPayer, Origine } from '@kledg/law/Pcg_1214_45'
+import * as Pcg_1214_45 from '@kledg/law/Pcg_1214_45'
 import { UNIT } from '@kledg/law/valeurs'
-import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
+import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -26,6 +26,7 @@ import { dividendWithholdingOf, exemptionDeadlineOf } from './law'
 import { form2777Months, ifuOf, paymentDeadlineOf, remainingByBeneficiary, socialLeviesOn, type DividendBeneficiary, type Form2777, type Ifu, type RecordedPayment } from './rules'
 import { MAX_DISTRIBUTIONS, MAX_PAYMENTS, PAYMENT_SELECT, paymentOf } from './rows'
 import { parseBeneficiaries } from './schemas'
+import { LawNotHeldError } from '@/lib/law/held'
 
 export const DividendsQuerySchema = z.object({}).optional()
 
@@ -112,8 +113,9 @@ function lawFigures(today: string): DividendsView['law'] {
   try {
     const social = socialLeviesOn(today, 0)
     socialBp = { csg: bpOf(social.csgRate), crds: bpOf(social.crdsRate), solidarity: bpOf(social.solidarityRate) }
-  } catch {
+  } catch (error) {
     // Not held on this day: the page says so
+    if (!(error instanceof LawNotHeldError)) throw error
   }
   return {
     flatTaxRateBp: flat ? bpOf(flat.rate) : null,
@@ -125,7 +127,7 @@ function lawFigures(today: string): DividendsView['law'] {
 /** What the allocation entry of each exercice (reference AFF-<year>) credited to 457, by year. */
 async function allocatedByYear(companyId: string, years: number[]): Promise<Map<number, number>> {
   if (years.length === 0) return new Map()
-  const payable = String(dividendesAPayer({ origineIn: Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite)
+  const payable = String(Pcg_1214_45.dividendesAPayer({ origineIn: Pcg_1214_45.Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite)
   const lines = await prisma.entryLine.findMany({
     where: { accountingEntry: { companyId, reference: { in: years.map((y) => `AFF-${y}`) } }, account: { code: { startsWith: payable } } },
     select: { credit: true, debit: true, accountingEntry: { select: { reference: true } } },
@@ -227,10 +229,10 @@ export async function loadDividends(companyId: string, options: { now?: Date } =
     deadlines,
     law: lawFigures(today),
     accounts: {
-      payable: String(dividendesAPayer({ origineIn: Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite),
+      payable: String(Pcg_1214_45.dividendesAPayer({ origineIn: Pcg_1214_45.Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite),
       incomeTax: accounts.incomeTax.number,
       socialLevies: accounts.socialLevies.number,
-      bank: String(soldesBancaires({ soldesIn: [] }).compte),
+      bank: String(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte),
     },
     sources: [...(paymentDeadlineOf(today)?.sources ?? []), ...flatWithholdingSources(today)],
   }

@@ -16,13 +16,13 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import * as Cgi1586quater from '@kledg/law/Cgi_1586_quater'
-import * as Cgi1586quinquies from '@kledg/law/Cgi_1586_quinquies'
-import * as Cgi1586sexies from '@kledg/law/Cgi_1586_sexies'
-import * as Cgi1647bsexies from '@kledg/law/Cgi_1647_b_sexies'
-import * as Cgi1647d from '@kledg/law/Cgi_1647_d'
-import * as Cgi1679quinquies from '@kledg/law/Cgi_1679_quinquies'
-import * as Cgi1679septies from '@kledg/law/Cgi_1679_septies'
+import * as Cgi_1586_quater from '@kledg/law/Cgi_1586_quater'
+import * as Cgi_1586_quinquies from '@kledg/law/Cgi_1586_quinquies'
+import * as Cgi_1586_sexies from '@kledg/law/Cgi_1586_sexies'
+import * as Cgi_1647_b_sexies from '@kledg/law/Cgi_1647_b_sexies'
+import * as Cgi_1647_d from '@kledg/law/Cgi_1647_d'
+import * as Cgi_1679_quinquies from '@kledg/law/Cgi_1679_quinquies'
+import * as Cgi_1679_septies from '@kledg/law/Cgi_1679_septies'
 import { cents, date, integer, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { RULES } from '@/lib/deadlines/rules'
 import { cfeAcompteOf, cfeMinimum } from '../cfe'
@@ -39,6 +39,7 @@ import {
 } from '../cvae'
 import { annualize, annualizedByDays, cvaeTurnoverFullYear } from '../period'
 import { LOCAL_TAX_SOURCES } from '../sources'
+import { cite, type Citation } from '@/lib/law/text-source'
 
 const e = (euros: number) => Math.round(euros * 100)
 const cvae = (year: number, turnover: number, valueAdded: number) => computeCvae({ year, turnoverCents: e(turnover), turnoverAnnualCents: e(turnover), valueAddedCents: e(valueAdded) })
@@ -53,7 +54,7 @@ describe('CFE: cotisation minimum (CGI art. 1647 D, I, 1)', () => {
     expect(cfeMinimum(2026, e(9_000), 18)).toMatchObject({ exempt: false, turnoverTwelveMonthsCents: e(6_000) })
     expect(cfeMinimum(2026, e(7_500), 18)).toMatchObject({ exempt: true, turnoverTwelveMonthsCents: e(5_000) })
     expect(cfeMinimum(2026, e(-10))).toMatchObject({ exempt: true, band: 1 })
-    const law = Cgi1647d.baseMinimum({ dateAppreciationIn: date('2026-12-31'), chiffreAffairesIn: money(e(3_000)), dureeMoisIn: integer(6) })
+    const law = Cgi_1647_d.baseMinimum({ dateAppreciationIn: date('2026-12-31'), chiffreAffairesIn: money(e(3_000)), dureeMoisIn: integer(6) })
     expect([law.exonere, cents(law.chiffreAffairesSurDouzeMois)]).toEqual([false, e(6_000)])
   })
 
@@ -77,7 +78,7 @@ describe('CFE: cotisation minimum (CGI art. 1647 D, I, 1)', () => {
     expect(limits(600_000, 2023)).toEqual([6, 237, 7_349])
     // A year whose table is not published yet takes the latest one
     expect(limits(8_000, 2028)).toEqual([1, 250, 597])
-    expect(cfeMinimum(2026, e(8_000))?.source.url).toBe(LOCAL_TAX_SOURCES.cgi1647D.url)
+    expect(cfeMinimum(2026, e(8_000))?.source.url).toBe(cite(LOCAL_TAX_SOURCES.cgi1647D, '2026-12-31')?.url)
     expect(cfeMinimum(2013, e(8_000))).toBeNull()
   })
 
@@ -97,7 +98,7 @@ describe('CFE: cotisation minimum (CGI art. 1647 D, I, 1)', () => {
     // No version of the article before 2011
     expect(cfeAcompteOf(2010, e(5_000))).toBeNull()
     // Paid by 15 June; the balance is payable from 1 December
-    const law = Cgi1679quinquies.acompteCfe({ dateAppreciationIn: date('2026-01-01'), cotisationAnneePrecedenteIn: money(e(3_000)) })
+    const law = Cgi_1679_quinquies.acompteCfe({ dateAppreciationIn: date('2026-01-01'), cotisationAnneePrecedenteIn: money(e(3_000)) })
     expect([law.dateLimiteConnue && isoDate(law.dateLimiteAcompte), isoDate(law.dateExigibiliteSolde)]).toEqual(['2026-06-15', '2026-12-01'])
   })
 })
@@ -164,7 +165,7 @@ describe('CVAE: years held and thresholds', () => {
     const c = cvae(2026, 2_700_000, -40_000.4)
     expect(c.valueAdded).toEqual({ beforeCapCents: e(-40_000), capCents: e(2_160_000), capped: false, cents: e(-40_000) })
     expect(c).toMatchObject({ taxable: true, grossCents: 0, cvaeCents: 0, additionalTaxCents: 0, totalWithAdditionalTaxCents: 0 })
-    const law = Cgi1586sexies.plafondValeurAjoutee({ dateAppreciationIn: date('2026-01-01'), chiffreAffairesIn: money(e(2_700_000)), valeurAjouteeIn: money(e(-40_000)) })
+    const law = Cgi_1586_sexies.plafondValeurAjoutee({ dateAppreciationIn: date('2026-01-01'), chiffreAffairesIn: money(e(2_700_000)), valeurAjouteeIn: money(e(-40_000)) })
     expect(cents(law.valeurAjouteeRetenue)).toBe(e(-40_000))
   })
 })
@@ -322,7 +323,7 @@ describe('CVAE instalments (CGI art. 1679 septies, form 1329-AC-SD)', () => {
     expect(cvaeAcomptes(2026, null, null)).toEqual({ due: null, ...NONE })
     expect(cvaeAcomptes(2026, e(2_000), null)).toMatchObject({ due: true, eachCents: null, totalCents: null })
     expect(cvaeAcomptes(2030, e(9_000), reference(60_000_000, 10_000_000))).toMatchObject({ due: false, eachCents: null })
-    const law = Cgi1679septies.acomptesCvae({ dateAppreciationIn: date('2026-01-01'), cotisationAnneePrecedenteIn: money(e(1_500.01)), cotisationDeReferenceIn: money(e(28_000)) })
+    const law = Cgi_1679_septies.acomptesCvae({ dateAppreciationIn: date('2026-01-01'), cotisationAnneePrecedenteIn: money(e(1_500.01)), cotisationDeReferenceIn: money(e(28_000)) })
     expect([law.acomptesDus, cents(law.montantAcompte), cents(law.seuil)]).toEqual([true, e(14_000), e(1_500)])
   })
 
@@ -411,7 +412,7 @@ describe('plafonnement of the CET (CGI art. 1647 B sexies)', () => {
     expect(plafonnementEstimate(2026, e(20_000), e(800), e(1_000_000), e(21_000))?.excessCents).toBe(0)
     expect(plafonnementEstimate(2026, e(20_000), e(800), e(-50_000))).toEqual({ rate: 1531, ceilingCents: 0, excessCents: e(20_000) })
     // Above 2^31 cents, and equal to the Catala rule
-    const law = Cgi1647bsexies.plafonnement({ dateAppreciationIn: date('2026-01-01'), valeurAjouteeIn: money(e(2_000_000_000)), cotisationFonciereIn: money(e(40_000_000)), cotisationValeurAjouteeIn: money(e(5_600_000)), cotisationMinimumIn: money(0) })
+    const law = Cgi_1647_b_sexies.plafonnement({ dateAppreciationIn: date('2026-01-01'), valeurAjouteeIn: money(e(2_000_000_000)), cotisationFonciereIn: money(e(40_000_000)), cotisationValeurAjouteeIn: money(e(5_600_000)), cotisationMinimumIn: money(0) })
     expect(plafonnementEstimate(2026, e(40_000_000), e(5_600_000), e(2_000_000_000))).toEqual({ rate: 1531, ceilingCents: e(30_620_000), excessCents: e(14_980_000) })
     expect([cents(law.plafond), cents(law.degrevement)]).toEqual([e(30_620_000), e(14_980_000)])
   })
@@ -421,32 +422,34 @@ describe('citations', () => {
   it('links the version of each article in force on 13 December 2026, the one @kledg/law reads', () => {
     const url = (module: Parameters<typeof textInForce>[0], day: string) => textInForce(module, day)?.text?.url ?? null
     const S = LOCAL_TAX_SOURCES
-    expect(S.cgi1647D.url).toBe(url(Cgi1647d, '2026-12-13'))
-    expect(S.cgi1647Bsexies.url).toBe(url(Cgi1647bsexies, '2026-01-01'))
-    expect(S.cgi1647Bsexies.url).toBe(url(Cgi1647bsexies, '2027-01-01'))
-    expect(S.cgi1586quater.url).toBe(url(Cgi1586quater, '2026-01-01'))
-    expect(S.cgi1586sexies.url).toBe(url(Cgi1586sexies, '2026-01-01'))
-    expect(S.cgi1586quinquies.url).toBe(url(Cgi1586quinquies, '2026-01-01'))
-    expect(S.cgi1679quinquies.url).toBe(url(Cgi1679quinquies, '2026-01-01'))
-    expect(S.cgi1679septies.url).toBe(url(Cgi1679septies, '2026-01-01'))
+    const on = (source: Citation, day = '2026-12-13') => cite(source, day)?.url
+    expect(on(S.cgi1647D, '2026-12-13')).toBe(url(Cgi_1647_d, '2026-12-13'))
+    expect(on(S.cgi1647Bsexies, '2026-01-01')).toBe(url(Cgi_1647_b_sexies, '2026-01-01'))
+    expect(on(S.cgi1647Bsexies, '2027-01-01')).toBe(url(Cgi_1647_b_sexies, '2027-01-01'))
+    expect(on(S.cgi1586quater, '2026-01-01')).toBe(url(Cgi_1586_quater, '2026-01-01'))
+    expect(on(S.cgi1586sexies, '2026-01-01')).toBe(url(Cgi_1586_sexies, '2026-01-01'))
+    expect(on(S.cgi1586quinquies, '2026-01-01')).toBe(url(Cgi_1586_quinquies, '2026-01-01'))
+    expect(on(S.cgi1679quinquies, '2026-01-01')).toBe(url(Cgi_1679_quinquies, '2026-01-01'))
+    expect(on(S.cgi1679septies, '2026-01-01')).toBe(url(Cgi_1679_septies, '2026-01-01'))
     // Current versions read in the article files of kledg-law (codes/code_general_des_impots)
-    expect(S.cgi1447.url).toMatch(/LEGIARTI000053544997$/)
-    expect(S.cgi1467.url).toMatch(/LEGIARTI000048835773$/)
-    expect(S.cgi1478.url).toMatch(/LEGIARTI000053544711$/)
-    expect(S.cgi1586septies.url).toMatch(/LEGIARTI000048846991$/)
-    expect(S.cgi1600.url).toMatch(/LEGIARTI000053562172$/)
+    expect(on(S.cgi1447)).toMatch(/LEGIARTI000053544997$/)
+    expect(on(S.cgi1467)).toMatch(/LEGIARTI000048835773$/)
+    expect(on(S.cgi1478)).toMatch(/LEGIARTI000053544711$/)
+    expect(on(S.cgi1586septies)).toMatch(/LEGIARTI000048846991$/)
+    expect(on(S.cgi1600)).toMatch(/LEGIARTI000053562172$/)
     // The last version that held a cotisation minimum (CVAE of 2023), read in LEGI: @kledg/law holds the version of 2024 only
-    expect(S.cgi1586septies2023.url).toMatch(/LEGIARTI000046875474$/)
+    expect(on(S.cgi1586septies2023)).toMatch(/LEGIARTI000046875474$/)
     // The cap of the value added is the 7 of the I, not the VII (plus-values of the year of creation)
     expect(S.cgi1586sexies.label).toMatch(/1586 sexies, I, 7/)
   })
 
   it('cites the same versions in the calendar, and says when the balance of CFE is payable', () => {
     const S = LOCAL_TAX_SOURCES
+    const on = (source: Citation) => cite(source, '2026-12-31')?.url
     const urls = (id: keyof typeof RULES) => RULES[id].sources.map((s) => s.url)
-    expect(urls('cfe')).toEqual(expect.arrayContaining([S.cgi1679quinquies.url, S.cgi1478.url, S.bofipCfePayment.url]))
-    expect(urls('cvae-solde')).toEqual(expect.arrayContaining([S.cgi1679septies.url, S.cgi1586septies.url, S.cgi1600.url]))
-    expect(urls('cvae-acompte')).toEqual(expect.arrayContaining([S.cgi1679septies.url, S.cgi1600.url, S.form1329AC.url]))
+    expect(urls('cfe')).toEqual(expect.arrayContaining([on(S.cgi1679quinquies), on(S.cgi1478), S.bofipCfePayment.url]))
+    expect(urls('cvae-solde')).toEqual(expect.arrayContaining([on(S.cgi1679septies), on(S.cgi1586septies), on(S.cgi1600)]))
+    expect(urls('cvae-acompte')).toEqual(expect.arrayContaining([on(S.cgi1679septies), on(S.cgi1600), S.form1329AC.url]))
     expect(RULES.cfe.summary).toMatch(/exigible à partir du 1er décembre et payée au plus tard le 15 décembre/)
     expect(RULES['cvae-solde'].summary).toMatch(/taxe additionnelle/)
   })

@@ -15,9 +15,9 @@
  *   the former 6714 is no longer in it);
  * - debit 44571 for the VAT collected on that amount, taken back from the
  *   Treasury: CGI art. 272, 1 until 2026-12-31
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031817248),
+ *   (`Cgi_272`),
  *   CIBS art. L214-14 from 2027-01-01
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525625),
+ *   (`Cibs_l214_14`),
  *   under the conditions of lostReceivableVat (lib/provisions/rules.ts,
  *   which calls Cibs_l214_12.minorationAbsenceRealisation, Cibs_l214_14.minorationIrrecouvrabilite, Cgi_272.recuperationTaxe of @kledg/law): until 2026, and
  *   after a liquidation judiciaire, the first invoice must have been
@@ -32,9 +32,9 @@
  * never paid gives back its whole VAT.
  */
 
-import { taxeDUnEncaissement } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { cents, date, money } from '@kledg/law/valeurs'
-import { compteDeLaPerte } from '@kledg/law/Pcg_1221_67'
+import * as Pcg_1221_67 from '@kledg/law/Pcg_1221_67'
 import { chartAccount, listedOrNull } from '@/lib/accounting/pcg-labels'
 import { lostReceivableVat, unpaidInvoiceMention } from '@/lib/provisions/rules'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -54,7 +54,7 @@ export const WRITE_OFF_EVENT_LABELS: Record<WriteOffEvent, string> = {
  * habitual and is exceptional by its nature, on 678.
  */
 export function lossAccountOf(input: { currentYear: boolean; exceptional: boolean }): { code: string; label: string } {
-  const account = listedOrNull(compteDeLaPerte({ caractereHabituelIn: !input.exceptional, exceptionnelleIn: input.exceptional, creanceDeLExerciceIn: input.currentYear }).compte)
+  const account = listedOrNull(Pcg_1221_67.compteDeLaPerte({ caractereHabituelIn: !input.exceptional, exceptionnelleIn: input.exceptional, creanceDeLExerciceIn: input.currentYear }).compte)
   if (!account) throw new Error('No account for an irrecoverable receivable in PCG art. 1221-65 and 1221-67')
   return chartAccount(account)
 }
@@ -103,7 +103,7 @@ export interface WriteOffPlan {
 export function unpaidVatCents(day: string, totalVatCents: number, totalInclTaxCents: number, remainingCents: number): number {
   if (totalInclTaxCents <= 0 || remainingCents <= 0 || totalVatCents <= 0) return 0
   if (remainingCents >= totalInclTaxCents) return totalVatCents
-  const r = taxeDUnEncaissement({ dateAppreciationIn: date(day), taxeIn: money(totalVatCents, 'vatCents'), prixIn: money(totalInclTaxCents, 'totalInclTaxCents'), encaissementIn: money(remainingCents, 'paymentCents') })
+  const r = Ordonnance_2025_1247_49.taxeDUnEncaissement({ dateAppreciationIn: date(day), taxeIn: money(totalVatCents, 'vatCents'), prixIn: money(totalInclTaxCents, 'totalInclTaxCents'), encaissementIn: money(remainingCents, 'paymentCents') })
   if (r.code.tag === 'AucunCode') throw new RangeError(`No rule of CGI art. 269 on ${day}`)
   return cents(r.taxeExigible)
 }

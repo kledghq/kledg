@@ -14,12 +14,12 @@
  */
 
 import { z } from 'zod'
-import * as Cgi1519d from '@kledg/law/Cgi_1519_d'
-import * as Cgi1519e from '@kledg/law/Cgi_1519_e'
-import * as Cgi1519f from '@kledg/law/Cgi_1519_f'
-import * as Cgi1519g from '@kledg/law/Cgi_1519_g'
-import * as Cgi1519h from '@kledg/law/Cgi_1519_h'
-import * as Cgi16350quinquies from '@kledg/law/Cgi_1635_0_quinquies'
+import * as Cgi_1519_d from '@kledg/law/Cgi_1519_d'
+import * as Cgi_1519_e from '@kledg/law/Cgi_1519_e'
+import * as Cgi_1519_f from '@kledg/law/Cgi_1519_f'
+import * as Cgi_1519_g from '@kledg/law/Cgi_1519_g'
+import * as Cgi_1519_h from '@kledg/law/Cgi_1519_h'
+import * as Cgi_1635_0_quinquies from '@kledg/law/Cgi_1635_0_quinquies'
 import { UNIT, cents, date, decimal, decimalOf, int, integer, isoDate, type Decimal } from '@kledg/law/valeurs'
 import { textSource, type TextSource } from '@/lib/law/text-source'
 import { calendarDay } from '@/lib/api/zod-fields'
@@ -131,7 +131,7 @@ interface IferLaw {
   source: TextSource | null
 }
 
-const STATION_CATEGORIES = { station: Cgi1519h.Categorie.Station, 'emitter-without-agreement': Cgi1519h.Categorie.EmetteurSansAccord, audiovisual: Cgi1519h.Categorie.StationAudiovisuelle } as const
+const STATION_CATEGORIES = { station: Cgi_1519_h.Categorie.Station, 'emitter-without-agreement': Cgi_1519_h.Categorie.EmetteurSansAccord, audiovisual: Cgi_1519_h.Categorie.StationAudiovisuelle } as const
 
 /**
  * The installations of the company, each by the article of its kind, read on `asOf` (31 December of the year: each
@@ -140,13 +140,13 @@ const STATION_CATEGORIES = { station: Cgi1519h.Categorie.Station, 'emitter-witho
  * article holds that day.
  */
 function iferLaws(installations: IferInstallation[], asOf: string) {
-  const r = Cgi16350quinquies.impositionDeLEntreprise({
+  const r = Cgi_1635_0_quinquies.impositionDeLEntreprise({
     dateAppreciationIn: date(asOf),
     eoliennesIn: installations.flatMap((i) => (i.kind === 'wind' ? [decimal(i.powerKw)] : [])),
     centralesThermiquesIn: installations.flatMap((i) => (i.kind === 'thermal' ? [{ puissanceMw: decimal(i.powerMw), autoconsommation: i.selfConsumption ?? false }] : [])),
     centralesIn: installations.flatMap((i) =>
       i.kind === 'photovoltaic' || i.kind === 'hydraulic'
-        ? [{ origine: (i.kind === 'photovoltaic' ? Cgi1519f.Origine.Photovoltaique : Cgi1519f.Origine.Hydraulique)(UNIT), puissanceKw: decimal(i.powerKw), dateMiseEnService: date(i.commissionedOn), autoconsommation: i.selfConsumption ?? false, concessionResilieeAnneePrecedente: i.concessionTerminatedLastYear ?? false }]
+        ? [{ origine: (i.kind === 'photovoltaic' ? Cgi_1519_f.Origine.Photovoltaique : Cgi_1519_f.Origine.Hydraulique)(UNIT), puissanceKw: decimal(i.powerKw), dateMiseEnService: date(i.commissionedOn), autoconsommation: i.selfConsumption ?? false, concessionResilieeAnneePrecedente: i.concessionTerminatedLastYear ?? false }]
         : [],
     ),
     transformateursIn: installations.flatMap((i) => (i.kind === 'transformer' ? [{ reseauPublic: i.publicNetwork, tensionAmontKv: decimal(i.upstreamVoltageKv) }] : [])),
@@ -172,24 +172,24 @@ function iferLaws(installations: IferInstallation[], asOf: string) {
     switch (i.kind) {
       case 'wind': {
         const l = r.lignesEoliennes[rank.wind++]
-        return { subject: l.assujetti, tariffYear: int(l.anneeDuTarif), tariffCents: tariffCentsOf(l.tarif), reducedTariff: false, amountCents: cents(l.montant), source: textSource('CGI, art. 1519 D', Cgi1519d, asOf) }
+        return { subject: l.assujetti, tariffYear: int(l.anneeDuTarif), tariffCents: tariffCentsOf(l.tarif), reducedTariff: false, amountCents: cents(l.montant), source: textSource('CGI, art. 1519 D', Cgi_1519_d, asOf) }
       }
       case 'thermal': {
         const l = r.lignesThermiques[rank.thermal++]
-        return { subject: l.assujetti, tariffYear: int(l.anneeDuTarif), tariffCents: cents(l.tarif), reducedTariff: false, amountCents: cents(l.montant), source: textSource('CGI, art. 1519 E', Cgi1519e, asOf) }
+        return { subject: l.assujetti, tariffYear: int(l.anneeDuTarif), tariffCents: cents(l.tarif), reducedTariff: false, amountCents: cents(l.montant), source: textSource('CGI, art. 1519 E', Cgi_1519_e, asOf) }
       }
       case 'photovoltaic':
       case 'hydraulic': {
         const l = r.lignesCentrales[rank.central++]
-        return { subject: l.assujetti, tariffYear: int(l.anneeDuTarif), tariffCents: tariffCentsOf(l.tarif), reducedTariff: l.tarifReduit, amountCents: cents(l.montant), source: textSource('CGI, art. 1519 F', Cgi1519f, asOf) }
+        return { subject: l.assujetti, tariffYear: int(l.anneeDuTarif), tariffCents: tariffCentsOf(l.tarif), reducedTariff: l.tarifReduit, amountCents: cents(l.montant), source: textSource('CGI, art. 1519 F', Cgi_1519_f, asOf) }
       }
       case 'transformer': {
         const l = r.lignesTransformateurs[rank.transformer++]
-        return { subject: l.assujetti, tariffYear: int(l.anneeDuTarif), tariffCents: cents(l.montant), reducedTariff: false, amountCents: cents(l.montant), source: textSource('CGI, art. 1519 G', Cgi1519g, asOf) }
+        return { subject: l.assujetti, tariffYear: int(l.anneeDuTarif), tariffCents: cents(l.montant), reducedTariff: false, amountCents: cents(l.montant), source: textSource('CGI, art. 1519 G', Cgi_1519_g, asOf) }
       }
       case 'radio-station': {
         const l = r.lignesStations[rank.station++]
-        return { subject: l.assujetti, tariffYear: int(l.anneeDuTarif), tariffCents: cents(l.tarifStation), reducedTariff: false, amountCents: cents(l.montant), source: textSource('CGI, art. 1519 H', Cgi1519h, asOf) }
+        return { subject: l.assujetti, tariffYear: int(l.anneeDuTarif), tariffCents: cents(l.tarifStation), reducedTariff: false, amountCents: cents(l.montant), source: textSource('CGI, art. 1519 H', Cgi_1519_h, asOf) }
       }
     }
   })
@@ -209,7 +209,7 @@ export function iferYear(input: { year: number; installations: IferInstallationR
     return { id: i.id, label: i.label || IFER_KIND_LABELS[i.kind], kind: i.kind, subject: l.subject, tariffYear: l.tariffYear, tariffCents: l.tariffCents, tariffUnit: unitOf(i.kind), reducedTariff: l.reducedTariff, amountCents: l.amountCents }
   })
   const { totalCents, declarationDueOn } = law
-  const sources = [textSource('CGI, art. 1635-0 quinquies', Cgi16350quinquies, yearEnd), ...law.lines.map((l) => l.source)].filter((s, k, a): s is TextSource => s !== null && a.findIndex((x) => x?.url === s.url) === k)
+  const sources = [textSource('CGI, art. 1635-0 quinquies', Cgi_1635_0_quinquies, yearEnd), ...law.lines.map((l) => l.source)].filter((s, k, a): s is TextSource => s !== null && a.findIndex((x) => x?.url === s.url) === k)
   const rounded: number | null = law.dueCents
   const notices: string[] = []
   const older = [...new Set(lines.filter((l) => l.tariffYear !== year).map((l) => l.tariffYear))]

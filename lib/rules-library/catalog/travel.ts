@@ -11,14 +11,15 @@
  * template).
  */
 
-import * as Cgi279 from '@kledg/law/Cgi_279'
-import * as Cgian2206 from '@kledg/law/Cgian2_206'
-import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
-import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgi_279 from '@kledg/law/Cgi_279'
+import * as Cgian2_206 from '@kledg/law/Cgian2_206'
+import * as Cibs_l221_38 from '@kledg/law/Cibs_l221_38'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, money, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
 import { DEBIT, frenchPercent, labelMatches, noVatLine, reducedVatLine, standardVatLine, TEMPLATE_VAT_ACCOUNTS, type RuleTemplate, type RuleTemplateLine, templateVatRates } from '../template'
 import { UBER_RIDES_PATTERN } from './label-patterns'
 import { SOURCES } from './sources'
+import { bpCut, percentCut } from '@/lib/law/numbers'
 
 const FUEL_STATIONS = labelMatches(
   '\\b(totalenergies (relais|access|station)|total (mkt|access|relais)|esso|shell|avia|agip|carburants?|station service)\\b',
@@ -32,7 +33,6 @@ const NORMAL = frenchPercent(RATES.normal)
 const INTERMEDIATE = frenchPercent(RATES.intermediate)
 
 /** A Catala rate in basis points (0.1 is 1000). */
-const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
 
 /**
  * Rates of a meal served on the premises today (CGI art. 279, m; CIBS art.
@@ -42,10 +42,10 @@ const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
 const RESTAURANT = (() => {
   const asOf = new Date().toISOString().slice(0, 10)
   const d = date(asOf)
-  const [foodRule, alcoholRule] = [false, true].map((alcoholicDrink) => Tva.tauxRestauration({ dateAppreciationIn: d, venteIn: Cgi279.VenteDeRestauration.AConsommerSurPlace(UNIT), boissonAlcooliqueIn: alcoholicDrink }))
+  const [foodRule, alcoholRule] = [false, true].map((alcoholicDrink) => Ordonnance_2025_1247_49.tauxRestauration({ dateAppreciationIn: d, venteIn: Cgi_279.VenteDeRestauration.AConsommerSurPlace(UNIT), boissonAlcooliqueIn: alcoholicDrink }))
   if (foodRule.code.tag === 'AucunCode') throw new Error(`Kledg ne connaît pas le taux de TVA de la restauration le ${asOf}.`)
   const cibs = foodRule.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
-  const [food, alcohol] = [bp(foodRule.taux), bp(alcoholRule.taux)]
+  const [food, alcohol] = [bpCut(foodRule.taux), bpCut(alcoholRule.taux)]
   return { foodRate: food / 100, foodPercent: frenchPercent(food / 100), alcoholPercent: frenchPercent(alcohol / 100), article: cibs ? 'CIBS, art. L213-262' : 'CGI, art. 279, m' }
 })()
 
@@ -57,8 +57,8 @@ const RESTAURANT = (() => {
 const FUEL_DEDUCTIBLE_PERCENT = (() => {
   const asOf = new Date().toISOString().slice(0, 10)
   const d = date(asOf)
-  const percent = (f: Decimal) => 100 - Number((f.num * BigInt(100)) / f.den)
-  const results = [CibsL22138.CategorieCarburant.Gazoles, CibsL22138.CategorieCarburant.Essences].map((c) => Tva.deductionCarburant({ dateAppreciationIn: d, categorieIn: c(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(0) }))
+  const percent = (f: Decimal) => 100 - percentCut(f)
+  const results = [Cibs_l221_38.CategorieCarburant.Gazoles, Cibs_l221_38.CategorieCarburant.Essences].map((c) => Ordonnance_2025_1247_49.deductionCarburant({ dateAppreciationIn: d, categorieIn: c(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(0) }))
   const shares = results[0].code.tag === 'AucunCode' ? null : results.map((r) => percent(r.fractionNonDeductible))
   if (!shares) throw new Error(`Kledg ne connaît pas la déduction de la TVA sur les carburants le ${asOf}.`)
   if (shares[0] !== shares[1]) throw new Error('Diesel and petrol have different deductible shares: one template no longer fits both')
@@ -91,19 +91,19 @@ const FUEL_PARTIAL: RuleTemplateLine[] = [
  * when the catalogue loads), as "5°". Throws when the law no longer
  * excludes it: the template, booked without VAT, would then be wrong.
  */
-function exclusionCase(depense: Cgian2206.Depense, name: string, relatedService = false): string {
+function exclusionCase(depense: Cgian2_206.Depense, name: string, relatedService = false): string {
   const asOf = new Date().toISOString().slice(0, 10)
   const d = date(asOf)
-  const exclusion = textInForce(Cgian2206, d) ? Number(Cgian2206.admissionNulle({ dateAppreciationIn: d, depenseIn: depense, serviceAfferentIn: relatedService }).cas) : 0
+  const exclusion = textInForce(Cgian2_206, d) ? Number(Cgian2_206.admissionNulle({ dateAppreciationIn: d, depenseIn: depense, serviceAfferentIn: relatedService }).cas) : 0
   if (exclusion === 0) throw new Error(`CGI ann. II art. 206, IV, 2: ${name} is not excluded from deduction on ${asOf}`)
   return `${exclusion}°`
 }
-const NO_EXCEPTION = Cgian2206.ExceptionVehicule.AucuneException(UNIT)
-const TRANSPORT_CASE = exclusionCase(Cgian2206.Depense.TransportDePersonnes(false), 'passenger_transport')
-const LODGING_CASE = exclusionCase(Cgian2206.Depense.LogementGratuitDirigeantsOuPersonnel(false), 'free_lodging')
-const CAR_CASE = exclusionCase(Cgian2206.Depense.VehiculeTransportDePersonnes(NO_EXCEPTION), 'passenger_vehicle')
-const CAR_PART_CASE = exclusionCase(Cgian2206.Depense.ElementDeVehicule(NO_EXCEPTION), 'passenger_vehicle_part')
-const CAR_SERVICE_CASE = exclusionCase(Cgian2206.Depense.VehiculeTransportDePersonnes(NO_EXCEPTION), 'passenger_vehicle', true)
+const NO_EXCEPTION = Cgian2_206.ExceptionVehicule.AucuneException(UNIT)
+const TRANSPORT_CASE = exclusionCase(Cgian2_206.Depense.TransportDePersonnes(false), 'passenger_transport')
+const LODGING_CASE = exclusionCase(Cgian2_206.Depense.LogementGratuitDirigeantsOuPersonnel(false), 'free_lodging')
+const CAR_CASE = exclusionCase(Cgian2_206.Depense.VehiculeTransportDePersonnes(NO_EXCEPTION), 'passenger_vehicle')
+const CAR_PART_CASE = exclusionCase(Cgian2_206.Depense.ElementDeVehicule(NO_EXCEPTION), 'passenger_vehicle_part')
+const CAR_SERVICE_CASE = exclusionCase(Cgian2_206.Depense.VehiculeTransportDePersonnes(NO_EXCEPTION), 'passenger_vehicle', true)
 
 const PASSENGER_TRANSPORT_WHY =
   `Transport de personnes : TVA à ${INTERMEDIATE} % (CGI art. 279, b quater) mais exclue de la déduction (CGI ann. II art. 206, IV, 2, ${TRANSPORT_CASE}) : le billet est une charge pour son montant TTC.`

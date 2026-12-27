@@ -27,10 +27,10 @@
  * without: taxi, driving school, rental) is the user's to claim: the
  * exemptions of the register say nothing of it.
  *
- * Source: CGI art. 39, 4 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542680.
+ * Source: CGI art. 39, 4 `Cgi_39`.
  */
 
-import * as Cgi39 from '@kledg/law/Cgi_39'
+import * as Cgi_39 from '@kledg/law/Cgi_39'
 import { cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
 import type { Adjustment } from './compute'
 import { liasseLinesOf } from './liasse-lines'
@@ -92,9 +92,9 @@ export function vehicleDepreciationAdjustments(vehicles: readonly DepreciatedVeh
       continue
     }
     const priceCents = v.purchasePriceCents ?? v.asset.acquisitionValueCents
-    if (textInForce(Cgi39, closing) === null) continue
+    if (textInForce(Cgi_39, closing) === null) continue
     if (v.co2GramsPerKm < 0 || priceCents < 0) throw new RangeError(`co2GramsPerKm and acquisitionPriceCents must not be negative, got ${v.co2GramsPerKm} and ${priceCents}`)
-    const rule = Cgi39.plafondAmortissementVehicule({
+    const rule = Cgi_39.plafondAmortissementVehicule({
       dateAppreciationIn: date(closing),
       dateAcquisitionIn: date(v.asset.acquisitionDate),
       emissionsIn: integer(v.co2GramsPerKm, 'co2GramsPerKm'),

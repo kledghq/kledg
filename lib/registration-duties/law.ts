@@ -9,31 +9,31 @@
  * cents; null when the main text holds no version that day.
  */
 
-import * as Cgi257Bis from '@kledg/law/Cgi_257_bis'
-import * as Cgi286 from '@kledg/law/Cgi_286'
-import * as Cgi287 from '@kledg/law/Cgi_287'
-import * as Cgi635 from '@kledg/law/Cgi_635'
-import * as Cgi638 from '@kledg/law/Cgi_638'
-import * as Cgi638A from '@kledg/law/Cgi_638_a'
-import * as Cgi639 from '@kledg/law/Cgi_639'
-import * as Cgi674 from '@kledg/law/Cgi_674'
-import * as Cgi675 from '@kledg/law/Cgi_675'
-import * as Cgi719 from '@kledg/law/Cgi_719'
-import * as Cgi722Bis from '@kledg/law/Cgi_722_bis'
-import * as Cgi726 from '@kledg/law/Cgi_726'
-import * as Cgi810 from '@kledg/law/Cgi_810'
-import * as Cgi811 from '@kledg/law/Cgi_811'
-import * as Cgi812 from '@kledg/law/Cgi_812'
-import * as Cgi814C from '@kledg/law/Cgi_814_c'
-import * as Cgi816 from '@kledg/law/Cgi_816'
-import * as Cgi1584 from '@kledg/law/Cgi_1584'
-import * as Cgi1595 from '@kledg/law/Cgi_1595'
-import * as Cgi1595Bis from '@kledg/law/Cgi_1595_bis'
-import * as Cgi1705 from '@kledg/law/Cgi_1705'
-import * as Cgi1712 from '@kledg/law/Cgi_1712'
-import * as CibsL211107 from '@kledg/law/Cibs_l211_107'
-import * as CibsL211108 from '@kledg/law/Cibs_l211_108'
-import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgi_257_bis from '@kledg/law/Cgi_257_bis'
+import * as Cgi_286 from '@kledg/law/Cgi_286'
+import * as Cgi_287 from '@kledg/law/Cgi_287'
+import * as Cgi_635 from '@kledg/law/Cgi_635'
+import * as Cgi_638 from '@kledg/law/Cgi_638'
+import * as Cgi_638_a from '@kledg/law/Cgi_638_a'
+import * as Cgi_639 from '@kledg/law/Cgi_639'
+import * as Cgi_674 from '@kledg/law/Cgi_674'
+import * as Cgi_675 from '@kledg/law/Cgi_675'
+import * as Cgi_719 from '@kledg/law/Cgi_719'
+import * as Cgi_722_bis from '@kledg/law/Cgi_722_bis'
+import * as Cgi_726 from '@kledg/law/Cgi_726'
+import * as Cgi_810 from '@kledg/law/Cgi_810'
+import * as Cgi_811 from '@kledg/law/Cgi_811'
+import * as Cgi_812 from '@kledg/law/Cgi_812'
+import * as Cgi_814_c from '@kledg/law/Cgi_814_c'
+import * as Cgi_816 from '@kledg/law/Cgi_816'
+import * as Cgi_1584 from '@kledg/law/Cgi_1584'
+import * as Cgi_1595 from '@kledg/law/Cgi_1595'
+import * as Cgi_1595_bis from '@kledg/law/Cgi_1595_bis'
+import * as Cgi_1705 from '@kledg/law/Cgi_1705'
+import * as Cgi_1712 from '@kledg/law/Cgi_1712'
+import * as Cibs_l211_107 from '@kledg/law/Cibs_l211_107'
+import * as Cibs_l211_108 from '@kledg/law/Cibs_l211_108'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, cents, date, integer, isoDate, money, optional, percentOf, textInForce, type Versioned } from '@kledg/law/valeurs'
 import { textSource, type TextSource } from '@/lib/law/text-source'
 
@@ -44,7 +44,7 @@ const cite = (asOf: string, ...texts: [string, Versioned<string>][]): TextSource
 export type DutyBearer = 'new-owner' | 'party-benefiting' | 'as-stipulated'
 
 function bearer(asOf: string, transfer: boolean, stipulated: boolean): DutyBearer {
-  const d = Cgi1712.chargeDesDroits({ dateAppreciationIn: date(asOf), translationIn: transfer, stipulationContraireIn: stipulated }).debiteur.tag
+  const d = Cgi_1712.chargeDesDroits({ dateAppreciationIn: date(asOf), translationIn: transfer, stipulationContraireIn: stipulated }).debiteur.tag
   return d === 'NouveauxPossesseurs' ? 'new-owner' : d === 'SelonLesStipulationsDeLActe' ? 'as-stipulated' : 'party-benefiting'
 }
 
@@ -65,7 +65,7 @@ export type TransferredShares = { kind: 'shares'; listed?: boolean } | { kind: '
 /** The cases where the duty is not levied (726, II). */
 export type ShareTransferCase = 'taxable' | 'repo' | 'buyback-for-savings-plan-or-increase' | 'safeguard-or-receivership' | 'same-group' | 'financial-transactions-tax'
 
-const CASE: Record<ShareTransferCase, keyof typeof Cgi726.Cas> = {
+const CASE: Record<ShareTransferCase, keyof typeof Cgi_726.Cas> = {
   taxable: 'CessionTaxable',
   repo: 'Pension',
   'buyback-for-savings-plan-or-increase': 'RachatPlanEpargneOuAugmentation',
@@ -94,22 +94,22 @@ export interface ShareTransferDuty {
 /** The duty on a transfer of shares (CGI 726) and its registration (635) or declaration (639, form 2759). */
 export function shareTransferDutyOf(input: { asOf: string; shares: TransferredShares; case?: ShareTransferCase; priceCents: number; chargesCents?: number; estimateCents?: number; byAct: boolean; stipulatedBearer?: boolean }): ShareTransferDuty | null {
   const { asOf } = input
-  if (!textInForce(Cgi726, asOf)) return null
+  if (!textInForce(Cgi_726, asOf)) return null
   const d = date(asOf)
   const s = input.shares
   if (s.kind === 'parts' && s.transferred > s.total) throw new RangeError('transferred parts cannot exceed the total')
-  const droits = s.kind === 'shares' ? Cgi726.Droits.Actions(UNIT) : s.kind === 'parts' ? Cgi726.Droits.Parts({ partsCedees: integer(s.transferred, 'transferred'), partsTotales: integer(s.total, 'total') }) : Cgi726.Droits.PreponderanceImmobiliere(UNIT)
-  const r = Cgi726.droitDeCession({ dateAppreciationIn: d, droitsIn: droits, casIn: Cgi726.Cas[CASE[input.case ?? 'taxable']](UNIT), prixIn: money(input.priceCents, 'priceCents'), chargesIn: money(input.chargesCents ?? 0, 'chargesCents'), estimationIn: money(input.estimateCents ?? 0, 'estimateCents') })
+  const droits = s.kind === 'shares' ? Cgi_726.Droits.Actions(UNIT) : s.kind === 'parts' ? Cgi_726.Droits.Parts({ partsCedees: integer(s.transferred, 'transferred'), partsTotales: integer(s.total, 'total') }) : Cgi_726.Droits.PreponderanceImmobiliere(UNIT)
+  const r = Cgi_726.droitDeCession({ dateAppreciationIn: d, droitsIn: droits, casIn: Cgi_726.Cas[CASE[input.case ?? 'taxable']](UNIT), prixIn: money(input.priceCents, 'priceCents'), chargesIn: money(input.chargesCents ?? 0, 'chargesCents'), estimationIn: money(input.estimateCents ?? 0, 'estimateCents') })
   let filing: RegistrationFiling
   let filingSource: TextSource[]
   if (input.byAct) {
-    const a = Cgi635.enregistrement({ dateAppreciationIn: d, acteIn: s.kind === 'real-estate-company' ? Cgi635.Acte.CessionPreponderanceImmobiliere(UNIT) : Cgi635.Acte.CessionDeDroitsSociaux(UNIT) })
+    const a = Cgi_635.enregistrement({ dateAppreciationIn: d, acteIn: s.kind === 'real-estate-company' ? Cgi_635.Acte.CessionPreponderanceImmobiliere(UNIT) : Cgi_635.Acte.CessionDeDroitsSociaux(UNIT) })
     filing = { required: a.obligatoire, deadline: isoDate(a.dateLimite), by: 'act', form: null }
-    filingSource = cite(asOf, ['CGI, art. 635', Cgi635])
+    filingSource = cite(asOf, ['CGI, art. 635', Cgi_635])
   } else {
-    const n = Cgi639.declarationDeCession({ dateAppreciationIn: d, droitsIn: s.kind === 'shares' ? Cgi639.DroitsCedes.Actions(s.listed ?? false) : s.kind === 'parts' ? Cgi639.DroitsCedes.PartsSociales(UNIT) : Cgi639.DroitsCedes.PreponderanceImmobiliere(UNIT) })
+    const n = Cgi_639.declarationDeCession({ dateAppreciationIn: d, droitsIn: s.kind === 'shares' ? Cgi_639.DroitsCedes.Actions(s.listed ?? false) : s.kind === 'parts' ? Cgi_639.DroitsCedes.PartsSociales(UNIT) : Cgi_639.DroitsCedes.PreponderanceImmobiliere(UNIT) })
     filing = { required: n.declarationDue, deadline: isoDate(n.dateLimite), by: 'declaration', form: n.declarationDue ? '2759' : null }
-    filingSource = cite(asOf, ['CGI, art. 639', Cgi639])
+    filingSource = cite(asOf, ['CGI, art. 639', Cgi_639])
   }
   return {
     ratePercent: percentOf(r.taux),
@@ -121,16 +121,16 @@ export function shareTransferDutyOf(input: { asOf: string; shares: TransferredSh
     amountDueCents: cents(r.montantPercu),
     filing,
     borneBy: bearer(asOf, true, input.stipulatedBearer ?? false),
-    sources: [...cite(asOf, ['CGI, art. 726', Cgi726], ['CGI, art. 675', Cgi675], ['CGI, art. 674', Cgi674]), ...filingSource, ...cite(asOf, ['CGI, art. 1712', Cgi1712], ['CGI, art. 1705', Cgi1705])],
+    sources: [...cite(asOf, ['CGI, art. 726', Cgi_726], ['CGI, art. 675', Cgi_675], ['CGI, art. 674', Cgi_674]), ...filingSource, ...cite(asOf, ['CGI, art. 1712', Cgi_1712], ['CGI, art. 1705', Cgi_1705])],
   }
 }
 
 /** Who pays the duties of an act to the administration (CGI 1705): the notary for a notarial act, the parties for an act under private signature or passed abroad. */
 export function registrationDutyPayerOf(asOf: string, form: 'notarial' | 'private' | 'foreign'): { payer: 'notary' | 'parties'; sources: TextSource[] } | null {
-  if (!textInForce(Cgi1705, asOf)) return null
-  const forme = { notarial: Cgi1705.FormeDeLActe.ActeNotarie, private: Cgi1705.FormeDeLActe.SousSignaturePrivee, foreign: Cgi1705.FormeDeLActe.PasseALEtranger }[form]
-  const r = Cgi1705.paiement({ dateAppreciationIn: date(asOf), formeIn: forme(UNIT) })
-  return { payer: r.payeur.tag === 'Notaire' ? 'notary' : 'parties', sources: cite(asOf, ['CGI, art. 1705', Cgi1705]) }
+  if (!textInForce(Cgi_1705, asOf)) return null
+  const forme = { notarial: Cgi_1705.FormeDeLActe.ActeNotarie, private: Cgi_1705.FormeDeLActe.SousSignaturePrivee, foreign: Cgi_1705.FormeDeLActe.PasseALEtranger }[form]
+  const r = Cgi_1705.paiement({ dateAppreciationIn: date(asOf), formeIn: forme(UNIT) })
+  return { payer: r.payeur.tag === 'Notaire' ? 'notary' : 'parties', sources: cite(asOf, ['CGI, art. 1705', Cgi_1705]) }
 }
 
 // ---------------------------------------------------------------- corporate acts
@@ -169,12 +169,12 @@ export function corporateActRegistrationOf(input: { asOf: string; act: Corporate
   const { asOf, act } = input
   const c = input.article809
   const objet = { business: 'FondsDeCommerce', 'building-with-activity': 'ImmeubleAvecActivite', building: 'ImmeubleIsole', other: 'AutreBien' } as const
-  const r = Cgi635.acteDeSociete({
+  const r = Cgi_635.acteDeSociete({
     dateAppreciationIn: date(asOf),
-    acteIn: Cgi635.ActeDUneSociete[ACT[act]](UNIT),
+    acteIn: Cgi_635.ActeDUneSociete[ACT[act]](UNIT),
     parActeIn: input.byAct,
     apportArticle809In: c != null,
-    objetDeLApportIn: Cgi810.ObjetDeLApport[c ? objet[c.object] : 'AutreBien'](UNIT),
+    objetDeLApportIn: Cgi_810.ObjetDeLApport[c ? objet[c.object] : 'AutreBien'](UNIT),
     engagementConservationTroisAnsIn: c?.threeYearHolding ?? false,
     immeubleSoumisTvaIn: c?.vatBuilding ?? false,
     attributionAUnAutreAssocieIn: input.allotmentToOtherPartner ?? false,
@@ -183,7 +183,7 @@ export function corporateActRegistrationOf(input: { asOf: string; act: Corporate
   if (!r.applicable) return null
   const deadline = optional(r.dateLimite)
   const filing: RegistrationFiling = { required: r.formaliteDue, deadline: deadline ? isoDate(deadline) : asOf, by: r.parDeclaration ? 'declaration' : 'act', form: null }
-  const sources: TextSource[] = r.parDeclaration ? cite(asOf, ['CGI, art. 638 A', Cgi638A]) : cite(asOf, ['CGI, art. 635', Cgi635])
+  const sources: TextSource[] = r.parDeclaration ? cite(asOf, ['CGI, art. 638 A', Cgi_638_a]) : cite(asOf, ['CGI, art. 635', Cgi_635])
   const article = DUTY_ARTICLE[r.articleDuDroit.tag]
   if (article) sources.push(...cite(asOf, article))
   const v = r.droit
@@ -191,7 +191,7 @@ export function corporateActRegistrationOf(input: { asOf: string; act: Corporate
   return { filing, duty, sources }
 }
 
-const ACT: Record<CorporateAct, keyof typeof Cgi635.ActeDUneSociete> = {
+const ACT: Record<CorporateAct, keyof typeof Cgi_635.ActeDUneSociete> = {
   formation: 'Formation',
   transformation: 'TransformationDeLaSociete',
   'capital-increase-cash': 'AugmentationEnNumeraire',
@@ -207,13 +207,13 @@ const ACT: Record<CorporateAct, keyof typeof Cgi635.ActeDUneSociete> = {
 }
 
 /** The citation of the article that sets the duty (Cgi_635.acteDeSociete, articleDuDroit). */
-const DUTY_ARTICLE: Record<Cgi635.ActeDeSociete['articleDuDroit']['tag'], [string, Versioned<string>] | null> = {
+const DUTY_ARTICLE: Record<Cgi_635.ActeDeSociete['articleDuDroit']['tag'], [string, Versioned<string>] | null> = {
   AucunArticle: null,
-  Article810: ['CGI, art. 810', Cgi810],
-  Article811: ['CGI, art. 811', Cgi811],
-  Article812: ['CGI, art. 812', Cgi812],
-  Article814C: ['CGI, art. 814 C', Cgi814C],
-  Article816: ['CGI, art. 816', Cgi816],
+  Article810: ['CGI, art. 810', Cgi_810],
+  Article811: ['CGI, art. 811', Cgi_811],
+  Article812: ['CGI, art. 812', Cgi_812],
+  Article814C: ['CGI, art. 814 C', Cgi_814_c],
+  Article816: ['CGI, art. 816', Cgi_816],
 }
 
 // ---------------------------------------------------------------- purchase of a fonds de commerce
@@ -243,29 +243,29 @@ export function businessPurchaseDutyOf(input: { asOf: string; taxableValueCents:
   const { asOf } = input
   const d = date(asOf)
   const zone = { zfu: 'ZoneFrancheUrbaine', zrr: 'ZoneRevitalisationRurale', frr: 'ZoneFranceRuralitesRevitalisation' } as const
-  const r = Cgi719.droitsDeLaMutation({
+  const r = Cgi_719.droitsDeLaMutation({
     dateAppreciationIn: d,
     valeurTaxableIn: money(input.taxableValueCents, 'taxableValueCents'),
     communeDePlusDe5000HabitantsIn: input.communeOver5000,
-    zoneIn: Cgi722Bis.Zone[input.zone ? zone[input.zone] : 'AutreZone'](UNIT),
+    zoneIn: Cgi_722_bis.Zone[input.zone ? zone[input.zone] : 'AutreZone'](UNIT),
     engagementCinqAnsIn: input.fiveYearUndertaking ?? false,
     deMinimisRespecteIn: input.deMinimisRespected ?? false,
   })
   if (!r.applicable) return null
-  const sources: TextSource[] = cite(asOf, ['CGI, art. 719', Cgi719])
-  if (input.zone) sources.push(...cite(asOf, ['CGI, art. 722 bis', Cgi722Bis]))
-  sources.push(...cite(asOf, ['CGI, art. 1595', Cgi1595], input.communeOver5000 ? ['CGI, art. 1584', Cgi1584] : ['CGI, art. 1595 bis', Cgi1595Bis], ['CGI, art. 675', Cgi675], ['CGI, art. 674', Cgi674]))
+  const sources: TextSource[] = cite(asOf, ['CGI, art. 719', Cgi_719])
+  if (input.zone) sources.push(...cite(asOf, ['CGI, art. 722 bis', Cgi_722_bis]))
+  sources.push(...cite(asOf, ['CGI, art. 1595', Cgi_1595], input.communeOver5000 ? ['CGI, art. 1584', Cgi_1584] : ['CGI, art. 1595 bis', Cgi_1595_bis], ['CGI, art. 675', Cgi_675], ['CGI, art. 674', Cgi_674]))
   let filing: RegistrationFiling
   if (input.byAct) {
-    const a = Cgi635.enregistrement({ dateAppreciationIn: d, acteIn: Cgi635.Acte.FondsDeCommerce(UNIT) })
+    const a = Cgi_635.enregistrement({ dateAppreciationIn: d, acteIn: Cgi_635.Acte.FondsDeCommerce(UNIT) })
     filing = { required: a.obligatoire, deadline: isoDate(a.dateLimite), by: 'act', form: null }
-    sources.push(...cite(asOf, ['CGI, art. 635', Cgi635]))
+    sources.push(...cite(asOf, ['CGI, art. 635', Cgi_635]))
   } else {
-    const n = Cgi638.declarationDeMutation({ dateAppreciationIn: d, mutationIn: Cgi638.Mutation.FondsDeCommerce(UNIT) })
+    const n = Cgi_638.declarationDeMutation({ dateAppreciationIn: d, mutationIn: Cgi_638.Mutation.FondsDeCommerce(UNIT) })
     filing = { required: n.declarationDue, deadline: isoDate(n.dateLimite), by: 'declaration', form: '2672' }
-    sources.push(...cite(asOf, ['CGI, art. 638', Cgi638]))
+    sources.push(...cite(asOf, ['CGI, art. 638', Cgi_638]))
   }
-  sources.push(...cite(asOf, ['CGI, art. 1712', Cgi1712]))
+  sources.push(...cite(asOf, ['CGI, art. 1712', Cgi_1712]))
   return { reducedRate: r.tauxReduit, stateDutyCents: cents(r.droitDeLEtat), departmentalTaxCents: cents(r.taxeDepartementale), communalTaxCents: cents(r.taxeCommunale), totalCents: cents(r.total), amountDueCents: cents(r.montantPercu), filing, borneBy: bearer(asOf, true, input.stipulatedBearer ?? false), sources }
 }
 
@@ -273,11 +273,11 @@ export function businessPurchaseDutyOf(input: { asOf: string; taxableValueCents:
 
 /** The declaration of cessation (CGI 286, I, 1°) and the last VAT return within thirty days, sixty at the simplified regime (CGI 287, 4). */
 export function vatCessationLaw(asOf: string, simplifiedRegime: boolean): { cessationDeclarationRequired: boolean; returnDays: number; returnDeadline: string; sources: TextSource[] } | null {
-  if (!textInForce(Cgi287, asOf)) return null
+  if (!textInForce(Cgi_287, asOf)) return null
   const d = date(asOf)
-  const r = Cgi287.declarationDeCessation({ dateAppreciationIn: d, regimeSimplifieIn: simplifiedRegime })
-  const declaration = textInForce(Cgi286, asOf) ? Cgi286.declarationDExistence({ dateAppreciationIn: d, commencementDesOperationsIn: d }).declarationDeCessation : false
-  return { cessationDeclarationRequired: declaration, returnDays: Number(r.delaiJours), returnDeadline: isoDate(r.dateLimite), sources: cite(asOf, ['CGI, art. 287, 4', Cgi287], ['CGI, art. 286, I, 1°', Cgi286]) }
+  const r = Cgi_287.declarationDeCessation({ dateAppreciationIn: d, regimeSimplifieIn: simplifiedRegime })
+  const declaration = textInForce(Cgi_286, asOf) ? Cgi_286.declarationDExistence({ dateAppreciationIn: d, commencementDesOperationsIn: d }).declarationDeCessation : false
+  return { cessationDeclarationRequired: declaration, returnDays: Number(r.delaiJours), returnDeadline: isoDate(r.dateLimite), sources: cite(asOf, ['CGI, art. 287, 4', Cgi_287], ['CGI, art. 286, I, 1°', Cgi_286]) }
 }
 
 /**
@@ -286,8 +286,8 @@ export function vatCessationLaw(asOf: string, simplifiedRegime: boolean): { cess
  */
 export function vatBusinessTransferOf(input: { asOf: string; continuesActivity: boolean; sufficientForAutonomousActivity: boolean; betweenTaxablePersons: boolean }): { noSupply: boolean; beneficiaryContinues: boolean; sources: TextSource[] } | null {
   const { asOf } = input
-  const r = Tva.transmissionUniversalite({ dateAppreciationIn: date(asOf), poursuiteActiviteIn: input.continuesActivity, ensembleSuffisantIn: input.sufficientForAutonomousActivity, entreRedevablesIn: input.betweenTaxablePersons })
+  const r = Ordonnance_2025_1247_49.transmissionUniversalite({ dateAppreciationIn: date(asOf), poursuiteActiviteIn: input.continuesActivity, ensembleSuffisantIn: input.sufficientForAutonomousActivity, entreRedevablesIn: input.betweenTaxablePersons })
   if (r.code.tag === 'AucunCode') return null
-  const sources = r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? cite(asOf, ['CIBS, art. L211-108', CibsL211108], ['CIBS, art. L211-107', CibsL211107]) : cite(asOf, ['CGI, art. 257 bis', Cgi257Bis])
+  const sources = r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? cite(asOf, ['CIBS, art. L211-108', Cibs_l211_108], ['CIBS, art. L211-107', Cibs_l211_107]) : cite(asOf, ['CGI, art. 257 bis', Cgi_257_bis])
   return { noSupply: r.aucuneLivraison, beneficiaryContinues: r.beneficiaireContinue, sources }
 }

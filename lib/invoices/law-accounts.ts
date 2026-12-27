@@ -13,9 +13,9 @@
  * falls back to a number of its own.
  */
 
-import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
-import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { date, optional, UNIT } from '@kledg/law/valeurs'
 import { accountNumberIn, listedOrNull, listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 
@@ -28,15 +28,15 @@ export interface LedgerAccountDef {
 const PCG_LIST_DAY = '2025-01-01'
 
 /** The subdivision of the list for a VAT movement, a case of `Pcg_1214_44.Taxe` (44571, 44562, 44566...). */
-export function vatAccount(taxe: Taxe['tag']): LedgerAccountDef {
-  const subdivision = listedOrNull(compteDeTaxe({ taxeIn: Taxe[taxe](UNIT) }).subdivision)
+export function vatAccount(taxe: Pcg_1214_44.Taxe['tag']): LedgerAccountDef {
+  const subdivision = listedOrNull(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe[taxe](UNIT) }).subdivision)
   if (!subdivision) throw new Error(`PCG art. 1214-44 names no subdivision for ${taxe}`)
   return { root: subdivision.number, label: subdivision.label }
 }
 
 /** An account of the list of PCG art. 1121-1, with its label there. */
 export function listedAccount(code: string): LedgerAccountDef {
-  const account = compteDuPlan({ dateAppreciationIn: date(PCG_LIST_DAY), numeroIn: accountNumberIn(code) })
+  const account = Pcg_1121_1.compteDuPlan({ dateAppreciationIn: date(PCG_LIST_DAY), numeroIn: accountNumberIn(code) })
   const label = listLabel(code)
   if (!account.applicable || !account.dansLaListe || !label) throw new Error(`${code} is not in the list of PCG art. 1121-1`)
   return { root: code, label }
@@ -44,7 +44,7 @@ export function listedAccount(code: string): LedgerAccountDef {
 
 /** A subdivision of `parent` the list does not name, opened by Kledg with `label` (PCG art. 1131-1). */
 export function openedSubdivision(code: string, parent: string, label: string): LedgerAccountDef {
-  const account = compteDivisionnaire(subdivisionIn(code, PCG_LIST_DAY))
+  const account = Pcg_1131_1.compteDivisionnaire(subdivisionIn(code, PCG_LIST_DAY))
   if (!account.applicable || !account.subdivisionAdmise || String(optional(account.compteSubdivise)) !== parent) throw new Error(`${code} is not a subdivision of ${parent} an entity may open (PCG art. 1131-1)`)
   return { root: code, label }
 }

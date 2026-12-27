@@ -5,7 +5,7 @@
  * including account code simplification and parent account resolution.
  */
 
-import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
 import { optional } from '@kledg/law/valeurs'
 import { classDigit, subdivisionIn } from '@/lib/accounting/pcg-labels'
 import { lawToday } from '@/lib/utils/law-format'
@@ -57,7 +57,7 @@ export function getParentAccountCode(code: string, asOf: string = lawToday()): s
   const simplifiedCode = simplifyAccountCode(code)
 
   // The account of the list it subdivides: the longest of its first digits in the list (PCG art. 1131-1, `Pcg_1131_1.compteDivisionnaire` of @kledg/law)
-  const account = compteDivisionnaire(subdivisionIn(simplifiedCode, asOf))
+  const account = Pcg_1131_1.compteDivisionnaire(subdivisionIn(simplifiedCode, asOf))
   const parent = account.applicable ? optional(account.compteSubdivise) : null
   if (parent !== null) return String(parent)
 

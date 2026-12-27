@@ -22,19 +22,20 @@
  * the DGFiP (EDI-TDFC): the figures are copied from Kledg's page or exports.
  */
 
-import type { Document } from '@kledg/law/Cgian3_38'
-import { formulaires as form2065ByMillesime } from '@kledg/law/F2065_2065'
-import { formulaires as form2033ByMillesime } from '@kledg/law/F2033_2033_a'
-import { formulaires as form2050ByMillesime } from '@kledg/law/F2050_2050'
+import type * as Cgian3_38 from '@kledg/law/Cgian3_38'
+import * as F2065_2065 from '@kledg/law/F2065_2065'
+import * as F2033_2033_a from '@kledg/law/F2033_2033_a'
+import * as F2050_2050 from '@kledg/law/F2050_2050'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
+import type { TextSource } from '@/lib/law/text-source'
 
 /** The forms cited, of the millésime of each (`formulaires` of the form-level modules). */
-const form2065 = form2065ByMillesime[2026]
-const form2033 = form2033ByMillesime[2026]
-const form2050 = form2050ByMillesime[2026]
+const form2065 = F2065_2065.formulaires[2026]
+const form2033 = F2033_2033_a.formulaires[2026]
+const form2050 = F2050_2050.formulaires[2026]
 
 /** A document of CGI ann. III art. 38, as the Catala names it (Cgian3_38.Document). */
-export type ReturnDocument = Document['tag']
+export type ReturnDocument = Cgian3_38.Document['tag']
 
 export type TableStatus = 'here' | 'page' | 'manual'
 
@@ -139,10 +140,7 @@ export const RETURN_DOCUMENT_LABELS: Record<ReturnDocument, string> = {
   EtatDesDeficits: 'l’état des déficits',
 }
 
-export interface LiasseSource {
-  label: string
-  url: string
-}
+export type LiasseSource = TextSource
 
 /** Official forms and notices, 2026 editions, as published on impots.gouv.fr. */
 export const LIASSE_SOURCES = {

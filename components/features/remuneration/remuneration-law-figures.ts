@@ -15,14 +15,14 @@ import * as General_des_collectivites_territoriales_l2333_64 from '@kledg/law/Ge
 import * as Securite_sociale_l136_3 from '@kledg/law/Securite_sociale_l136_3'
 import * as Travail_l6331_48 from '@kledg/law/Travail_l6331_48'
 import { date, int, money, percentOf, textInForce, UNIT, cents, integer } from '@kledg/law/valeurs'
-import { bpOf } from '@/lib/law/numbers'
+import { bpOf, bpRound } from '@/lib/law/numbers'
 
 /** Income tax part of the flat tax (CGI art. 200 A, 1, B, 1°) and allowance on dividends at the scale (CGI art. 158, 3, 2°), in basis points. */
 export function dividendFigures(asOf: string): { flatTaxBp: number; abatementBp: number } | null {
   if (!textInForce(Cgi_200_a, asOf) || !textInForce(Cgi_158, asOf)) return null
   const flat = Cgi_200_a.impositionForfaitaire({ dateAppreciationIn: date(asOf), revenusBrutsIn: money(0) })
   const abatement = Cgi_158.abattementDividendes({ dateAppreciationIn: date(asOf), dividendesIn: money(0) })
-  return { flatTaxBp: Math.round(percentOf(flat.taux) * 100), abatementBp: Math.round(percentOf(abatement.tauxAbattement) * 100) }
+  return { flatTaxBp: bpRound(flat.taux), abatementBp: bpRound(abatement.tauxAbattement) }
 }
 
 /** Deduction for professional expenses on pay (CGI art. 83, 3°), in basis points. */
@@ -36,7 +36,7 @@ export function selfEmployedDividendShareBp(asOf: string): number | null {
   // The threshold as a share is in CSS art. L136-3 from 28 December 2023 only (before, L131-6 gave the threshold in cents)
   if (asOf < '2023-12-28' || !textInForce(Securite_sociale_l136_3, asOf)) return null
   const r = Securite_sociale_l136_3.partDividendesAssujettie({ dateAppreciationIn: date(asOf), dividendesIn: money(0), capitalEtPrimesIn: money(0), comptesCourantsIn: money(0) })
-  return Math.round(percentOf(r.fractionSeuil) * 100)
+  return bpRound(r.fractionSeuil)
 }
 
 /** Headcount from which the versement mobilité can be owed (CGCT L2333-64, `seuilEffectif`). */
@@ -63,7 +63,7 @@ export function highIncomeFigures(asOf: string, incomeYear: number): { singleCen
 export function legalReserveFigures(asOf: string): { profitShareBp: number; capitalShareBp: number } | null {
   if (!textInForce(Ccom_l232_10, asOf)) return null
   const r = Ccom_l232_10.reserveLegale({ dateAppreciationIn: date(asOf), societeSoumiseIn: true, beneficeIn: money(0), pertesAnterieuresIn: money(0), reserveLegaleIn: money(0), capitalSocialIn: money(0) })
-  return { profitShareBp: Math.round(percentOf(r.fractionDuBenefice) * 100), capitalShareBp: Math.round(percentOf(r.fractionDuCapital) * 100) }
+  return { profitShareBp: bpRound(r.fractionDuBenefice), capitalShareBp: bpRound(r.fractionDuCapital) }
 }
 
 /**

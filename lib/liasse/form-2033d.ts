@@ -18,7 +18,7 @@
  *   2033-B-SD the formula takes, so it does not call the formula.
  */
 
-import * as F2033D from '@kledg/law/F2033_2033_d'
+import * as F2033_2033_d from '@kledg/law/F2033_2033_d'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { money } from '@kledg/law/valeurs'
 import type { LiasseAnswers } from './answers'
@@ -39,7 +39,7 @@ export interface Form2033DInput {
 }
 
 /** Cadre IV of the 2033-D-SD: the millésimes that hold `revenuBrutSocial` (`millesimesDeRevenuBrutSocial` of F2033_2033_d). */
-const CADRE_IV = { millesimesDisponibles: F2033D.millesimesDeRevenuBrutSocial }
+const CADRE_IV = { millesimesDisponibles: F2033_2033_d.millesimesDeRevenuBrutSocial }
 
 export function buildForm2033D(input: Form2033DInput, millesime: number): LiasseForm {
   const provisions = provisions2033D(input.provisions, millesime, input.answers)
@@ -47,8 +47,8 @@ export function buildForm2033D(input: Form2033DInput, millesime: number): Liasse
 
   // Cadre III: each amount rounded to the euro (`divers` of the 2033-D module); only 374 and 378 come from the books
   const zero = money(0)
-  const r = F2033D.divers({
-    millesimeIn: millesimeIn(F2033D, millesime, '2033-D-SD'),
+  const r = F2033_2033_d.divers({
+    millesimeIn: millesimeIn(F2033_2033_d, millesime, '2033-D-SD'),
     cotisationsFacultativesIn: zero,
     dont154BisIn: zero,
     dontPlansDEpargneRetraiteIn: zero,

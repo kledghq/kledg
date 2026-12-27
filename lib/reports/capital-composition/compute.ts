@@ -22,7 +22,7 @@
  */
 
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
-import * as F2059F from '@kledg/law/F2050_2059_f'
+import * as F2050_2059_f from '@kledg/law/F2050_2059_f'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { decimal, integer, date, textInForce } from '@kledg/law/valeurs'
 import * as Ccom_l233_1 from '@kledg/law/Ccom_l233_1'
@@ -38,12 +38,12 @@ import { centsToDecimal, formatCentsFr } from '@/lib/utils/money'
  * returned, so the page can say so; null when none is.
  */
 function capitalForm(millesime: number, holdings: { kind: 'PHYSICAL' | 'LEGAL'; shares: number; hundredths: number }[]) {
-  const held = nearestHeldMillesime(millesime, (m) => holdsMillesime(F2059F, m))
+  const held = nearestHeldMillesime(millesime, (m) => holdsMillesime(F2050_2059_f, m))
   if (!held) return null
   const legal = holdings.filter((h) => h.kind === 'LEGAL')
   const natural = holdings.filter((h) => h.kind === 'PHYSICAL')
-  const r = F2059F.compositionDuCapital({
-    millesimeIn: millesimeIn(F2059F, held.millesime, '2059-F-SD'),
+  const r = F2050_2059_f.compositionDuCapital({
+    millesimeIn: millesimeIn(F2050_2059_f, held.millesime, '2059-F-SD'),
     ligneP1In: integer(legal.length),
     ligneP3In: integer(legal.reduce((t, h) => t + h.shares, 0)),
     ligneP2In: integer(natural.length),

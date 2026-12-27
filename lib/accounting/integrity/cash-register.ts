@@ -17,12 +17,13 @@
  * handled in ledger-archive.service.ts and archive-basis.ts. Pure and client-safe.
  */
 
-import * as Cgi1770 from '@kledg/law/Cgi_1770_duodecies'
-import * as Cgi286 from '@kledg/law/Cgi_286'
-import * as CibsL21640 from '@kledg/law/Cibs_l216_40'
-import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgi_1770_duodecies from '@kledg/law/Cgi_1770_duodecies'
+import * as Cgi_286 from '@kledg/law/Cgi_286'
+import * as Cibs_l216_40 from '@kledg/law/Cibs_l216_40'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { cents, date, integer, int, textInForce } from '@kledg/law/valeurs'
 import type { TextSource } from '@/lib/law/text-source'
+import { LEGIFRANCE } from '@/lib/law/unheld-texts'
 
 export type CashRegisterCondition = 'inalterability' | 'security' | 'conservation' | 'archiving'
 
@@ -103,7 +104,7 @@ interface CashSystemRule {
  */
 function recorded(asOf: string, franchise: boolean): CashSystemRule | null {
   const day = date(asOf)
-  const r = Tva.logicielDeCaisse({
+  const r = Ordonnance_2025_1247_49.logicielDeCaisse({
     dateAppreciationIn: day,
     operationsSansFactureIn: true,
     franchise293BIn: franchise,
@@ -114,9 +115,9 @@ function recorded(asOf: string, franchise: boolean): CashSystemRule | null {
   })
   if (r.code.tag === 'AucunCode') return null
   // The format of the archived data of CGI art. 286, I, 3° bis, whose wording stays in force after 2026 (not an output of the scope)
-  const cgi = textInForce(Cgi286, day)
+  const cgi = textInForce(Cgi_286, day)
   const archived = cgi
-    ? Cgi286.logicielDeCaisse({ dateAppreciationIn: day, operationsSansFactureIn: true, enregistreesParLogicielOuCaisseIn: true, franchise293BIn: franchise, franchise293BBisIn: false, remboursementForfaitaireIn: false, exclusivementExonereesIn: false }).restitutionAuFormatDeLAdministration
+    ? Cgi_286.logicielDeCaisse({ dateAppreciationIn: day, operationsSansFactureIn: true, enregistreesParLogicielOuCaisseIn: true, franchise293BIn: franchise, franchise293BBisIn: false, remboursementForfaitaireIn: false, exclusivementExonereesIn: false }).restitutionAuFormatDeLAdministration
     : false
   const cgiSources = sourceOf('CGI, art. 286, I, 3° bis et II, 2', cgi?.text)
   return {
@@ -127,7 +128,7 @@ function recorded(asOf: string, franchise: boolean): CashSystemRule | null {
     archivedDataInAdministrationFormat: archived,
     sources:
       r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
-        ? [...sourceOf('CIBS, art. L216-40', textInForce(CibsL21640, day)?.text), ...cgiSources, ...sourceOf('CGI, art. 1770 duodecies', textInForce(Cgi1770, day)?.text)]
+        ? [...sourceOf('CIBS, art. L216-40', textInForce(Cibs_l216_40, day)?.text), ...cgiSources, ...sourceOf('CGI, art. 1770 duodecies', textInForce(Cgi_1770_duodecies, day)?.text)]
         : cgiSources,
   }
 }
@@ -135,16 +136,17 @@ function recorded(asOf: string, franchise: boolean): CashSystemRule | null {
 /** The fine of CGI art. 1770 duodecies for one cash system without the proof, from `asOf`; null when no version is held. */
 function fineOf(asOf: string): { perSoftwareCents: number; complyWithinDays: number; newFineIfNotComplied: boolean; sources: TextSource[] } | null {
   const day = date(asOf)
-  const text = textInForce(Cgi1770, day)
+  const text = textInForce(Cgi_1770_duodecies, day)
   if (!text) return null
-  const r = Cgi1770.amende({ dateAppreciationIn: day, logicielsNonJustifiesIn: integer(1), pointDeDepartIn: day, misEnConformiteIn: false })
+  const r = Cgi_1770_duodecies.amende({ dateAppreciationIn: day, logicielsNonJustifiesIn: integer(1), pointDeDepartIn: day, misEnConformiteIn: false })
   return { perSoftwareCents: cents(r.amendeParLogiciel), complyWithinDays: int(r.delaiEnJours), newFineIfNotComplied: r.nouvelleAmendeEncourue, sources: sourceOf('CGI, art. 1770 duodecies', text.text) }
 }
 
 interface AttestationField { id: string; label: string; optional?: boolean }
 interface AttestationPart { part: 1 | 2; filledBy: 'publisher' | 'user'; signedBy: string; fields: AttestationField[]; statement: string }
 
-// LAW-IN-KLEDG: the model of the publisher's attestation (BOI-LETTRE-000242, doctrine) and the penalty of a false one (C. pén. art. 441-1): no Catala holds them.
+// DOCTRINE: the model of the publisher's attestation (BOI-LETTRE-000242), no Catala holds it.
+// LAW-IN-KLEDG: the penalty of a false attestation (C. pén. art. 441-1, three years and 45 000 €), law no module of @kledg/law holds.
 /**
  * The model of the individual attestation of the publisher of a cash
  * register software (BOI-LETTRE-000242, in force from 25 March 2026,
@@ -165,7 +167,7 @@ const CASH_REGISTER_ATTESTATION_MODEL: {
   source: { label: 'BOI-LETTRE-000242 (doctrine)', url: 'https://bofip.impots.gouv.fr/bofip/10692-PGP.html/identifiant=BOI-LETTRE-000242-20260325' },
   inForceFrom: '2026-03-25',
   validOnlyWithPart2: true,
-  falseAttestationPenalty: { prisonYears: 3, fineCents: 4_500_000, source: { label: 'C. pén., art. 441-1', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006418753' } },
+  falseAttestationPenalty: { prisonYears: 3, fineCents: 4_500_000, source: { label: 'C. pén., art. 441-1', url: LEGIFRANCE.cpen441_1 } },
   parts: [
     {
       part: 1, filledBy: 'publisher', signedBy: 'Représentant légal de l’éditeur du logiciel ou système de caisse',

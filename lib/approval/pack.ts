@@ -32,8 +32,8 @@ import * as Ccom_r225_166 from '@kledg/law/Ccom_r225_166'
 import * as Civil_1853 from '@kledg/law/Civil_1853'
 import * as Cgi_158 from '@kledg/law/Cgi_158'
 import { date, integer, isoDate, textInForce, UNIT, int, money } from '@kledg/law/valeurs'
-import * as Cgi206 from '@kledg/law/Cgi_206'
-import * as Cgi243Bis from '@kledg/law/Cgi_243_bis'
+import * as Cgi_206 from '@kledg/law/Cgi_206'
+import * as Cgi_243_bis from '@kledg/law/Cgi_243_bis'
 import { bpOf } from '@/lib/law/numbers'
 import { addMonthsEom, approvalDeadlineOf, filingDeadlineOf } from '@/lib/deadlines/engine'
 import {
@@ -439,13 +439,13 @@ function filingWorthApprovalNote(regime: ApprovalRegime, closing: string, contex
 }
 
 /** The form of CGI art. 206 (@kledg/law `Cgi_206.assujettissementImpotSocietes`): EURL and SELARL are SARL, SASU and SELAS are SAS, an SCI a société civile. */
-const TAX_FORM: Record<ApprovalRegime['form'], Cgi206.Forme> = {
-  SARL: Cgi206.Forme.SocieteAResponsabiliteLimitee(UNIT),
-  EURL: Cgi206.Forme.SocieteAResponsabiliteLimitee(UNIT),
-  SAS: Cgi206.Forme.SocieteParActionsSimplifiee(UNIT),
-  SASU: Cgi206.Forme.SocieteParActionsSimplifiee(UNIT),
-  SA: Cgi206.Forme.SocieteAnonyme(UNIT),
-  SCI: Cgi206.Forme.SocieteCivile(UNIT),
+const TAX_FORM: Record<ApprovalRegime['form'], Cgi_206.Forme> = {
+  SARL: Cgi_206.Forme.SocieteAResponsabiliteLimitee(UNIT),
+  EURL: Cgi_206.Forme.SocieteAResponsabiliteLimitee(UNIT),
+  SAS: Cgi_206.Forme.SocieteParActionsSimplifiee(UNIT),
+  SASU: Cgi_206.Forme.SocieteParActionsSimplifiee(UNIT),
+  SA: Cgi_206.Forme.SocieteAnonyme(UNIT),
+  SCI: Cgi_206.Forme.SocieteCivile(UNIT),
 }
 
 /**
@@ -461,8 +461,8 @@ function isSubjectToCorporateTax(context: ApprovalContext, regime: ApprovalRegim
   if (r !== null) return false
   const soleHolder = regime.sole && context.holders.length === 1 ? context.holders[0] : null
   const asOf = context.fiscalYear.endDate
-  if (textInForce(Cgi206, asOf) === null) return null
-  const law = Cgi206.assujettissementImpotSocietes({
+  if (textInForce(Cgi_206, asOf) === null) return null
+  const law = Cgi_206.assujettissementImpotSocietes({
     dateAppreciationIn: date(asOf),
     formeIn: TAX_FORM[regime.form],
     optionImpotSurLesSocietesIn: false,
@@ -741,7 +741,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const missingSole = soleHolder?.kind === 'LEGAL' && !soleHolder.proxy ? ['Représentant de l’associé unique (personne morale)'] : []
 
   // The exercices recalled and the allowance of CGI art. 243 bis (Cgi_243_bis.rappelDividendes of @kledg/law, at the closing)
-  const rappel = textInForce(Cgi243Bis, end) ? Cgi243Bis.rappelDividendes({ dateAppreciationIn: date(end), dividendesDistribuesIn: money(0), revenusEligiblesIn: money(0) }) : null
+  const rappel = textInForce(Cgi_243_bis, end) ? Cgi_243_bis.rappelDividendes({ dateAppreciationIn: date(end), dividendesDistribuesIn: money(0), revenusEligiblesIn: money(0) }) : null
   const recall = rappel && { exercices: int(rappel.exercicesARappeler), allowanceBp: bpOf(rappel.tauxAbattement) }
   if (regime && !recall) {
     warnings.push(`Kledg ne connaît pas la rédaction de l’article 243 bis du CGI en vigueur le ${longDate(end)}\u00a0: vérifiez le rappel des dividendes des exercices précédents.`)

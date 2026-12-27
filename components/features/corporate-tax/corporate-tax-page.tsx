@@ -28,8 +28,8 @@ import type { AcomptePaid } from '@/lib/corporate-tax/acomptes'
 import { releveRows } from '@/lib/corporate-tax/releve-rows'
 import type { CorporateTaxEntryResult } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
 import { formatBp, formatEuros as formatLawEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
-import { impotSurLesBenefices } from '@kledg/law/Pcg_1214_44'
-import * as Cgi234quindecies from '@kledg/law/Cgi_234_quindecies'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import * as Cgi_234_quindecies from '@kledg/law/Cgi_234_quindecies'
 import { date, money, percentOf } from '@kledg/law/valeurs'
 import { article39WaiverWindow, corporateTaxRates, deficitFigures, previousDeficitsBox, naturalPersonsShareBp, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures, partnerLimitRateFigures } from './is-law-figures'
 import { formHeading } from '@/lib/forms/millesime'
@@ -101,7 +101,7 @@ function article39WaiverText(): string {
 }
 
 /** The IS charge and the State account it is credited to (PCG art. 1214-44), through @kledg/law. */
-const IS_RULE = impotSurLesBenefices({})
+const IS_RULE = Pcg_1214_44.impotSurLesBenefices({})
 const IS_ACCOUNTS = { state: String(IS_RULE.compteDeLEtat), charge: String(IS_RULE.compteDeCharge) }
 
 const LAW_NOT_HELD = 'règle non disponible pour cette date dans @kledg/law'
@@ -964,7 +964,7 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
   const instalments = instalmentFigures(dueOn)
   const form = instalmentFormFigures(dueOn.slice(0, 4))
   const contribution = socialContributionInstalmentFigures(dueOn)
-  const rental = schedule.rentalContribution ? Cgi234quindecies.contribution({ dateAppreciationIn: date(dueOn), baseIn: money(schedule.rentalContribution.rentsCents) }) : null
+  const rental = schedule.rentalContribution ? Cgi_234_quindecies.contribution({ dateAppreciationIn: date(dueOn), baseIn: money(schedule.rentalContribution.rentsCents) }) : null
   return (
     <Card>
       <CardHeader>

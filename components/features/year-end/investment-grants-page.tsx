@@ -24,10 +24,10 @@ import { GRANT_ACCOUNT_CODES, GRANT_SPREADINGS, SPREADING_LABELS, type GrantSpre
 import type { GrantView } from '@/lib/year-end/get-year-end-inventory.service'
 import type { YearRef } from '@/lib/year-end/inventory'
 import { AdjustmentBadge, euros, sendJson, useJson } from './shared'
-import { octroi } from '@kledg/law/Pcg_1211_13'
+import * as Pcg_1211_13 from '@kledg/law/Pcg_1211_13'
 
 /** The account the grant is received on (PCG art. 1211-13), through @kledg/law. */
-const GRANTED_ACCOUNT = String(octroi({}).compteCredite)
+const GRANTED_ACCOUNT = String(Pcg_1211_13.octroi({}).compteCredite)
 
 interface AssetOption {
   id: string

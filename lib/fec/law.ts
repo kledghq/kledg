@@ -9,7 +9,7 @@
  * Client-safe: the import wizard and the entry form use it.
  */
 
-import { Champ, JeuDeCaracteres, Presentation, Regime, SeparateurDEnregistrement, SeparateurDeZone, ValeurDeSens, dateAAAAMMJJ, type Champs, type Ecriture, type NomDuFichier } from '@kledg/law/Lpf_a47_a_1'
+import * as Lpf_a47_a_1 from '@kledg/law/Lpf_a47_a_1'
 import { absent, date, isoDate, present, UNIT, type Option } from '@kledg/law/valeurs'
 
 /** Debit and credit columns, or "Montant" and "Sens" (VII 2°, VIII 4°, 6°, 8°). */
@@ -27,7 +27,7 @@ export interface FecFieldInfo {
 }
 
 /** Field names as the article's tables write them. */
-const FIELD_NAMES: Record<Champ['tag'], string> = {
+const FIELD_NAMES: Record<Lpf_a47_a_1.Champ['tag'], string> = {
   JournalCode: 'JournalCode',
   JournalLib: 'JournalLib',
   EcritureNum: 'EcritureNum',
@@ -55,50 +55,50 @@ const FIELD_NAMES: Record<Champ['tag'], string> = {
   NatOp: 'NatOp',
   IdClient: 'IdClient',
 }
-const FIELDS_BY_NAME = new Map(Object.entries(FIELD_NAMES).map(([tag, name]) => [name, tag as Champ['tag']]))
+const FIELDS_BY_NAME = new Map(Object.entries(FIELD_NAMES).map(([tag, name]) => [name, tag as Lpf_a47_a_1.Champ['tag']]))
 const TYPES = { Alphanumerique: 'alphanumeric', DateAAAAMMJJ: 'date', Numerique: 'numeric' } as const
 
 /** The name of a field as the article writes it. */
-export function fecFieldName(champ: Champ): string {
+export function fecFieldName(champ: Lpf_a47_a_1.Champ): string {
   return FIELD_NAMES[champ.tag]
 }
 
 /** The field names of a header as `Lpf_a47_a_1.enTete` takes them (`nomsIn`): absent for a name the article does not use. */
-export function fecHeaderNames(names: string[]): Option<Champ>[] {
+export function fecHeaderNames(names: string[]): Option<Lpf_a47_a_1.Champ>[] {
   return names.map((name) => {
     const tag = FIELDS_BY_NAME.get(name)
-    return tag === undefined ? absent : present(Champ[tag](UNIT))
+    return tag === undefined ? absent : present(Lpf_a47_a_1.Champ[tag](UNIT))
   })
 }
 
 /** The fields of `Lpf_a47_a_1.champs`, in order. */
-export function fecFields(r: Champs): FecFieldInfo[] {
+export function fecFields(r: Lpf_a47_a_1.Champs): FecFieldInfo[] {
   return r.informations.map((i) => ({ rank: Number(i.rang), name: FIELD_NAMES[i.champ.tag], type: TYPES[i.typeDeChamp.tag], optional: i.facultative }))
 }
 
 /** Kledg keeps accounts under commercial law (VII). */
-export const FEC_REGIME: Regime = Regime.DroitCommercial(UNIT)
+export const FEC_REGIME: Lpf_a47_a_1.Regime = Lpf_a47_a_1.Regime.DroitCommercial(UNIT)
 
-export function fecPresentation(p: FecPresentation = 'debitCredit'): Presentation {
-  return p === 'debitCredit' ? Presentation.DebitEtCredit(UNIT) : Presentation.MontantEtSens(UNIT)
+export function fecPresentation(p: FecPresentation = 'debitCredit'): Lpf_a47_a_1.Presentation {
+  return p === 'debitCredit' ? Lpf_a47_a_1.Presentation.DebitEtCredit(UNIT) : Lpf_a47_a_1.Presentation.MontantEtSens(UNIT)
 }
 
 const SENS = { D: 'D', C: 'C', '+1': 'PlusUn', '-1': 'MoinsUn' } as const
 
 /** A "Sens" value (X), trimmed by the caller: D, C, +1 or -1, else any other value. */
-export function fecSens(value: string | undefined): ValeurDeSens {
+export function fecSens(value: string | undefined): Lpf_a47_a_1.ValeurDeSens {
   const tag = SENS[(value ?? '') as keyof typeof SENS]
-  return tag ? ValeurDeSens[tag](UNIT) : ValeurDeSens.AutreValeur(UNIT)
+  return tag ? Lpf_a47_a_1.ValeurDeSens[tag](UNIT) : Lpf_a47_a_1.ValeurDeSens.AutreValeur(UNIT)
 }
 
-// LAW-IN-KLEDG: the characters of a date and of a number of the FEC (LPF art. A47 A-1, XII 2° and 4°): Catala has no
+// TECHNICAL: the characters of a date and of a number of the FEC (LPF art. A47 A-1, XII 2° and 4°): Catala has no
 // strings, so Kledg cuts the digits out of the zone; the law reads them (`dateAAAAMMJJ`, `valeurNumerique`).
 
 /** A date AAAAMMJJ, no separator, that is a calendar day (XII 4°, `Lpf_a47_a_1.dateAAAAMMJJ` read on `asOf`, default today). */
 export function isFecDate(value: string, asOf: string = new Date().toISOString().slice(0, 10)): boolean {
   const m = /^(\d{4})(\d{2})(\d{2})$/.exec(value)
   if (!m) return false
-  return dateAAAAMMJJ({ dateAppreciationIn: date(asOf), aaaaIn: BigInt(m[1]), mmIn: BigInt(m[2]), jjIn: BigInt(m[3]) }).jourDuCalendrier
+  return Lpf_a47_a_1.dateAAAAMMJJ({ dateAppreciationIn: date(asOf), aaaaIn: BigInt(m[1]), mmIn: BigInt(m[2]), jjIn: BigInt(m[3]) }).jourDuCalendrier
 }
 
 /**
@@ -130,7 +130,7 @@ export function fecNumberParts(value: string): { negatifIn: boolean; partieEntie
  * separator): filled or not, written as XII says for its type, the three
  * first characters digits (CompteNum, VII 1°); and the "Sens" value (X).
  */
-export function fecLineZones(spec: Champs, fields: string[]): { zonesIn: { renseignee: boolean; bienFormee: boolean; troisPremiersChiffres: boolean }[]; sensIn: ValeurDeSens } {
+export function fecLineZones(spec: Lpf_a47_a_1.Champs, fields: string[]): { zonesIn: { renseignee: boolean; bienFormee: boolean; troisPremiersChiffres: boolean }[]; sensIn: Lpf_a47_a_1.ValeurDeSens } {
   const zonesIn = fields.map((value, i) => {
     const type = spec.informations[i]?.typeDeChamp.tag
     const v = value.trim()
@@ -155,7 +155,7 @@ export interface FecEntry {
 }
 
 /** The entries as `Lpf_a47_a_1.ecritures` takes them (`ecrituresIn`); its results give 1-based ranks (`exclues`, `horsOrdreDeValidation`) or numbers. */
-export function fecEcritures(entries: FecEntry[]): Ecriture[] {
+export function fecEcritures(entries: FecEntry[]): Lpf_a47_a_1.Ecriture[] {
   return entries.map((e, i) => {
     if (!Number.isSafeInteger(e.number)) throw new RangeError(`entries[${i}].number must be a whole number, got ${e.number}`)
     return {
@@ -172,7 +172,7 @@ export function fecEcritures(entries: FecEntry[]): Ecriture[] {
 export const FEC_DEBIT_CREDIT = { regimeIn: FEC_REGIME, presentationIn: fecPresentation('debitCredit') }
 
 /** The name of the file, "SirenFECAAAAMMJJ" (IX), from `Lpf_a47_a_1.nomDuFichier` (the date of the name). */
-export function fecFileNameOf(siren: string, r: NomDuFichier): string {
+export function fecFileNameOf(siren: string, r: Lpf_a47_a_1.NomDuFichier): string {
   if (!/^\d{9}$/.test(siren)) throw new RangeError(`siren must be 9 digits, got ${siren}`)
   return `${siren}FEC${isoDate(r.dateDuNom).replace(/-/g, '')}`
 }
@@ -181,15 +181,15 @@ export type FecCharacterSet = 'ascii' | 'iso8859-15' | 'utf8' | 'ebcdic' | 'othe
 const CHARACTER_SETS = { ascii: 'Ascii', 'iso8859-15': 'Iso8859_15', utf8: 'Utf8', ebcdic: 'Ebcdic', other: 'AutreJeu' } as const
 
 /** The character set as `Lpf_a47_a_1.codageDesCaracteres` takes it (`jeuIn`, XII 1°). */
-export function fecJeu(characterSet: FecCharacterSet): JeuDeCaracteres {
-  return JeuDeCaracteres[CHARACTER_SETS[characterSet]](UNIT)
+export function fecJeu(characterSet: FecCharacterSet): Lpf_a47_a_1.JeuDeCaracteres {
+  return Lpf_a47_a_1.JeuDeCaracteres[CHARACTER_SETS[characterSet]](UNIT)
 }
 
 /** The zone separators of VI 1° c as characters, with the value `Lpf_a47_a_1.separateurs` takes (`separateurDeZoneIn`). */
-export const FEC_ZONE_SEPARATORS: ReadonlyArray<readonly [string, SeparateurDeZone]> = [
-  ['\t', SeparateurDeZone.Tabulation(UNIT)],
-  ['|', SeparateurDeZone.BarreVerticale(UNIT)],
+export const FEC_ZONE_SEPARATORS: ReadonlyArray<readonly [string, Lpf_a47_a_1.SeparateurDeZone]> = [
+  ['\t', Lpf_a47_a_1.SeparateurDeZone.Tabulation(UNIT)],
+  ['|', Lpf_a47_a_1.SeparateurDeZone.BarreVerticale(UNIT)],
 ]
 
 /** CR/LF between records, as `Lpf_a47_a_1.separateurs` takes it (`separateurDEnregistrementIn`). */
-export const FEC_CRLF: SeparateurDEnregistrement = SeparateurDEnregistrement.RetourChariotEtFinDeLigne(UNIT)
+export const FEC_CRLF: Lpf_a47_a_1.SeparateurDEnregistrement = Lpf_a47_a_1.SeparateurDEnregistrement.RetourChariotEtFinDeLigne(UNIT)

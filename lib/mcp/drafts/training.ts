@@ -26,7 +26,7 @@ import { SavePayrollTaxBodySchema, savePayrollTax } from '@/lib/payroll-tax/save
 import { PayrollTaxEntryBodySchema, preparePayrollTaxEntry } from '@/lib/payroll-tax/prepare-payroll-tax-entry.service'
 import { PAYROLL_TAX_WRITE } from '@/lib/payroll-tax/permissions'
 import { draftTool, type RegisterDraftTool } from './define'
-import { AutreImpot, autresImpots, compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import * as Securite_sociale_l136_2 from '@kledg/law/Securite_sociale_l136_2'
 import { date, optional, UNIT } from '@kledg/law/valeurs'
 import { heldScope } from '@/lib/law/held'
@@ -36,15 +36,15 @@ import { formatBp, lawToday } from '@/lib/utils/law-format'
 import { listedAccountNumber } from '@/lib/mcp/law-copy'
 
 /** Accounts and figures of the descriptions, from @kledg/law (PCG art. 1214-44; CSS L136-2) on the day the server starts. */
-const subdivision = (kind: Taxe['tag']) => {
-  const accounts = compteDeTaxe({ taxeIn: Taxe[kind](UNIT) })
+const subdivision = (kind: Pcg_1214_44.Taxe['tag']) => {
+  const accounts = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe[kind](UNIT) })
   return String(optional(accounts.subdivision) ?? accounts.compte)
 }
 const VAT_GOODS = subdivision('DeductibleSurAutresBiensEtServices')
 const VAT_FIXED_ASSETS = subdivision('DeductibleSurImmobilisations')
 const CA3_COMPLEMENT = regularisationLine('CA3', 1).code
 const CA3_REPAY = regularisationLine('CA3', -1).code
-const PAYROLL_TAX_ACCOUNTS = autresImpots({ impotIn: AutreImpot.TaxeSurLesSalaires(UNIT) })
+const PAYROLL_TAX_ACCOUNTS = Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.TaxeSurLesSalaires(UNIT) })
 // The counterparts of a VAT regularisation are Kledg's choice (no text fixes them); their numbers are those of the list of the PCG
 const OTHER_INCOME = listedAccountNumber('AutresProduitsDeGestion')
 const OTHER_CHARGES = listedAccountNumber('AutresChargesDeGestion')

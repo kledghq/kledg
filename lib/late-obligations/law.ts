@@ -19,45 +19,46 @@
  * percents (`Percent`). Pure and client-safe.
  */
 
-import * as Cgi1727 from '@kledg/law/Cgi_1727'
-import * as Cgi1728 from '@kledg/law/Cgi_1728'
-import * as Cgi1729 from '@kledg/law/Cgi_1729'
-import * as Cgi1729b from '@kledg/law/Cgi_1729_b'
-import * as Cgi1731 from '@kledg/law/Cgi_1731'
-import * as Cgi1736 from '@kledg/law/Cgi_1736'
-import * as Cgi1731b from '@kledg/law/Cgi_1731_b'
-import * as Cgi1741 from '@kledg/law/Cgi_1741'
-import * as Cgi1763 from '@kledg/law/Cgi_1763'
-import * as CibsL1801 from '@kledg/law/Cibs_l180_1'
-import * as LpfL62 from '@kledg/law/Lpf_l62'
-import * as LpfL66 from '@kledg/law/Lpf_l66'
-import * as LpfL67 from '@kledg/law/Lpf_l67'
-import * as LpfL68 from '@kledg/law/Lpf_l68'
-import * as LpfL169 from '@kledg/law/Lpf_l169'
-import * as LpfL169a from '@kledg/law/Lpf_l169_a'
-import * as LpfL174 from '@kledg/law/Lpf_l174'
-import * as LpfL176 from '@kledg/law/Lpf_l176'
-import * as LpfL180 from '@kledg/law/Lpf_l180'
-import * as LpfL186 from '@kledg/law/Lpf_l186'
-import * as LpfL247 from '@kledg/law/Lpf_l247'
-import * as LpfL251 from '@kledg/law/Lpf_l251'
-import * as LpfL267 from '@kledg/law/Lpf_l267'
-import * as LpfR1961 from '@kledg/law/Lpf_r_196_1'
-import * as LpfR1962 from '@kledg/law/Lpf_r_196_2'
-import * as CrpaL1231 from '@kledg/law/Relations_entre_le_public_et_l_administration_l123_1'
-import * as CssR24312 from '@kledg/law/Securite_sociale_r243_12'
-import * as CssR24316 from '@kledg/law/Securite_sociale_r243_16'
-import * as CssR24318 from '@kledg/law/Securite_sociale_r243_18'
-import * as CssR24320 from '@kledg/law/Securite_sociale_r243_20'
-import * as CcomL12351 from '@kledg/law/Ccom_l123_5_1'
-import * as CcomR2473 from '@kledg/law/Ccom_r247_3'
-import * as Penal13113 from '@kledg/law/Penal_131_13'
-import { UNIT, cents, date, decimal, integer, isoDate, money, percentOf, textInForce, type Versioned } from '@kledg/law/valeurs'
-import * as Cgi1788A from '@kledg/law/Cgi_1788_a'
-import { bpOf } from '@/lib/law/numbers'
+import * as Cgi_1727 from '@kledg/law/Cgi_1727'
+import * as Cgi_1728 from '@kledg/law/Cgi_1728'
+import * as Cgi_1729 from '@kledg/law/Cgi_1729'
+import * as Cgi_1729_b from '@kledg/law/Cgi_1729_b'
+import * as Cgi_1731 from '@kledg/law/Cgi_1731'
+import * as Cgi_1736 from '@kledg/law/Cgi_1736'
+import * as Cgi_1731_b from '@kledg/law/Cgi_1731_b'
+import * as Cgi_1741 from '@kledg/law/Cgi_1741'
+import * as Cgi_1763 from '@kledg/law/Cgi_1763'
+import * as Cibs_l180_1 from '@kledg/law/Cibs_l180_1'
+import * as Lpf_l62 from '@kledg/law/Lpf_l62'
+import * as Lpf_l66 from '@kledg/law/Lpf_l66'
+import * as Lpf_l67 from '@kledg/law/Lpf_l67'
+import * as Lpf_l68 from '@kledg/law/Lpf_l68'
+import * as Lpf_l169 from '@kledg/law/Lpf_l169'
+import * as Lpf_l169_a from '@kledg/law/Lpf_l169_a'
+import * as Lpf_l174 from '@kledg/law/Lpf_l174'
+import * as Lpf_l176 from '@kledg/law/Lpf_l176'
+import * as Lpf_l180 from '@kledg/law/Lpf_l180'
+import * as Lpf_l186 from '@kledg/law/Lpf_l186'
+import * as Lpf_l247 from '@kledg/law/Lpf_l247'
+import * as Lpf_l251 from '@kledg/law/Lpf_l251'
+import * as Lpf_l267 from '@kledg/law/Lpf_l267'
+import * as Lpf_r_196_1 from '@kledg/law/Lpf_r_196_1'
+import * as Lpf_r_196_2 from '@kledg/law/Lpf_r_196_2'
+import * as Relations_entre_le_public_et_l_administration_l123_1 from '@kledg/law/Relations_entre_le_public_et_l_administration_l123_1'
+import * as Securite_sociale_r243_12 from '@kledg/law/Securite_sociale_r243_12'
+import * as Securite_sociale_r243_16 from '@kledg/law/Securite_sociale_r243_16'
+import * as Securite_sociale_r243_18 from '@kledg/law/Securite_sociale_r243_18'
+import * as Securite_sociale_r243_20 from '@kledg/law/Securite_sociale_r243_20'
+import * as Ccom_l123_5_1 from '@kledg/law/Ccom_l123_5_1'
+import * as Ccom_r247_3 from '@kledg/law/Ccom_r247_3'
+import * as Penal_131_13 from '@kledg/law/Penal_131_13'
+import { UNIT, cents, date, decimal, integer, isoDate, money, percentOf, textInForce } from '@kledg/law/valeurs'
+import * as Cgi_1788_a from '@kledg/law/Cgi_1788_a'
+import { bpOf, bpRound } from '@/lib/law/numbers'
 import { approvalDeadlineLaw, type ApprovalDeadlineForm } from '@/lib/approval/approval-deadline'
 import type { TextSource } from '@/lib/law/text-source'
 import { socialSecurityCeiling } from '@/lib/payroll/social-security-ceiling'
+import { textSourceIn } from '@/lib/law/text-source'
 
 /** The rule exists in @kledg/law but gives nothing for the case asked. */
 export interface NoRuleForCase {
@@ -82,11 +83,6 @@ export type LawResult<T> = LawAnswer<T> | NoRuleForCase
 const noRule = (rule: string, text: string, asOf: string): NoRuleForCase => ({ available: false, reason: 'no-rule', rule, text, asOf })
 const answer = <T>(rule: string, sources: TextSource[], value: T): LawAnswer<T> => ({ available: true, rule, sources, value })
 
-/** The article `label` in the version of `module` in force on `day`, with its page on Légifrance; none before its first version. */
-function cite<Tag extends string>(label: string, module: Versioned<Tag>, day: string): TextSource[] {
-  const url = textInForce(module, day)?.text?.url
-  return url ? [{ label, url }] : []
-}
 
 type In<F extends (input: never) => unknown> = Parameters<F>[0]
 
@@ -101,7 +97,6 @@ function whole(n: number, name: string) {
 }
 
 /** A Catala rate as basis points (0.20 % is 20). */
-const bp = (d: Parameters<typeof percentOf>[0]) => Math.round(percentOf(d) * 100)
 
 /** `d` plus `n` calendar days, yyyy-mm-dd. */
 function plusDays(d: string, n: number): string {
@@ -114,12 +109,12 @@ function plusDays(d: string, n: number): string {
 /** Where an error is regularised during an audit (LPF L62). */
 export type AuditFrame = 'accounts-audit' | 'personal-tax-review' | 'remote-accounts-review' | 'rectification-proposal' | 'administration-request'
 
-const FRAME: Record<AuditFrame, LpfL62.Cadre> = {
-  'accounts-audit': LpfL62.Cadre.VerificationDeComptabilite(UNIT),
-  'personal-tax-review': LpfL62.Cadre.ExamenDeSituationFiscalePersonnelle(UNIT),
-  'remote-accounts-review': LpfL62.Cadre.ExamenDeComptabilite(UNIT),
-  'rectification-proposal': LpfL62.Cadre.PropositionDeRectification(UNIT),
-  'administration-request': LpfL62.Cadre.DemandeDeLAdministration(UNIT),
+const FRAME: Record<AuditFrame, Lpf_l62.Cadre> = {
+  'accounts-audit': Lpf_l62.Cadre.VerificationDeComptabilite(UNIT),
+  'personal-tax-review': Lpf_l62.Cadre.ExamenDeSituationFiscalePersonnelle(UNIT),
+  'remote-accounts-review': Lpf_l62.Cadre.ExamenDeComptabilite(UNIT),
+  'rectification-proposal': Lpf_l62.Cadre.PropositionDeRectification(UNIT),
+  'administration-request': Lpf_l62.Cadre.DemandeDeLAdministration(UNIT),
 }
 
 export interface AuditRegularisation {
@@ -168,11 +163,11 @@ export interface LateInterestInput {
 export function lateInterest(input: LateInterestInput) {
   const rule = 'lateInterest'
   const text = 'CGI, art. 1727'
-  if (!textInForce(Cgi1727, input.asOf)) return noRule(rule, text, input.asOf)
+  if (!textInForce(Cgi_1727, input.asOf)) return noRule(rule, text, input.asOf)
   const asOf = date(input.asOf)
   const correction = input.correction ?? 'none'
   const stop = input.paidOn ?? input.asOf
-  const r = Cgi1727.interetDeRetard({
+  const r = Cgi_1727.interetDeRetard({
     dateAppreciationIn: asOf,
     dateExigibiliteIn: date(input.dueDate),
     dateArretIn: date(stop),
@@ -190,13 +185,13 @@ export function lateInterest(input: LateInterestInput) {
   let reductionPercent = percentOf(r.reduction)
   let interest = r.interet
   let auditApplies: boolean | null = null
-  const sources = cite(text, Cgi1727, input.asOf)
+  const sources = textSourceIn(text, Cgi_1727, input.asOf)
   if (correction === 'audit-regularisation') {
     if (!input.audit) throw new RangeError('audit is required with correction audit-regularisation')
     const a = input.audit
     const requested = a.requestedOn ?? input.asOf
-    if (!textInForce(LpfL62, requested)) return noRule(rule, text, input.asOf)
-    const g = LpfL62.interetDeRetardRegularise({
+    if (!textInForce(Lpf_l62, requested)) return noRule(rule, text, input.asOf)
+    const g = Lpf_l62.interetDeRetardRegularise({
       dateAppreciationIn: date(requested),
       interetArticle1727In: r,
       cadreIn: FRAME[a.frame],
@@ -211,10 +206,10 @@ export function lateInterest(input: LateInterestInput) {
     auditApplies = g.applicable
     interest = g.interetDu
     reductionPercent = percentOf(g.reduction)
-    sources.push(...cite('LPF, art. L62', LpfL62, requested))
+    sources.push(...textSourceIn('LPF, art. L62', Lpf_l62, requested))
   }
   return answer(rule, sources, {
-    monthlyRateBp: bp(r.tauxMensuel),
+    monthlyRateBp: bpRound(r.tauxMensuel),
     months: Number(r.nombreDeMois),
     countFrom: isoDate(r.debutDuDecompte),
     countTo: stop,
@@ -228,7 +223,7 @@ export function lateInterest(input: LateInterestInput) {
 
 export type LateFilingStage = 'on-time' | 'late' | 'late-after-notice' | 'hidden-activity'
 
-const STAGE: Record<Cgi1728.Stade['tag'], LateFilingStage> = {
+const STAGE: Record<Cgi_1728.Stade['tag'], LateFilingStage> = {
   DansLeDelai: 'on-time',
   DepotTardif: 'late',
   ApresMiseEnDemeure: 'late-after-notice',
@@ -239,9 +234,9 @@ const STAGE: Record<Cgi1728.Stade['tag'], LateFilingStage> = {
 export function lateFilingSurcharge(input: { asOf: string; dueDate: string; filedOn?: string | null; formalNoticeReceivedOn?: string | null; dutiesCents: number; hiddenActivity?: boolean }) {
   const rule = 'lateFilingSurcharge'
   const text = 'CGI, art. 1728'
-  if (!textInForce(Cgi1728, input.asOf)) return noRule(rule, text, input.asOf)
+  if (!textInForce(Cgi_1728, input.asOf)) return noRule(rule, text, input.asOf)
   const notice = input.formalNoticeReceivedOn ?? null
-  const r = Cgi1728.majoration({
+  const r = Cgi_1728.majoration({
     dateAppreciationIn: date(input.asOf),
     dateLimiteIn: date(input.dueDate),
     deposeeIn: input.filedOn != null,
@@ -251,7 +246,7 @@ export function lateFilingSurcharge(input: { asOf: string; dueDate: string; file
     activiteOcculteIn: input.hiddenActivity ?? false,
     droitsIn: nonNegative(input.dutiesCents, 'dutiesCents'),
   })
-  return answer(rule, cite(text, Cgi1728, input.asOf), {
+  return answer(rule, textSourceIn(text, Cgi_1728, input.asOf), {
     stage: STAGE[r.stade.tag],
     ratePercent: percentOf(r.taux),
     surchargeCents: cents(r.majoration),
@@ -262,25 +257,25 @@ export function lateFilingSurcharge(input: { asOf: string; dueDate: string; file
 /** The conduct behind an inaccuracy of a return (CGI 1729), as the caller states it. */
 export type TaxConduct = 'good-faith' | 'deliberate' | 'abuse-of-law' | 'fraud'
 
-const CONDUCT: Record<TaxConduct, Cgi1729.Comportement> = {
-  'good-faith': Cgi1729.Comportement.BonneFoi(UNIT),
-  deliberate: Cgi1729.Comportement.ManquementDelibere(UNIT),
-  'abuse-of-law': Cgi1729.Comportement.AbusDeDroit(UNIT),
-  fraud: Cgi1729.Comportement.ManoeuvresFrauduleuses(UNIT),
+const CONDUCT: Record<TaxConduct, Cgi_1729.Comportement> = {
+  'good-faith': Cgi_1729.Comportement.BonneFoi(UNIT),
+  deliberate: Cgi_1729.Comportement.ManquementDelibere(UNIT),
+  'abuse-of-law': Cgi_1729.Comportement.AbusDeDroit(UNIT),
+  fraud: Cgi_1729.Comportement.ManoeuvresFrauduleuses(UNIT),
 }
 
 /** Majoration pour insuffisance (CGI 1729, `Cgi_1729.majoration`), by the conduct the caller states. */
 export function inaccuracySurcharge(input: { asOf: string; conduct: TaxConduct; dutiesCents: number; instigatorOrMainBeneficiary?: boolean }) {
   const rule = 'inaccuracySurcharge'
   const text = 'CGI, art. 1729'
-  if (!textInForce(Cgi1729, input.asOf)) return noRule(rule, text, input.asOf)
-  const r = Cgi1729.majoration({
+  if (!textInForce(Cgi_1729, input.asOf)) return noRule(rule, text, input.asOf)
+  const r = Cgi_1729.majoration({
     dateAppreciationIn: date(input.asOf),
     comportementIn: CONDUCT[input.conduct],
     initiativeOuPrincipalBeneficiaireIn: input.instigatorOrMainBeneficiary ?? true,
     droitsIn: nonNegative(input.dutiesCents, 'dutiesCents'),
   })
-  return answer(rule, cite(text, Cgi1729, input.asOf), { ratePercent: percentOf(r.taux), surchargeCents: cents(r.majoration) })
+  return answer(rule, textSourceIn(text, Cgi_1729, input.asOf), { ratePercent: percentOf(r.taux), surchargeCents: cents(r.majoration) })
 }
 
 /**
@@ -326,11 +321,11 @@ export function latePaymentSurcharge(input: LatePaymentSurchargeInput): LawResul
     const text = 'CGI, art. 1731 B (CFE)'
     const on = input.paidOn ?? input.asOf
     const inst = input.instalment
-    if (!textInForce(Cgi1731b, on) || (inst === undefined && input.rollCollectionDate === undefined)) return noRule(rule, text, input.asOf)
+    if (!textInForce(Cgi_1731_b, on) || (inst === undefined && input.rollCollectionDate === undefined)) return noRule(rule, text, input.asOf)
     const waived = inst !== undefined && 'waived' in inst ? inst : null
-    const r = Cgi1731b.majorationCfe({
+    const r = Cgi_1731_b.majorationCfe({
       dateAppreciationIn: date(on),
-      casIn: inst === undefined ? Cgi1731b.CasCfe.SommesDuRole(UNIT) : waived ? Cgi1731b.CasCfe.AcompteDispense(UNIT) : Cgi1731b.CasCfe.AcompteNonVerse(UNIT),
+      casIn: inst === undefined ? Cgi_1731_b.CasCfe.SommesDuRole(UNIT) : waived ? Cgi_1731_b.CasCfe.AcompteDispense(UNIT) : Cgi_1731_b.CasCfe.AcompteNonVerse(UNIT),
       dateDeDepartIn: date(inst === undefined ? (input.rollCollectionDate as string) : waived ? on : (inst as { dueSince: string }).dueSince),
       impotDeLAnneeEnCoursIn: input.currentYearTax ?? true,
       montantIn: nonNegative(input.unpaidCents, 'unpaidCents'),
@@ -338,20 +333,20 @@ export function latePaymentSurcharge(input: LatePaymentSurchargeInput): LawResul
       inexactsDePlusDuDixiemeIn: waived ? waived.paymentsShortByMoreThanTenth : false,
       differenceDueAUneLoiPosterieureIn: waived ? (waived.lawAfterReductionNotice ?? false) : false,
     })
-    return answer(rule, [...cite('CGI, art. 1731 B', Cgi1731b, on), ...cite('CGI, art. 1731', Cgi1731, on)], {
+    return answer(rule, [...textSourceIn('CGI, art. 1731 B', Cgi_1731_b, on), ...textSourceIn('CGI, art. 1731', Cgi_1731, on)], {
       ratePercent: percentOf(r.taux),
       surchargeCents: cents(r.majoration),
       lastDayWithoutSurcharge: waived ? null : isoDate(r.dernierJourSansMajoration),
     })
   }
   const text = 'CGI, art. 1731'
-  if (!textInForce(Cgi1731, input.asOf)) return noRule(rule, text, input.asOf)
+  if (!textInForce(Cgi_1731, input.asOf)) return noRule(rule, text, input.asOf)
   const versement = input.underpaidInstalments
-    ? Cgi1731.Versement.AcomptesMinores(UNIT)
+    ? Cgi_1731.Versement.AcomptesMinores(UNIT)
     : input.tax === 'withholding'
-      ? Cgi1731.Versement.VersementDeLArticle1671(UNIT)
-      : Cgi1731.Versement.ImpositionAutreQueLArticle1730(UNIT)
-  const r = Cgi1731.majoration({
+      ? Cgi_1731.Versement.VersementDeLArticle1671(UNIT)
+      : Cgi_1731.Versement.ImpositionAutreQueLArticle1730(UNIT)
+  const r = Cgi_1731.majoration({
     dateAppreciationIn: date(input.asOf),
     versementIn: versement,
     dateLimiteIn: date(input.dueDate),
@@ -360,7 +355,7 @@ export function latePaymentSurcharge(input: LatePaymentSurchargeInput): LawResul
     depotTardifAvecPaiementIntegralIn: input.lateReturnWithFullPayment ?? false,
     inexactsDePlusDuDixiemeIn: input.underpaidInstalments ?? false,
   })
-  return answer(rule, cite(text, Cgi1731, input.asOf), {
+  return answer(rule, textSourceIn(text, Cgi_1731, input.asOf), {
     ratePercent: percentOf(r.taux),
     surchargeCents: cents(r.majoration),
     lastDayWithoutSurcharge: input.underpaidInstalments ? null : input.dueDate,
@@ -370,17 +365,17 @@ export function latePaymentSurcharge(input: LatePaymentSurchargeInput): LawResul
 /** The return not filed (LPF L66). The vehicle taxes follow the procedures of the taxes on turnover (CIBS L180-1). */
 export type OfficialAssessmentReturn = 'is' | 'income-tax' | 'vat' | 'registration' | 'payroll-tax' | 'development-tax' | 'cvae' | 'cfe' | 'withholding' | 'vehicle-taxes'
 
-const RETURN_KIND: Partial<Record<OfficialAssessmentReturn, LpfL66.Declaration>> = {
-  is: LpfL66.Declaration.ImpotSurLesSocietes(UNIT),
-  'income-tax': LpfL66.Declaration.ImpotSurLeRevenu(UNIT),
-  vat: LpfL66.Declaration.TaxesSurLeChiffreDAffaires(UNIT),
-  registration: LpfL66.Declaration.DroitsDEnregistrement(UNIT),
-  'payroll-tax': LpfL66.Declaration.TaxesSurLesSalaires(UNIT),
-  'development-tax': LpfL66.Declaration.TaxeDAmenagement(UNIT),
+const RETURN_KIND: Partial<Record<OfficialAssessmentReturn, Lpf_l66.Declaration>> = {
+  is: Lpf_l66.Declaration.ImpotSurLesSocietes(UNIT),
+  'income-tax': Lpf_l66.Declaration.ImpotSurLeRevenu(UNIT),
+  vat: Lpf_l66.Declaration.TaxesSurLeChiffreDAffaires(UNIT),
+  registration: Lpf_l66.Declaration.DroitsDEnregistrement(UNIT),
+  'payroll-tax': Lpf_l66.Declaration.TaxesSurLesSalaires(UNIT),
+  'development-tax': Lpf_l66.Declaration.TaxeDAmenagement(UNIT),
 }
 
 /** CIBS L180-1: the procedures of the taxes on turnover apply to a tax of the CIBS; null before 2022. */
-const cibsProcedures = (asOf: string): TextSource[] | null => (textInForce(CibsL1801, asOf) ? cite('CIBS, art. L180-1', CibsL1801, asOf) : null)
+const cibsProcedures = (asOf: string): TextSource[] | null => (textInForce(Cibs_l180_1, asOf) ? textSourceIn('CIBS, art. L180-1', Cibs_l180_1, asOf) : null)
 
 /**
  * Taxation d'office of a return not filed (LPF L66, `Lpf_l66.taxationDOffice`),
@@ -391,23 +386,23 @@ export function officialAssessment(input: { asOf: string; returnKind: OfficialAs
   const rule = 'officialAssessment'
   const text = 'LPF, art. L66, L67 et L68'
   const none = noRule(rule, text, input.asOf)
-  if (!textInForce(LpfL66, input.asOf)) return none
+  if (!textInForce(Lpf_l66, input.asOf)) return none
   const asOf = date(input.asOf)
   const filed = input.filedOn ?? null
   const inTime = filed != null && filed <= input.dueDate
   // A tax of the CIBS (the vehicle taxes) through CIBS L180-1, the others by their L66 case
   const cibs = input.returnKind === 'vehicle-taxes' ? cibsProcedures(input.asOf) : null
   const nature = RETURN_KIND[input.returnKind]
-  let t: { taxeDOffice: boolean; sousReserveDe: LpfL66.Regularisation }
+  let t: { taxeDOffice: boolean; sousReserveDe: Lpf_l66.Regularisation }
   if (input.returnKind === 'vehicle-taxes') {
-    const c = CibsL1801.taxationDOffice({ dateAppreciationIn: asOf, deposeeDansLeDelaiLegalIn: inTime })
+    const c = Cibs_l180_1.taxationDOffice({ dateAppreciationIn: asOf, deposeeDansLeDelaiLegalIn: inTime })
     if (!cibs || !c.applicable) return none
     t = c
   } else {
     if (!nature) return none
-    t = LpfL66.taxationDOffice({ dateAppreciationIn: asOf, natureIn: nature, deposeeDansLeDelaiLegalIn: inTime })
+    t = Lpf_l66.taxationDOffice({ dateAppreciationIn: asOf, natureIn: nature, deposeeDansLeDelaiLegalIn: inTime })
   }
-  const sources = [...cite('LPF, art. L66', LpfL66, input.asOf), ...(cibs ?? [])]
+  const sources = [...textSourceIn('LPF, art. L66', Lpf_l66, input.asOf), ...(cibs ?? [])]
   const notice = input.formalNoticeReceivedOn ?? null
   const base = { notFiledInTime: t.taxeDOffice }
   if (!t.taxeDOffice) return answer(rule, sources, { ...base, formalNoticeRequired: false, formalNoticeArticle: null as 'L67' | 'L68' | null, taxationOfficeOpen: false, regularisationDeadline: null as string | null })
@@ -421,15 +416,15 @@ export function officialAssessment(input: { asOf: string; returnKind: OfficialAs
   }
   switch (t.sousReserveDe.tag) {
     case 'ArticleL67': {
-      if (!textInForce(LpfL67, input.asOf)) return none
-      const m = LpfL67.miseEnDemeure({ ...common, declarationDeSuccessionIn: false })
-      sources.push(...cite('LPF, art. L67', LpfL67, input.asOf))
+      if (!textInForce(Lpf_l67, input.asOf)) return none
+      const m = Lpf_l67.miseEnDemeure({ ...common, declarationDeSuccessionIn: false })
+      sources.push(...textSourceIn('LPF, art. L67', Lpf_l67, input.asOf))
       return answer(rule, sources, { ...base, formalNoticeRequired: m.miseEnDemeureRequise, formalNoticeArticle: 'L67' as 'L67' | 'L68' | null, taxationOfficeOpen: m.taxationDOfficeOuverte, regularisationDeadline: notice != null && m.miseEnDemeureRequise ? isoDate(m.dateLimite) : null })
     }
     case 'ArticleL68': {
-      if (!textInForce(LpfL68, input.asOf)) return none
-      const m = LpfL68.miseEnDemeure(common)
-      sources.push(...cite('LPF, art. L68', LpfL68, input.asOf))
+      if (!textInForce(Lpf_l68, input.asOf)) return none
+      const m = Lpf_l68.miseEnDemeure(common)
+      sources.push(...textSourceIn('LPF, art. L68', Lpf_l68, input.asOf))
       return answer(rule, sources, { ...base, formalNoticeRequired: m.miseEnDemeureRequise, formalNoticeArticle: 'L68' as 'L67' | 'L68' | null, taxationOfficeOpen: m.taxationDOfficeOuverte, regularisationDeadline: notice != null && m.miseEnDemeureRequise ? isoDate(m.dateLimite) : null })
     }
     case 'AucuneRegularisation':
@@ -478,7 +473,7 @@ export function reassessmentLimit(input: ReassessmentLimitInput): LawResult<Reas
   const kind = input.tax === 'withholding' ? (input.withholding ?? 'levy-117-quater-125-a') : null
   const imposition = REASSESSED[kind ?? (input.tax as Exclude<ReassessedTax, 'withholding'>)]
   if (!imposition) return none
-  const r = LpfL186.delaiDeReprise({
+  const r = Lpf_l186.delaiDeReprise({
     dateAppreciationIn: asOf,
     impositionIn: imposition(UNIT),
     finPeriodeIn: end,
@@ -490,36 +485,36 @@ export function reassessmentLimit(input: ReassessmentLimitInput): LawResult<Reas
   const lastDay = isoDate(r.dernierJour)
   switch (r.article.tag) {
     case 'ArticleL169':
-      return answer(rule, [...cite('LPF, art. L169', LpfL169, input.asOf), ...(kind === 'non-resident-182' ? [NON_RESIDENT_WITHHOLDING_DOCTRINE] : [])], { lastDay, article: 'L169' })
+      return answer(rule, [...textSourceIn('LPF, art. L169', Lpf_l169, input.asOf), ...(kind === 'non-resident-182' ? [NON_RESIDENT_WITHHOLDING_DOCTRINE] : [])], { lastDay, article: 'L169' })
     case 'ArticleL169A':
-      return answer(rule, [...cite('LPF, art. L169 A', LpfL169a, input.asOf), ...cite('LPF, art. L169', LpfL169, input.asOf)], { lastDay, article: 'L169 A' })
+      return answer(rule, [...textSourceIn('LPF, art. L169 A', Lpf_l169_a, input.asOf), ...textSourceIn('LPF, art. L169', Lpf_l169, input.asOf)], { lastDay, article: 'L169 A' })
     case 'ArticleL174':
-      return answer(rule, cite('LPF, art. L174', LpfL174, input.asOf), { lastDay, article: 'L174' })
+      return answer(rule, textSourceIn('LPF, art. L174', Lpf_l174, input.asOf), { lastDay, article: 'L174' })
     case 'ArticleL176':
-      return answer(rule, [...(input.tax === 'vehicle-taxes' ? (cibsProcedures(input.asOf) ?? []) : []), ...cite('LPF, art. L176', LpfL176, input.asOf)], { lastDay, article: 'L176' })
+      return answer(rule, [...(input.tax === 'vehicle-taxes' ? (cibsProcedures(input.asOf) ?? []) : []), ...textSourceIn('LPF, art. L176', Lpf_l176, input.asOf)], { lastDay, article: 'L176' })
     case 'ArticleL180':
-      return answer(rule, cite('LPF, art. L180', LpfL180, input.asOf), { lastDay, article: 'L180' })
+      return answer(rule, textSourceIn('LPF, art. L180', Lpf_l180, input.asOf), { lastDay, article: 'L180' })
     case 'ArticleL186':
-      return answer(rule, [...(input.tax === 'registration' ? cite('LPF, art. L180', LpfL180, input.asOf) : []), ...cite('LPF, art. L186', LpfL186, input.asOf)], { lastDay, article: 'L186' })
+      return answer(rule, [...(input.tax === 'registration' ? textSourceIn('LPF, art. L180', Lpf_l180, input.asOf) : []), ...textSourceIn('LPF, art. L186', Lpf_l186, input.asOf)], { lastDay, article: 'L186' })
     case 'AucunArticle':
       return none
   }
 }
 
 /** The imposition of LPF L186 (`Lpf_l186.delaiDeReprise`) of each tax and withholding Kledg tracks. */
-const REASSESSED: Partial<Record<Exclude<ReassessedTax, 'withholding'> | ReassessedWithholding, (v: typeof UNIT) => LpfL186.Imposition>> = {
-  is: LpfL186.Imposition.ImpotSurLesSocietes,
-  'income-tax': LpfL186.Imposition.ImpotSurLeRevenu,
-  'payroll-tax': LpfL186.Imposition.TaxeSurLesSalaires,
-  'levy-117-quater-125-a': LpfL186.Imposition.Prelevements117QuaterEt125A,
-  'withholding-119-bis': LpfL186.Imposition.RetenueALaSource119Bis,
-  'non-resident-182': LpfL186.Imposition.RetenuesALaSourceDesNonResidents,
-  cfe: LpfL186.Imposition.CotisationFonciereDesEntreprises,
-  cvae: LpfL186.Imposition.CotisationSurLaValeurAjouteeDesEntreprises,
-  vat: LpfL186.Imposition.TaxesSurLeChiffreDAffaires,
-  'vehicle-taxes': LpfL186.Imposition.ImpositionDuCodeDesImpositionsSurLesBiensEtServices,
-  registration: LpfL186.Imposition.DroitsDEnregistrement,
-  other: LpfL186.Imposition.AutreImposition,
+const REASSESSED: Partial<Record<Exclude<ReassessedTax, 'withholding'> | ReassessedWithholding, (v: typeof UNIT) => Lpf_l186.Imposition>> = {
+  is: Lpf_l186.Imposition.ImpotSurLesSocietes,
+  'income-tax': Lpf_l186.Imposition.ImpotSurLeRevenu,
+  'payroll-tax': Lpf_l186.Imposition.TaxeSurLesSalaires,
+  'levy-117-quater-125-a': Lpf_l186.Imposition.Prelevements117QuaterEt125A,
+  'withholding-119-bis': Lpf_l186.Imposition.RetenueALaSource119Bis,
+  'non-resident-182': Lpf_l186.Imposition.RetenuesALaSourceDesNonResidents,
+  cfe: Lpf_l186.Imposition.CotisationFonciereDesEntreprises,
+  cvae: Lpf_l186.Imposition.CotisationSurLaValeurAjouteeDesEntreprises,
+  vat: Lpf_l186.Imposition.TaxesSurLeChiffreDAffaires,
+  'vehicle-taxes': Lpf_l186.Imposition.ImpositionDuCodeDesImpositionsSurLesBiensEtServices,
+  registration: Lpf_l186.Imposition.DroitsDEnregistrement,
+  other: Lpf_l186.Imposition.AutreImposition,
 }
 
 export type RemissionItem = 'interest' | 'surcharge' | 'fine' | 'duty' | 'collection-costs'
@@ -528,15 +523,15 @@ export type RemissionItem = 'interest' | 'surcharge' | 'fine' | 'duty' | 'collec
 export function penaltyRemission(input: { asOf: string; item: RemissionItem; final?: boolean; indirectTax?: boolean; hardship?: boolean; dilatoryManoeuvres?: boolean; criminalProceedingsConsidered?: boolean }) {
   const rule = 'penaltyRemission'
   const text = 'LPF, art. L247 et L251'
-  if (!textInForce(LpfL247, input.asOf)) return noRule(rule, text, input.asOf)
+  if (!textInForce(Lpf_l247, input.asOf)) return noRule(rule, text, input.asOf)
   const asOf = date(input.asOf)
   const element =
-    input.item === 'interest' ? LpfL247.Element.InteretDeRetard(UNIT)
-    : input.item === 'surcharge' || input.item === 'fine' ? LpfL247.Element.AmendeOuMajoration(UNIT)
-    : input.item === 'collection-costs' ? LpfL247.Element.FraisDePoursuites(UNIT)
-    : input.indirectTax ? LpfL247.Element.ImpotSansRemise(UNIT)
-    : LpfL247.Element.ImpotDirect(UNIT)
-  const r = LpfL247.remise({
+    input.item === 'interest' ? Lpf_l247.Element.InteretDeRetard(UNIT)
+    : input.item === 'surcharge' || input.item === 'fine' ? Lpf_l247.Element.AmendeOuMajoration(UNIT)
+    : input.item === 'collection-costs' ? Lpf_l247.Element.FraisDePoursuites(UNIT)
+    : input.indirectTax ? Lpf_l247.Element.ImpotSansRemise(UNIT)
+    : Lpf_l247.Element.ImpotDirect(UNIT)
+  const r = Lpf_l247.remise({
     dateAppreciationIn: asOf,
     elementIn: element,
     definitivesIn: input.final ?? true,
@@ -544,11 +539,11 @@ export function penaltyRemission(input: { asOf: string; item: RemissionItem; fin
     manoeuvresDilatoiresIn: input.dilatoryManoeuvres ?? false,
     actionPubliqueEnvisageeIn: input.criminalProceedingsConsidered ?? false,
   })
-  const sources = cite('LPF, art. L247', LpfL247, input.asOf)
+  const sources = textSourceIn('LPF, art. L247', Lpf_l247, input.asOf)
   let closes = false
-  if (textInForce(LpfL251, input.asOf) && r.transactionPossible) {
-    closes = LpfL251.transaction({ dateAppreciationIn: asOf, definitiveIn: true, refuseeEtPorteeAuTribunalIn: false }).contentieuxFerme
-    sources.push(...cite('LPF, art. L251', LpfL251, input.asOf))
+  if (textInForce(Lpf_l251, input.asOf) && r.transactionPossible) {
+    closes = Lpf_l251.transaction({ dateAppreciationIn: asOf, definitiveIn: true, refuseeEtPorteeAuTribunalIn: false }).contentieuxFerme
+    sources.push(...textSourceIn('LPF, art. L251', Lpf_l251, input.asOf))
   }
   return answer(rule, sources, { graciousRemissionPossible: r.remiseGracieusePossible, transactionPossible: r.transactionPossible, transactionClosesLitigation: closes })
 }
@@ -556,21 +551,21 @@ export function penaltyRemission(input: { asOf: string; item: RemissionItem; fin
 /** Starting point of a réclamation (LPF R*196-1, R*196-2). */
 export type ClaimStart = 'assessment' | 'payment' | 'event' | 'new-notice' | 'withholding' | 'wrong-assessment'
 
-const CLAIM_START: Record<ClaimStart, LpfR1961.Point> = {
-  assessment: LpfR1961.Point.MiseEnRecouvrement(UNIT),
-  payment: LpfR1961.Point.Versement(UNIT),
-  event: LpfR1961.Point.Evenement(UNIT),
-  'new-notice': LpfR1961.Point.NouvelAvis(UNIT),
-  withholding: LpfR1961.Point.RetenueALaSource(UNIT),
-  'wrong-assessment': LpfR1961.Point.CotisationATort(UNIT),
+const CLAIM_START: Record<ClaimStart, Lpf_r_196_1.Point> = {
+  assessment: Lpf_r_196_1.Point.MiseEnRecouvrement(UNIT),
+  payment: Lpf_r_196_1.Point.Versement(UNIT),
+  event: Lpf_r_196_1.Point.Evenement(UNIT),
+  'new-notice': Lpf_r_196_1.Point.NouvelAvis(UNIT),
+  withholding: Lpf_r_196_1.Point.RetenueALaSource(UNIT),
+  'wrong-assessment': Lpf_r_196_1.Point.CotisationATort(UNIT),
 }
 
-const LOCAL_CLAIM_START: Record<ClaimStart, LpfR1962.Point | null> = {
-  assessment: LpfR1962.Point.MiseEnRecouvrement(UNIT),
-  event: LpfR1962.Point.Evenement(UNIT),
-  'new-notice': LpfR1962.Point.NouvelAvis(UNIT),
-  'wrong-assessment': LpfR1962.Point.CotisationATort(UNIT),
-  payment: LpfR1962.Point.Versement(UNIT),
+const LOCAL_CLAIM_START: Record<ClaimStart, Lpf_r_196_2.Point | null> = {
+  assessment: Lpf_r_196_2.Point.MiseEnRecouvrement(UNIT),
+  event: Lpf_r_196_2.Point.Evenement(UNIT),
+  'new-notice': Lpf_r_196_2.Point.NouvelAvis(UNIT),
+  'wrong-assessment': Lpf_r_196_2.Point.CotisationATort(UNIT),
+  payment: Lpf_r_196_2.Point.Versement(UNIT),
   withholding: null,
 }
 
@@ -580,24 +575,24 @@ export function claimDeadline(input: { asOf: string; kind: ClaimStart; eventDate
   const asOf = date(input.asOf)
   if (input.localDirectTax) {
     const text = 'LPF, art. R*196-2'
-    if (!textInForce(LpfR1962, input.asOf)) return noRule(rule, text, input.asOf)
+    if (!textInForce(Lpf_r_196_2, input.asOf)) return noRule(rule, text, input.asOf)
     const point = LOCAL_CLAIM_START[input.kind]
-    const r = point === null ? null : LpfR1962.delai({ dateAppreciationIn: asOf, pointDeDepartIn: point, datePointDeDepartIn: date(input.eventDate) })
-    return answer(rule, cite(text, LpfR1962, input.asOf), { lastDay: r !== null && r.concerne ? isoDate(r.dernierJour) : null })
+    const r = point === null ? null : Lpf_r_196_2.delai({ dateAppreciationIn: asOf, pointDeDepartIn: point, datePointDeDepartIn: date(input.eventDate) })
+    return answer(rule, textSourceIn(text, Lpf_r_196_2, input.asOf), { lastDay: r !== null && r.concerne ? isoDate(r.dernierJour) : null })
   }
   const text = 'LPF, art. R*196-1'
-  if (!textInForce(LpfR1961, input.asOf)) return noRule(rule, text, input.asOf)
-  const r = LpfR1961.delai({ dateAppreciationIn: asOf, pointDeDepartIn: CLAIM_START[input.kind], datePointDeDepartIn: date(input.eventDate), impotDirectLocalIn: false })
-  return answer(rule, cite(text, LpfR1961, input.asOf), { lastDay: r.concerne ? isoDate(r.dernierJour) : null })
+  if (!textInForce(Lpf_r_196_1, input.asOf)) return noRule(rule, text, input.asOf)
+  const r = Lpf_r_196_1.delai({ dateAppreciationIn: asOf, pointDeDepartIn: CLAIM_START[input.kind], datePointDeDepartIn: date(input.eventDate), impotDirectLocalIn: false })
+  return answer(rule, textSourceIn(text, Lpf_r_196_1, input.asOf), { lastDay: r.concerne ? isoDate(r.dernierJour) : null })
 }
 
 /** Droit à l'erreur (CRPA L123-1, `droitALErreurFiscal`): the sanction set aside, and the reduction of the interest by CGI 1727 V. */
 export function rightToError(input: { asOf: string; firstOffence: boolean; goodFaith: boolean; regularisedSpontaneously: boolean; excludedSanction?: boolean; dutiesPaid?: boolean }) {
   const rule = 'rightToError'
   const text = 'CRPA, art. L123-1'
-  if (!textInForce(CrpaL1231, input.asOf)) return noRule(rule, text, input.asOf)
+  if (!textInForce(Relations_entre_le_public_et_l_administration_l123_1, input.asOf)) return noRule(rule, text, input.asOf)
   const asOf = date(input.asOf)
-  const r = CrpaL1231.droitALErreurFiscal({
+  const r = Relations_entre_le_public_et_l_administration_l123_1.droitALErreurFiscal({
     dateAppreciationIn: asOf,
     premiereFoisOuErreurMaterielleIn: input.firstOffence,
     regulariseeIn: input.regularisedSpontaneously,
@@ -606,8 +601,8 @@ export function rightToError(input: { asOf: string; firstOffence: boolean; goodF
     avantExpirationDuDroitDeRepriseIn: true,
     droitsPayesOuPlanAccepteIn: input.dutiesPaid ?? true,
   })
-  const sources = cite("Code des relations entre le public et l'administration, art. L123-1", CrpaL1231, input.asOf)
-  if (textInForce(Cgi1727, input.asOf)) sources.push(...cite('CGI, art. 1727', Cgi1727, input.asOf))
+  const sources = textSourceIn("Code des relations entre le public et l'administration, art. L123-1", Relations_entre_le_public_et_l_administration_l123_1, input.asOf)
+  if (textInForce(Cgi_1727, input.asOf)) sources.push(...textSourceIn('CGI, art. 1727', Cgi_1727, input.asOf))
   const reduction = percentOf(r.reductionDeLInteret)
   return answer(rule, sources, { surchargeWaived: r.sanctionEcartee, interestReductionPercent: reduction })
 }
@@ -616,14 +611,14 @@ export function rightToError(input: { asOf: string; firstOffence: boolean; goodF
 export function directorTaxLiability(input: { asOf: string; fraudOrSeriousRepeatedBreach?: boolean; recoveryMadeImpossible?: boolean; alreadyLiableUnderAnotherText?: boolean }) {
   const rule = 'directorTaxLiability'
   const text = 'LPF, art. L267'
-  if (!textInForce(LpfL267, input.asOf)) return noRule(rule, text, input.asOf)
-  const r = LpfL267.responsabilite({
+  if (!textInForce(Lpf_l267, input.asOf)) return noRule(rule, text, input.asOf)
+  const r = Lpf_l267.responsabilite({
     dateAppreciationIn: date(input.asOf),
     manoeuvresOuInobservationGraveEtRepeteeIn: input.fraudOrSeriousRepeatedBreach ?? false,
     recouvrementRenduImpossibleIn: input.recoveryMadeImpossible ?? false,
     dejaTenuParUneAutreDispositionIn: input.alreadyLiableUnderAnotherText ?? false,
   })
-  return answer(rule, cite(text, LpfL267, input.asOf), {
+  return answer(rule, textSourceIn(text, Lpf_l267, input.asOf), {
     jointLiabilityPossible: r.responsabiliteSolidairePossible,
     court: (r.juridiction.tag === 'TribunalDeGrandeInstance' ? 'tribunal-de-grande-instance' : 'tribunal-judiciaire') as 'tribunal-de-grande-instance' | 'tribunal-judiciaire',
     conditions: ['fraudulent-manoeuvres-or-serious-repeated-breach', 'recovery-made-impossible', 'not-already-liable-under-another-text'],
@@ -634,15 +629,15 @@ export function directorTaxLiability(input: { asOf: string; fraudOrSeriousRepeat
 export function taxFraudOffence(input: { asOf: string; dutiesCents: number; dutiesShareBp: number; aggravated?: boolean }) {
   const rule = 'taxFraudOffence'
   const text = 'CGI, art. 1741'
-  if (!textInForce(Cgi1741, input.asOf)) return noRule(rule, text, input.asOf)
+  if (!textInForce(Cgi_1741, input.asOf)) return noRule(rule, text, input.asOf)
   if (!Number.isSafeInteger(input.dutiesShareBp) || input.dutiesShareBp < 0) throw new RangeError(`dutiesShareBp must be a whole number of basis points, got ${input.dutiesShareBp}`)
-  const r = Cgi1741.peines({
+  const r = Cgi_1741.peines({
     dateAppreciationIn: date(input.asOf),
     dissimulationIn: nonNegative(input.dutiesCents, 'dutiesCents'),
     partDeLaSommeImposableIn: decimal(input.dutiesShareBp / 10_000),
     circonstanceAggravanteIn: input.aggravated ?? false,
   })
-  return answer(rule, cite(text, Cgi1741, input.asOf), {
+  return answer(rule, textSourceIn(text, Cgi_1741, input.asOf), {
     thresholdExceeded: r.seuilDeDissimulationDepasse,
     maxPrisonYears: Number(r.emprisonnementAnnees),
     maxFineCents: cents(r.amendeMaximale),
@@ -666,12 +661,12 @@ export function socialLateSurcharge(input: { asOf: string; dueDate: string; paid
     datePaiementIn: date(input.paidOn ?? input.asOf),
     cotisationsIn: nonNegative(input.contributionsCents, 'contributionsCents'),
   }
-  const r = CssR24316.majorationDuJour(args)
+  const r = Securite_sociale_r243_16.majorationDuJour(args)
   if (!r.applicable) return noRule(rule, text, input.asOf)
-  const sources = r.article.tag === 'ArticleR243_16' ? cite('CSS, art. R243-16', CssR24316, input.asOf) : [...cite('CSS, art. R243-18', CssR24318, input.asOf), ...cite('CSS, art. R243-16', CssR24316, input.asOf)]
+  const sources = r.article.tag === 'ArticleR243_16' ? textSourceIn('CSS, art. R243-16', Securite_sociale_r243_16, input.asOf) : [...textSourceIn('CSS, art. R243-18', Securite_sociale_r243_18, input.asOf), ...textSourceIn('CSS, art. R243-16', Securite_sociale_r243_16, input.asOf)]
   return answer(rule, sources, {
-    initialRateBp: bp(r.tauxInitial),
-    monthlyRateBp: bp(r.tauxMensuel),
+    initialRateBp: bpRound(r.tauxInitial),
+    monthlyRateBp: bpRound(r.tauxMensuel),
     months: Number(r.nombreDeMois),
     initialSurchargeCents: cents(r.majorationInitiale),
     complementarySurchargeCents: cents(r.majorationComplementaire),
@@ -681,11 +676,11 @@ export function socialLateSurcharge(input: { asOf: string; dueDate: string; paid
 
 export type SocialSurchargeItem = 'initial' | 'complementary' | 'declaration-penalty' | 'undeclared-work'
 
-const SOCIAL_ITEM: Record<SocialSurchargeItem, CssR24320.Majoration> = {
-  initial: CssR24320.Majoration.MajorationInitiale(UNIT),
-  complementary: CssR24320.Majoration.MajorationComplementaire(UNIT),
-  'declaration-penalty': CssR24320.Majoration.PenaliteDeclarative(UNIT),
-  'undeclared-work': CssR24320.Majoration.TravailDissimuleOuReiteration(UNIT),
+const SOCIAL_ITEM: Record<SocialSurchargeItem, Securite_sociale_r243_20.Majoration> = {
+  initial: Securite_sociale_r243_20.Majoration.MajorationInitiale(UNIT),
+  complementary: Securite_sociale_r243_20.Majoration.MajorationComplementaire(UNIT),
+  'declaration-penalty': Securite_sociale_r243_20.Majoration.PenaliteDeclarative(UNIT),
+  'undeclared-work': Securite_sociale_r243_20.Majoration.TravailDissimuleOuReiteration(UNIT),
 }
 
 /** Whether the URSSAF can remit a surcharge (CSS R243-20, `remise`). */
@@ -703,10 +698,10 @@ export function socialSurchargeRemission(input: {
 }) {
   const rule = 'socialSurchargeRemission'
   const text = 'CSS, art. R243-20'
-  if (!textInForce(CssR24320, input.asOf)) return noRule(rule, text, input.asOf)
+  if (!textInForce(Securite_sociale_r243_20, input.asOf)) return noRule(rule, text, input.asOf)
   const due = input.dueDate ?? input.asOf
   const paid = input.paidOn ?? (input.paidWithinDays != null ? plusDays(due, Number(whole(input.paidWithinDays, 'paidWithinDays'))) : input.asOf)
-  const r = CssR24320.remise({
+  const r = Securite_sociale_r243_20.remise({
     dateAppreciationIn: date(input.asOf),
     majorationIn: SOCIAL_ITEM[input.item ?? 'complementary'],
     cotisationsRegleesIn: input.contributionsPaid ?? true,
@@ -715,7 +710,7 @@ export function socialSurchargeRemission(input: {
     datePaiementIn: date(paid),
     forceMajeureIn: input.forceMajeure ?? false,
   })
-  return answer(rule, cite(text, CssR24320, input.asOf), { requestAdmissible: r.demandeRecevable, remissionPossible: r.remisePossible, fullRemission: r.remiseTotalePossible })
+  return answer(rule, textSourceIn(text, Securite_sociale_r243_20, input.asOf), { requestAdmissible: r.demandeRecevable, remissionPossible: r.remisePossible, fullRemission: r.remiseTotalePossible })
 }
 
 /**
@@ -725,14 +720,14 @@ export function socialSurchargeRemission(input: {
 export function dsnLatePenalty(input: { asOf: string; employees?: number; dueDate: string; filedOn?: string | null; capUsedThisYear?: boolean; monthlyCeilingCents?: number }) {
   const rule = 'dsnLatePenalty'
   const text = 'CSS, art. R243-12'
-  if (textInForce(CssR24312, input.asOf)?.version !== 'Securitesocialer24312_2020_01_01') return noRule(rule, text, input.asOf)
+  if (textInForce(Securite_sociale_r243_12, input.asOf)?.version !== 'Securitesocialer24312_2020_01_01') return noRule(rule, text, input.asOf)
   let ceilingCents = input.monthlyCeilingCents
   if (ceilingCents == null) {
     const pass = socialSecurityCeiling(input.dueDate)
     if (!pass) return noRule(rule, text, input.asOf)
     ceilingCents = pass.monthlyCents
   }
-  const r = CssR24312.penalite({
+  const r = Securite_sociale_r243_12.penalite({
     dateAppreciationIn: date(input.asOf),
     dateEcheanceIn: date(input.dueDate),
     dateProductionIn: date(input.filedOn ?? input.asOf),
@@ -740,7 +735,7 @@ export function dsnLatePenalty(input: { asOf: string; employees?: number; dueDat
     plafondMensuelIn: nonNegative(ceilingCents, 'monthlyCeilingCents'),
     plafonnementDejaUtiliseIn: input.capUsedThisYear ?? false,
   })
-  return answer(rule, cite(text, CssR24312, input.asOf), {
+  return answer(rule, textSourceIn(text, Securite_sociale_r243_12, input.asOf), {
     monthsLate: Number(r.nombreDeMois),
     withinFiveDays: r.cinqJoursAuPlus,
     capped: r.plafonnee,
@@ -763,10 +758,10 @@ export function accountsApprovalDeadline(input: { form?: ApprovalDeadlineForm; c
 export function accountsFilingSanction(input: { asOf: string; filingMissing: boolean; recidivism?: boolean }) {
   const rule = 'accountsFilingSanction'
   const day = date(input.asOf)
-  const r = CcomR2473.defautDeDepot({ dateAppreciationIn: day, depotManquantIn: input.filingMissing, recidiveIn: input.recidivism ?? false })
+  const r = Ccom_r247_3.defautDeDepot({ dateAppreciationIn: day, depotManquantIn: input.filingMissing, recidiveIn: input.recidivism ?? false })
   if (!r.applicable) return noRule(rule, 'C. com., art. R247-3 et L123-5-1', input.asOf)
-  const injunction = CcomL12351.injonction({ dateAppreciationIn: day, depotManquantIn: input.filingMissing })
-  return answer(rule, [...cite('Code de commerce, art. R247-3', CcomR2473, input.asOf), ...cite('Code pénal, art. 131-13', Penal13113, input.asOf), ...cite('Code de commerce, art. L123-5-1', CcomL12351, input.asOf)], {
+  const injunction = Ccom_l123_5_1.injonction({ dateAppreciationIn: day, depotManquantIn: input.filingMissing })
+  return answer(rule, [...textSourceIn('Code de commerce, art. R247-3', Ccom_r247_3, input.asOf), ...textSourceIn('Code pénal, art. 131-13', Penal_131_13, input.asOf), ...textSourceIn('Code de commerce, art. L123-5-1', Ccom_l123_5_1, input.asOf)], {
     fifthClassContravention: r.contraventionDeCinquiemeClasse,
     maximumFineCents: cents(r.amendeMaximale),
     injunctionPossible: injunction.injonctionSousAstreintePossible,
@@ -778,27 +773,27 @@ export function accountsFilingSanction(input: { asOf: string; filingMissing: boo
 /** A document due to the tax administration (other than the returns of CGI 1728 and 1729), by the case of CGI 1729 B, 1 it falls in. */
 export type FinedDocument = 'ordinary' | 'patronage-238-bis' | 'return-242-sexies' | 'statement-244-quater-b' | 'return-222-bis-second-year'
 
-const DOCUMENT: Record<FinedDocument, Cgi1729b.Document> = {
-  ordinary: Cgi1729b.Document.DocumentOrdinaire(UNIT),
-  'patronage-238-bis': Cgi1729b.Document.Declaration238Bis(UNIT),
-  'return-242-sexies': Cgi1729b.Document.Declaration242Sexies(UNIT),
-  'statement-244-quater-b': Cgi1729b.Document.Etat244QuaterB(UNIT),
-  'return-222-bis-second-year': Cgi1729b.Document.Declaration222BisDeuxiemeAnnee(UNIT),
+const DOCUMENT: Record<FinedDocument, Cgi_1729_b.Document> = {
+  ordinary: Cgi_1729_b.Document.DocumentOrdinaire(UNIT),
+  'patronage-238-bis': Cgi_1729_b.Document.Declaration238Bis(UNIT),
+  'return-242-sexies': Cgi_1729_b.Document.Declaration242Sexies(UNIT),
+  'statement-244-quater-b': Cgi_1729_b.Document.Etat244QuaterB(UNIT),
+  'return-222-bis-second-year': Cgi_1729_b.Document.Declaration222BisDeuxiemeAnnee(UNIT),
 }
 
 /** A document due to the tax administration not filed in time (CGI 1729 B, `Cgi_1729_b.amende`). */
 export function lateDocumentFine(input: { asOf: string; document: FinedDocument; notFiled: boolean; omissions: number; firstOffenceRepaired: boolean }) {
   const rule = 'lateDocumentFine'
   const text = 'CGI, art. 1729 B'
-  if (!textInForce(Cgi1729b, input.asOf)) return noRule(rule, text, input.asOf)
-  const r = Cgi1729b.amende({
+  if (!textInForce(Cgi_1729_b, input.asOf)) return noRule(rule, text, input.asOf)
+  const r = Cgi_1729_b.amende({
     dateAppreciationIn: date(input.asOf),
     documentIn: DOCUMENT[input.document],
     defautDeProductionIn: input.notFiled,
     omissionsIn: whole(input.omissions, 'omissions'),
     premiereInfractionRepareeIn: input.firstOffenceRepaired,
   })
-  return answer(rule, cite(text, Cgi1729b, input.asOf), {
+  return answer(rule, textSourceIn(text, Cgi_1729_b, input.asOf), {
     notFiledCents: cents(r.amendeDefautDeProduction),
     perOmissionCents: cents(r.amendeParOmission),
     omissionsCents: cents(r.amendeOmissions),
@@ -821,35 +816,35 @@ export type StatementFineDocument =
   | 'statements-151-octies-d'
   | 'statements-210-e-bis'
 
-const STATEMENTS: Record<StatementFineDocument, Cgi1763.Document> = {
-  'provisions-table': Cgi1763.Document.TableauDesProvisions(UNIT),
-  'expenses-statement': Cgi1763.Document.ReleveDesDepenses(UNIT),
-  'statement-223-q': Cgi1763.Document.Etat223Q(UNIT),
-  'register-54-septies': Cgi1763.Document.Registre54Septies(UNIT),
-  'deferral-statement': Cgi1763.Document.EtatDeSuivi(UNIT),
-  'statement-219-a-ter': Cgi1763.Document.Etat219ATer(UNIT),
-  'statement-219-a-septies': Cgi1763.Document.Etat219ASepties(UNIT),
-  'statement-221': Cgi1763.Document.Etat221(UNIT),
-  'statement-151-septies-a': Cgi1763.Document.Etat151SeptiesA(UNIT),
-  'statement-238-bis-jb': Cgi1763.Document.Etat238BisJB(UNIT),
-  'statements-151-octies-d': Cgi1763.Document.Etats151OctiesD(UNIT),
-  'statements-210-e-bis': Cgi1763.Document.Etats210EBis(UNIT),
+const STATEMENTS: Record<StatementFineDocument, Cgi_1763.Document> = {
+  'provisions-table': Cgi_1763.Document.TableauDesProvisions(UNIT),
+  'expenses-statement': Cgi_1763.Document.ReleveDesDepenses(UNIT),
+  'statement-223-q': Cgi_1763.Document.Etat223Q(UNIT),
+  'register-54-septies': Cgi_1763.Document.Registre54Septies(UNIT),
+  'deferral-statement': Cgi_1763.Document.EtatDeSuivi(UNIT),
+  'statement-219-a-ter': Cgi_1763.Document.Etat219ATer(UNIT),
+  'statement-219-a-septies': Cgi_1763.Document.Etat219ASepties(UNIT),
+  'statement-221': Cgi_1763.Document.Etat221(UNIT),
+  'statement-151-septies-a': Cgi_1763.Document.Etat151SeptiesA(UNIT),
+  'statement-238-bis-jb': Cgi_1763.Document.Etat238BisJB(UNIT),
+  'statements-151-octies-d': Cgi_1763.Document.Etats151OctiesD(UNIT),
+  'statements-210-e-bis': Cgi_1763.Document.Etats210EBis(UNIT),
 }
 
 /** A statement of CGI 1763, I (relevé des frais généraux...) not filed (`Cgi_1763.amendeDocument`). `asOf`: the day it was due. */
 export function missingStatementFine(input: { asOf: string; document: StatementFineDocument; omittedCents: number; reallyDeductible?: boolean; firstOffence?: boolean; repairedOn?: string }) {
   const rule = 'missingStatementFine'
   const text = 'CGI, art. 1763'
-  if (!textInForce(Cgi1763, input.asOf)) return noRule(rule, text, input.asOf)
-  const r = Cgi1763.amendeDocument({
+  if (!textInForce(Cgi_1763, input.asOf)) return noRule(rule, text, input.asOf)
+  const r = Cgi_1763.amendeDocument({
     dateAppreciationIn: date(input.asOf),
     documentIn: STATEMENTS[input.document],
     sommesOmisesIn: money(input.omittedCents, 'omittedCents'),
     sommesReellementDeductiblesIn: input.reallyDeductible ?? false,
     premiereInfractionIn: input.firstOffence ?? false,
-    reparationIn: input.repairedOn ? Cgi1763.Reparation.RepareeLe(date(input.repairedOn)) : Cgi1763.Reparation.NonReparee(UNIT),
+    reparationIn: input.repairedOn ? Cgi_1763.Reparation.RepareeLe(date(input.repairedOn)) : Cgi_1763.Reparation.NonReparee(UNIT),
   })
-  return answer(rule, cite(text, Cgi1763, input.asOf), { covered: r.documentVise, ratePercent: percentOf(r.taux), repairedInTime: r.repareeATemps, fineCents: cents(r.amende) })
+  return answer(rule, textSourceIn(text, Cgi_1763, input.asOf), { covered: r.documentVise, ratePercent: percentOf(r.taux), repairedInTime: r.repareeATemps, fineCents: cents(r.amende) })
 }
 
 /** A breach of the VAT formalities of intra-EU trade, or VAT due and deductible left off the return (CGI 1788 A). */
@@ -865,18 +860,18 @@ export interface VatFineInput {
   baseCents?: number
 }
 
-const M = Cgi1788A.Manquement
+const M = Cgi_1788_a.Manquement
 const BREACHES = { statementLate: M.EtatNonProduit, registersNotKept: M.RegistresNonTenus, statementErrors: M.OmissionDansLesEtats, registerErrors: M.OmissionDansLesRegistres, informationBreach: M.ManquementALInformation, shortagesOrSurpluses: M.ManquantsOuExcedents, undeclaredVat: M.TaxeNonMentionnee }
 
 /** A VAT statement of intra-EU trade filed late (CGI 1788 A): the fine, `provided: false` when the version of the day has none. */
 export function vatFormalityFine(input: VatFineInput): LawResult<{ provided: boolean; fineCents: number }> {
   const rule = 'Cgi_1788_a.amende'
   const day = date(input.asOf)
-  const text = textInForce(Cgi1788A, day)
+  const text = textInForce(Cgi_1788_a, day)
   if (!text) return { available: false, reason: 'no-rule', rule, text: 'CGI, art. 1788 A', asOf: input.asOf }
   const count = input.count ?? 0
   if (!Number.isSafeInteger(count) || count < 0) throw new RangeError(`count must be a whole number, got ${count}`)
-  const r = Cgi1788A.amende({
+  const r = Cgi_1788_a.amende({
     dateAppreciationIn: day,
     manquementIn: BREACHES[input.breach](UNIT),
     miseEnDemeureSansEffetIn: input.formalNoticeIgnored ?? false,
@@ -903,9 +898,9 @@ export interface UndeclaredSumsFineInput {
 export function undeclaredSumsFine(input: UndeclaredSumsFineInput): LawResult<{ rateBp: number; waived: boolean; fineCents: number; capCents: number | null }> {
   const rule = 'undeclaredSumsFine'
   const day = date(input.asOf)
-  const text = textInForce(Cgi1736, day)
+  const text = textInForce(Cgi_1736, day)
   if (!text) return noRule(rule, 'CGI, art. 1736, I', input.asOf)
-  const r = Cgi1736.amendeSommesNonDeclarees({
+  const r = Cgi_1736.amendeSommesNonDeclarees({
     dateAppreciationIn: day,
     sommesNonDeclareesIn: money(input.undeclaredCents, 'undeclaredCents'),
     premiereInfractionIn: input.firstBreach,
@@ -916,7 +911,7 @@ export function undeclaredSumsFine(input: UndeclaredSumsFineInput): LawResult<{ 
   const sources: TextSource[] = [{ label: 'CGI, art. 1736, I, 1', url }]
   const value = { rateBp: bpOf(r.taux), waived: r.amendeEcartee, fineCents: cents(r.amende), capCents: null as number | null }
   if (!input.wronglyDeclaredIneligible) return { available: true, rule, sources, value }
-  const c = Cgi1736.plafondAbattement({ dateAppreciationIn: day, amendeDu1In: r.amende, declaresATortNonEligiblesIn: true })
+  const c = Cgi_1736.plafondAbattement({ dateAppreciationIn: day, amendeDu1In: r.amende, declaresATortNonEligiblesIn: true })
   return { available: true, rule, sources: [...sources, { label: 'CGI, art. 1736, I, 2', url }], value: { ...value, fineCents: cents(c.amende), capCents: cents(c.plafond) } }
 }
 

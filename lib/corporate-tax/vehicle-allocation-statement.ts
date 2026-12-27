@@ -15,15 +15,16 @@
  * files it.
  */
 
-import type { TextSource } from '@/lib/law/text-source'
-import * as Cgi1729b from '@kledg/law/Cgi_1729_b'
-import * as Cgi54bis from '@kledg/law/Cgi_54_bis'
-import { cents, date, integer, textInForce, UNIT, type Versioned } from '@kledg/law/valeurs'
+import { textSources, type TextSource } from '@/lib/law/text-source'
+import * as Cgi_1729_b from '@kledg/law/Cgi_1729_b'
+import * as Cgi_54_bis from '@kledg/law/Cgi_54_bis'
+import { cents, date, integer, UNIT } from '@kledg/law/valeurs'
 import { buildCsv } from '@/lib/reports/csv-safe'
 import { centsToFecAmount } from '@/lib/utils/money'
-import { inForce } from './rules'
+import { heldScope } from '@/lib/law/held'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle } from './vehicle-depreciation'
 import type { VehicleHolding, VehicleRow } from './vehicle-register.service'
+import * as Cgi_39 from '@kledg/law/Cgi_39'
 
 export const ALLOCATION_HOLDING_LABELS: Record<VehicleHolding, string> = {
   owned: 'Possédé (à l’actif)',
@@ -70,8 +71,6 @@ export interface AllocationStatement {
   fine: { missingCents: number; perOmissionCents: number; omissionsCents: number }
   sources: TextSource[]
 }
-
-const CGI_39_4: TextSource = { label: 'CGI, art. 39, 4', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542680' }
 
 export const vehicleName = (v: { registration: string; label: string | null }) => (v.label ? `${v.label} (${v.registration})` : v.registration)
 
@@ -129,11 +128,11 @@ export function vehicleAllocationStatement(input: {
   const sum = (key: 'costCents' | 'depreciationCents' | 'nonDeductibleCents' | 'rentCents') => rows.reduce((s, r) => s + (r[key] ?? 0), 0)
   const asOf = fiscalYear.endDate
   // Every company at the corporate tax is taxed on its real profit (CGI art. 53 A by art. 223, 3); benefits in kind belong to payroll
-  inForce(Cgi54bis, 'l’état des véhicules de tourisme (CGI, art. 54 bis)', asOf)
-  const law = Cgi54bis.obligationsDeclaratives({ dateAppreciationIn: date(asOf), contribuable53AIn: true, vehiculesDeTourismeIn: rows.length > 0, avantagesEnNatureIn: false })
+  heldScope(Cgi_54_bis, 'l’état des véhicules de tourisme (CGI, art. 54 bis)', asOf)
+  const law = Cgi_54_bis.obligationsDeclaratives({ dateAppreciationIn: date(asOf), contribuable53AIn: true, vehiculesDeTourismeIn: rows.length > 0, avantagesEnNatureIn: false })
   // The statement of CGI art. 54 bis is an ordinary document of CGI art. 1729 B, 1; no first offence repaired assumed
-  inForce(Cgi1729b, 'l’amende de l’article 1729 B du CGI', asOf)
-  const fine = Cgi1729b.amende({ dateAppreciationIn: date(asOf), documentIn: Cgi1729b.Document.DocumentOrdinaire(UNIT), defautDeProductionIn: true, omissionsIn: integer(omissions.length), premiereInfractionRepareeIn: false })
+  heldScope(Cgi_1729_b, 'l’amende de l’article 1729 B du CGI', asOf)
+  const fine = Cgi_1729_b.amende({ dateAppreciationIn: date(asOf), documentIn: Cgi_1729_b.Document.DocumentOrdinaire(UNIT), defautDeProductionIn: true, omissionsIn: integer(omissions.length), premiereInfractionRepareeIn: false })
   return {
     fiscalYear,
     required: law.etatDesVehicules,
@@ -141,14 +140,8 @@ export function vehicleAllocationStatement(input: {
     omissions,
     totals: { costCents: sum('costCents'), depreciationCents: sum('depreciationCents'), nonDeductibleCents: sum('nonDeductibleCents'), rentCents: sum('rentCents') },
     fine: { missingCents: cents(fine.amendeDefautDeProduction), perOmissionCents: cents(fine.amendeParOmission), omissionsCents: cents(fine.amendeOmissions) },
-    sources: [...sourceOf('CGI, art. 54 bis', Cgi54bis, asOf), CGI_39_4, ...sourceOf('CGI, art. 1729 B', Cgi1729b, asOf)],
+    sources: textSources(asOf, [['CGI, art. 54 bis', Cgi_54_bis], ['CGI, art. 39, 4', Cgi_39], ['CGI, art. 1729 B', Cgi_1729_b]]),
   }
-}
-
-/** The article in force on `day`, with its Légifrance page from the module's versions. */
-function sourceOf<Tag extends string>(label: string, module: Versioned<Tag>, day: string): TextSource[] {
-  const url = textInForce(module, day)?.text?.url
-  return url ? [{ label, url }] : []
 }
 
 const amount = (amountCents: number | null) => (amountCents === null ? '' : centsToFecAmount(amountCents))

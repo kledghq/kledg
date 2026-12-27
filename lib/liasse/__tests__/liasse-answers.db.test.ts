@@ -21,7 +21,7 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
-import { seuilCorrige } from '@kledg/law/Cibs_l162_6'
+import * as Cibs_l162_6 from '@kledg/law/Cibs_l162_6'
 import { cents, date, integer, money } from '@kledg/law/valeurs'
 
 const state = await vi.hoisted(async () => {
@@ -187,7 +187,7 @@ describe.skipIf(!available)('liasse fiscale: worksheet and typed answers', () =>
     // Created on 1 October 2025: the ceiling of 2025 for sales is 945 000 € x 92 / 365 = 238 191,78 €; 300 000 € exceed it,
     // 2024 (no proration) does not: the regime is kept this year, the first after the excess.
     const company = await prisma.company.findUniqueOrThrow({ where: { id: ids.company }, select: { foundationDate: true } })
-    const prorated = seuilCorrige({ dateAppreciationIn: date('2026-12-31'), anneeIn: integer(2025), debutExploitationIn: date('2025-10-01'), finExploitationIn: date('2025-12-31'), seuilIn: money(94_500_000) })
+    const prorated = Cibs_l162_6.seuilCorrige({ dateAppreciationIn: date('2026-12-31'), anneeIn: integer(2025), debutExploitationIn: date('2025-10-01'), finExploitationIn: date('2025-12-31'), seuilIn: money(94_500_000) })
     expect(cents(prorated.seuilCorrige)).toBe(23_819_178)
     try {
       await prisma.company.update({ where: { id: ids.company }, data: { foundationDate: day('2025-10-01') } })

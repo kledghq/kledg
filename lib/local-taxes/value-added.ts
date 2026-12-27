@@ -24,7 +24,7 @@
  */
 
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
-import * as Cgi1586sexies from '@kledg/law/Cgi_1586_sexies'
+import * as Cgi_1586_sexies from '@kledg/law/Cgi_1586_sexies'
 import { cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { computeSig, sigTotals } from '@/lib/reports/financial-indicators/sig'
 
@@ -48,8 +48,8 @@ export function valueAddedFromBooks(accounts: readonly AccountTotals[], year: nu
   // Purchases with the stock variations of 603: a net credit (stock built up beyond the purchases) is a positive stock change
   const purchases = t.coutMarchandises + t.consommationsTiers
   const asOf = `${year}-01-01`
-  if (!textInForce(Cgi1586sexies, asOf)) throw new RangeError(`Kledg ne connaît pas la valeur ajoutée de la CVAE pour ${year}.`)
-  const law = Cgi1586sexies.valeurAjouteeGenerale({
+  if (!textInForce(Cgi_1586_sexies, asOf)) throw new RangeError(`Kledg ne connaît pas la valeur ajoutée de la CVAE pour ${year}.`)
+  const law = Cgi_1586_sexies.valeurAjouteeGenerale({
     dateAppreciationIn: date(asOf),
     ventesIn: money(sig.chiffreAffairesCents, 'salesCents'),
     redevancesIn: money(0),

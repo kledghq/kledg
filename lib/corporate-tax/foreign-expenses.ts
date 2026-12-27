@@ -20,8 +20,8 @@
  * user says them. Pure, client-safe.
  */
 
-import * as Cgi238a from '@kledg/law/Cgi_238_a'
-import * as Cgi54quater from '@kledg/law/Cgi_54_quater'
+import * as Cgi_238_a from '@kledg/law/Cgi_238_a'
+import * as Cgi_54_quater from '@kledg/law/Cgi_54_quater'
 import { cents, date, textInForce } from '@kledg/law/valeurs'
 import type { Adjustment } from './compute'
 import { depenseOf, toLawForeignExpense, type ForeignExpenseFact } from './facts'
@@ -51,11 +51,11 @@ const NONE: ForeignExpensesResult = { rows: [], adjustments: [], statement: null
 /** The expenses typed for the exercice closed on `closing`, as art. 238 A and 54 quater read them; none when none is typed or @kledg/law holds no rule that day. */
 export function foreignExpensesOf(expenses: readonly ForeignExpenseFact[], closing: string): ForeignExpensesResult {
   if (expenses.length === 0) return NONE
-  if (textInForce(Cgi238a, closing) === null) return NONE
+  if (textInForce(Cgi_238_a, closing) === null) return NONE
   const asOf = date(closing)
   const depenses = expenses.map((e) => depenseOf(toLawForeignExpense(e)))
-  const held = depenses.map((depense) => Cgi238a.deductibiliteDepense({ dateAppreciationIn: asOf, depenseIn: depense }))
-  const statements = textInForce(Cgi54quater, closing) === null ? null : Cgi54quater.relevesAFournir({ dateAppreciationIn: asOf, fraisGenerauxAuDelaDuSeuilIn: false, depensesIn: depenses })
+  const held = depenses.map((depense) => Cgi_238_a.deductibiliteDepense({ dateAppreciationIn: asOf, depenseIn: depense }))
+  const statements = textInForce(Cgi_54_quater, closing) === null ? null : Cgi_54_quater.relevesAFournir({ dateAppreciationIn: asOf, fraisGenerauxAuDelaDuSeuilIn: false, depensesIn: depenses })
   const onStatement = new Set(statements?.depensesAuSecondReleve ?? [])
   const rows = expenses.map((e, i): ForeignExpenseRow => {
     const r = held[i]

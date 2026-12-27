@@ -29,8 +29,8 @@
 import { eur, type Block, type GeneratedDocument } from '@/lib/approval/documents/model'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import type { TextSource } from '@/lib/law/text-source'
-import * as Cgi199terdecies0a from '@kledg/law/Cgi_199_terdecies_0_a'
-import * as Cgian346aiBis from '@kledg/law/Cgian3_46_ai_bis'
+import * as Cgi_199_terdecies_0_a from '@kledg/law/Cgi_199_terdecies_0_a'
+import * as Cgian3_46_ai_bis from '@kledg/law/Cgian3_46_ai_bis'
 import { UNIT, cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
 
 export interface SmePayment {
@@ -80,9 +80,9 @@ export interface SmeStatementView {
 }
 
 /** A condition of CGI 199 terdecies-0 A, I, A, 1° (a to c) and C (1° to 10°), as the état individuel lists them. */
-export type SmeSubscriptionCondition = Cgi199terdecies0a.Condition['tag']
+export type SmeSubscriptionCondition = Cgi_199_terdecies_0_a.Condition['tag']
 
-// LAW-IN-KLEDG: the short labels of the conditions of CGI art. 199 terdecies-0 A, I, A and C, after the text (not in the Catala).
+// LABELS: the short labels of the conditions of CGI art. 199 terdecies-0 A, I, A and C, after the text (not in the Catala).
 const CONDITION_LABELS: Record<SmeSubscriptionCondition, string> = {
   A1a: 'Souscription en numéraire au capital initial de la société (A, 1°, a)',
   A1b: 'Souscription à une augmentation de capital d’une société dont le souscripteur n’est ni associé ni actionnaire (A, 1°, b)',
@@ -101,7 +101,7 @@ const CONDITION_LABELS: Record<SmeSubscriptionCondition, string> = {
 
 /** The état individuel of CGI ann. III 46 AI bis, I for shares on no market and an eligible subscription (`etatIndividuel`). */
 const statementOf = (paidOn: string) =>
-  Cgian346aiBis.etatIndividuel({ dateAppreciationIn: date(paidOn), admissionIn: Cgian346aiBis.Admission.AucuneAdmission(UNIT), souscriptionEligibleIn: true, societeDuDIn: false, prospectusAvecEngagementIn: false, souscripteurAInformeIn: false })
+  Cgian3_46_ai_bis.etatIndividuel({ dateAppreciationIn: date(paidOn), admissionIn: Cgian3_46_ai_bis.Admission.AucuneAdmission(UNIT), souscriptionEligibleIn: true, societeDuDIn: false, prospectusAvecEngagementIn: false, souscripteurAInformeIn: false })
 
 /** The article `label` at its page on Légifrance, when the module gives one. */
 const cite = (label: string, url: string | null | undefined): TextSource[] => (url ? [{ label, url }] : [])
@@ -114,7 +114,7 @@ const cite = (label: string, url: string | null | undefined): TextSource[] => (u
  * no version that day.
  */
 export function smeStatementRule(paidOn: string): { required: boolean; sources: TextSource[] } | null {
-  const text = textInForce(Cgian346aiBis, paidOn)
+  const text = textInForce(Cgian3_46_ai_bis, paidOn)
   if (!text) return null
   return { required: statementOf(paidOn).etatRequis, sources: cite('CGI, annexe III, art. 46 AI bis, I', text.text?.url) }
 }
@@ -127,10 +127,10 @@ export function smeStatementRule(paidOn: string): { required: boolean; sources: 
  * version of art. 199 terdecies-0 A that day.
  */
 export function smeConditionsRule(paidOn: string): { conditions: { id: SmeSubscriptionCondition; label: string }[]; paymentsCeilingCents: number; deliveryDaySetByLaw: boolean; sources: TextSource[] } | null {
-  const text = textInForce(Cgi199terdecies0a, paidOn)
+  const text = textInForce(Cgi_199_terdecies_0_a, paidOn)
   if (!text) return null
-  const r = Cgi199terdecies0a.conditionsCertifiees({ dateAppreciationIn: date(paidOn) })
-  const statement = textInForce(Cgian346aiBis, paidOn)
+  const r = Cgi_199_terdecies_0_a.conditionsCertifiees({ dateAppreciationIn: date(paidOn) })
+  const statement = textInForce(Cgian3_46_ai_bis, paidOn)
   return {
     conditions: r.conditions.map((c) => ({ id: c.tag, label: CONDITION_LABELS[c.tag] })),
     paymentsCeilingCents: cents(r.plafondDesVersements),
@@ -194,8 +194,8 @@ export function prefilledConditions(input: { origin: SmeOrigin; sharesHeldBefore
   if (!rule) return []
   const sas = input.legalType !== null && SAS_FORMS.has(input.legalType)
   // Facts Kledg does not hold are given as not met: only the answers of KNOWN_FROM_RECORDS are kept
-  const S = Cgi199terdecies0a.Souscription
-  const eligibility = Cgi199terdecies0a.conditionsDeLaSouscription({
+  const S = Cgi_199_terdecies_0_a.Souscription
+  const eligibility = Cgi_199_terdecies_0_a.conditionsDeLaSouscription({
     dateAppreciationIn: date(input.paidOn),
     souscriptionIn: input.origin === 'incorporation' ? S.CapitalInitial(UNIT) : S.AugmentationDeCapital(UNIT),
     souscripteurDejaAssocieIn: input.sharesHeldBefore > 0,

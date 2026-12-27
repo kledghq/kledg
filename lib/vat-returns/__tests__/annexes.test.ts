@@ -10,9 +10,9 @@
 
 import { describe, expect, it } from 'vitest'
 import { printedAdvertisingTaxOf } from '@/lib/other-taxes/printed-advertising'
-import * as A3310 from '@kledg/law/A3310_2026_taxes'
-import * as Avis3514 from '@kledg/law/Avis3514_2015_avis'
-import * as Demande3519 from '@kledg/law/Demande3519_2017_demande'
+import * as A3310_2026_taxes from '@kledg/law/A3310_2026_taxes'
+import * as Avis3514_2015_avis from '@kledg/law/Avis3514_2015_avis'
+import * as Demande3519_2017_demande from '@kledg/law/Demande3519_2017_demande'
 import { UNIT, cents, money } from '@kledg/law/valeurs'
 import { classifyEntries, declaredRates, inferableRates, type VatEntry } from '../classify'
 import { computeVatReturn, refundRequestOf, type VatReturnComputation } from '../compute'
@@ -21,8 +21,8 @@ import { vehicleTaxDueMonth } from '../law-missing'
 
 /** Line 03 of a 3514 and its 5 % surcharge when paid late, in whole euros (Avis3514_2015_avis). */
 function avis3514(previousYearVatCents: number, instalmentCents: number) {
-  const r = Avis3514.avisDAcompte({ tvaDeLExercicePrecedentIn: money(previousYearVatCents), acompteAttenduOuModuleIn: money(instalmentCents), creditADeduireIn: money(0), tvaCollecteeDuSemestreIn: money(0), tvaDeductibleDuSemestreIn: money(0), remboursementDemandeIn: money(0) })
-  return { line03: cents(r.ligne03) / 100, latePenalty: cents(Avis3514.majorationDeRetard({ acompteIn: r.ligne03 }).majoration) / 100 }
+  const r = Avis3514_2015_avis.avisDAcompte({ tvaDeLExercicePrecedentIn: money(previousYearVatCents), acompteAttenduOuModuleIn: money(instalmentCents), creditADeduireIn: money(0), tvaCollecteeDuSemestreIn: money(0), tvaDeductibleDuSemestreIn: money(0), remboursementDemandeIn: money(0) })
+  return { line03: cents(r.ligne03) / 100, latePenalty: cents(Avis3514_2015_avis.majorationDeRetard({ acompteIn: r.ligne03 }).majoration) / 100 }
 }
 
 const RATES = declaredRates('2026-12-31')
@@ -69,7 +69,7 @@ describe('vehicle taxes on the return that carries them (CIBS art. D. 421-48, A.
       ['118', '4313', 100],
       ['Total', null, 1335],
     ])
-    const law = A3310.totalDeLAnnexe({ baseLigne47In: money(0), baseLigne90aAIn: money(0), baseLigne90aBIn: money(0), autresTaxesIn: [money(123_500), money(10_000)] })
+    const law = A3310_2026_taxes.totalDeLAnnexe({ baseLigne47In: money(0), baseLigne90aAIn: money(0), baseLigne90aBIn: money(0), autresTaxesIn: [money(123_500), money(10_000)] })
     expect(cents(law.totalLignes47A133) / 100).toBe(1335)
     expect(annex.totalEuros).toBe(1335)
     expect(annex.carriedTo).toBe('29')
@@ -184,7 +184,7 @@ describe('refund request 3519 (CGI ann. II art. 242-0 A, 242-0 C, 242-0 E)', () 
   it('caps box R at the credit and carries the rest to line 27; a mandate above 5 300 € is notarised', () => {
     const recorded = refund3519Worksheet({ periodEnd: '2026-06-30', creditEuros: 2_000, refundRequestedEuros: 1_000 })
     expect(recorded).toMatchObject({ simulated: false, boxR: 1_000, admissible: true, carriedForwardEuros: 1_000 })
-    const law = Demande3519.demandeDeRemboursement({ depotIn: Demande3519.Depot.EnCoursDAnnee(UNIT), remboursementDemandeIn: money(100_000), creditIn: money(200_000) })
+    const law = Demande3519_2017_demande.demandeDeRemboursement({ depotIn: Demande3519_2017_demande.Depot.EnCoursDAnnee(UNIT), remboursementDemandeIn: money(100_000), creditIn: money(200_000) })
     expect(cents(law.caseR) / 100).toBe(recorded?.boxR)
     expect(refund3519Worksheet({ periodEnd: '2026-06-30', creditEuros: 6_000, refundRequestedEuros: 0 })?.notarisedMandateRequired).toBe(true)
     expect(refund3519Worksheet({ periodEnd: '2026-06-30', creditEuros: 0, refundRequestedEuros: 0 })).toBeNull()

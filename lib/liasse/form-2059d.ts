@@ -28,7 +28,7 @@
  */
 
 import { answered, centsAt, type LiasseAnswers } from './answers'
-import * as F2059D from '@kledg/law/F2050_2059_d'
+import * as F2050_2059_d from '@kledg/law/F2050_2059_d'
 import { millesimeIn } from '@/lib/law/millesime'
 import { money, percentOf } from '@kledg/law/valeurs'
 import { cell, check, eurosAmount, lawEuros, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
@@ -49,11 +49,11 @@ const LINES: ReadonlyArray<{ line: string; label: string }> = [
 export function buildForm2059D(answers: LiasseAnswers, millesime: number): LiasseForm {
   const typed = answered(answers, GRID, FLUCTUATION)
   const cents = (line: string, rate: string) => centsAt(answers, GRID, line, rate)
-  const year = millesimeIn(F2059D, millesime, '2059-D-SD')
-  const rates = F2059D.sousComptesDeLaReserve({ millesimeIn: year }).taux.map((t) => String(percentOf(t)))
+  const year = millesimeIn(F2050_2059_d, millesime, '2059-D-SD')
+  const rates = F2050_2059_d.sousComptesDeLaReserve({ millesimeIn: year }).taux.map((t) => String(percentOf(t)))
   // Lines 3, 6 and 7 of each sub-account: `reserveSpecialeDesPlusValues` of the 2059-D module, the sub-accounts in the order of the columns
   const line = (n: string) => rates.map((rate) => money(cents(n, rate)))
-  const special = F2059D.reserveSpecialeDesPlusValues({ millesimeIn: year, ligne1In: line('1'), ligne2In: line('2'), ligne4In: line('4'), ligne5In: line('5') })
+  const special = F2050_2059_d.reserveSpecialeDesPlusValues({ millesimeIn: year, ligne1In: line('1'), ligne2In: line('2'), ligne4In: line('4'), ligne5In: line('5') })
   const law = {
     accounts: Object.fromEntries(rates.map((rate, i) => [rate, { line3: lawEuros(special.ligne3[i] ?? money(0)), line6: lawEuros(special.ligne6[i] ?? money(0)), line7: lawEuros(special.ligne7[i] ?? money(0)) }])),
   }
@@ -69,7 +69,7 @@ export function buildForm2059D(answers: LiasseAnswers, millesime: number): Liass
   const fc = (column: string) => centsAt(answers, FLUCTUATION, 'reserve', column)
   const f = (column: string) => wholeEuros(fc(column), liasseDay(millesime))
   const closing = lawEuros(
-    F2059D.reserveSpecialeFluctuationDesCours({
+    F2050_2059_d.reserveSpecialeFluctuationDesCours({
       millesimeIn: year,
       ouvertureIn: money(fc('opening')),
       societesAbsorbeesIn: money(fc('absorbed')),

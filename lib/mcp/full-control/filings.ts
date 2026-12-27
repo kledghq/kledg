@@ -47,12 +47,12 @@ import {
 } from '@/lib/corporate-tax/record-corporate-tax.service'
 import { parseDeadlineSettings } from '@/lib/deadlines/settings'
 import { fromCents, parseCents } from '@/lib/utils/money'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { UNIT } from '@kledg/law/valeurs'
 import { VAT_RETURN_LINES, type VatReturnLines } from '@/lib/vat-returns/forms'
 
 /** Account of the refund of a VAT credit requested (PCG art. 1214-44, list of art. 1121-1), from @kledg/law. */
-const REFUND_ACCOUNT = String(compteDeTaxe({ taxeIn: Taxe.RemboursementDemande(UNIT) }).compte)
+const REFUND_ACCOUNT = String(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.RemboursementDemande(UNIT) }).compte)
 
 /** Where the CA3 and the CA12 of the millésime Kledg prepares put the refund request (forms.ts, `ouSeDeclarent` of the forms: line, form or cadre, credit line, unit). */
 const CA3_REFUND = VAT_RETURN_LINES.CA3.refund

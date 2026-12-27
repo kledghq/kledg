@@ -24,7 +24,7 @@
  */
 
 import { z } from 'zod'
-import { NatureDepense, type Depense } from '@kledg/law/Cgi_238_a'
+import * as Cgi_238_a from '@kledg/law/Cgi_238_a'
 import { money, UNIT } from '@kledg/law/valeurs'
 import { MAX_AMOUNT_CENTS } from '@/lib/utils/money'
 
@@ -119,12 +119,12 @@ export function toLawForeignExpense(e: ForeignExpenseFact): ForeignExpense {
   }
 }
 
-const NATURES: Record<ForeignExpenseKind, () => NatureDepense> = {
-  interest: () => NatureDepense.InteretsEtProduitsDeCreances(UNIT),
-  royalties: () => NatureDepense.Redevances(UNIT),
-  services: () => NatureDepense.RemunerationsDeServices(UNIT),
-  accountPayment: () => NatureDepense.VersementSurUnCompte(UNIT),
-  other: () => NatureDepense.AutreDepense(UNIT),
+const NATURES: Record<ForeignExpenseKind, () => Cgi_238_a.NatureDepense> = {
+  interest: () => Cgi_238_a.NatureDepense.InteretsEtProduitsDeCreances(UNIT),
+  royalties: () => Cgi_238_a.NatureDepense.Redevances(UNIT),
+  services: () => Cgi_238_a.NatureDepense.RemunerationsDeServices(UNIT),
+  accountPayment: () => Cgi_238_a.NatureDepense.VersementSurUnCompte(UNIT),
+  other: () => Cgi_238_a.NatureDepense.AutreDepense(UNIT),
 }
 
 const positiveMoney = (cts: number, name: string) => {
@@ -133,7 +133,7 @@ const positiveMoney = (cts: number, name: string) => {
 }
 
 /** A foreign expense as the Catala of CGI art. 238 A reads it (Cgi_238_a.Depense, also the input of Cgi_54_quater.relevesAFournir). */
-export function depenseOf(e: ForeignExpense): Depense {
+export function depenseOf(e: ForeignExpense): Cgi_238_a.Depense {
   return {
     nature: NATURES[e.kind](),
     montant: positiveMoney(e.amountCents, 'amountCents'),

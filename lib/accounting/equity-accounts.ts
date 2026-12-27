@@ -10,8 +10,8 @@
  * pack and the deadline calendar (C. com. L232-11 al. 3, L223-42, L225-248).
  */
 
-import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
-import { posteDuCompte } from '@kledg/law/Pcg_821_1'
+import * as Pcg_1111_1 from '@kledg/law/Pcg_1111_1'
+import * as Pcg_821_1 from '@kledg/law/Pcg_821_1'
 import { date } from '@kledg/law/valeurs'
 import { accountClassIn, classAccounts } from './pcg-labels'
 import { ValidationError } from './errors'
@@ -49,11 +49,11 @@ export function equityOfBalances(rows: ReadonlyArray<EquityBalanceRow>, asOf: st
   for (const row of rows) {
     const balance = row.creditCents - row.debitCents
     if (balance === 0) continue
-    if (classAccounts(classeDeCompte(accountClassIn(row.code))) === 'Gestion') {
+    if (classAccounts(Pcg_1111_1.classeDeCompte(accountClassIn(row.code))) === 'Gestion') {
       incomeStatementResultCents += balance
       continue
     }
-    const placement = posteDuCompte({ dateAppreciationIn: date(asOf), debutsDuNumeroIn: numberStarts(row.code), soldeDebiteurIn: balance < 0 })
+    const placement = Pcg_821_1.posteDuCompte({ dateAppreciationIn: date(asOf), debutsDuNumeroIn: numberStarts(row.code), soldeDebiteurIn: balance < 0 })
     if (!placement.applicable) throw new ValidationError(`Kledg ne connaît pas le modèle de bilan du PCG (art. 821-1) au ${frDay(asOf)}.`)
     const place = placement.affectations[0]
     if (place?.rubrique.tag !== 'CapitauxPropresI') continue

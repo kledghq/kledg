@@ -16,14 +16,15 @@
  * - 6234 Cadeaux à la clientèle.
  */
 
-import * as Cgian2242noniesA from '@kledg/law/Cgian2_242_nonies_a'
-import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
-import { CategorieCarburant } from '@kledg/law/Cibs_l221_38'
-import { deductionCarburant } from '@kledg/law/Ordonnance_2025_1247_49'
-import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
-import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
+import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
+import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
+import * as Cibs_l221_38 from '@kledg/law/Cibs_l221_38'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { UNIT, cents, date, money, textInForce, type Decimal } from '@kledg/law/valeurs'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import { accountNumberIn } from '@/lib/accounting/pcg-labels'
 import { isAccountCode } from '@/lib/accounting/account-code'
+import { percentCut } from '@/lib/law/numbers'
 
 export type ExpenseCategory =
   | 'TRANSPORT'
@@ -69,7 +70,7 @@ const PCG_LIST_DAY = '2025-01-01'
 
 /** An account of the list of PCG art. 1121-1 (`Pcg_1121_1.compteDuPlan`); throws on a number the list does not hold. */
 function listed(code: string): string {
-  const account = compteDuPlan({ dateAppreciationIn: date(PCG_LIST_DAY), numeroIn: accountNumberIn(code) })
+  const account = Pcg_1121_1.compteDuPlan({ dateAppreciationIn: date(PCG_LIST_DAY), numeroIn: accountNumberIn(code) })
   if (!account.applicable || !account.dansLaListe) throw new Error(`${code} is not in the list of PCG art. 1121-1`)
   return code
 }
@@ -79,24 +80,24 @@ const euros = (cents: number) => `${Math.round(cents / 100)}\u00a0€`
 
 /** Today's ceiling of a restaurant bill, HT (BOI-TVA-DECLA-30-20-20-20, @kledg/law Cgian2_242_nonies_a.toleranceRestauration). */
 function restaurantCeiling(): string {
-  const law = Cgian2242noniesA.toleranceRestauration({ dateAppreciationIn: date(today()), montantHorsTaxeIn: money(0), identificationInscriteParLeClientIn: true })
+  const law = Cgian2_242_nonies_a.toleranceRestauration({ dateAppreciationIn: date(today()), montantHorsTaxeIn: money(0), identificationInscriteParLeClientIn: true })
   return law.applicable ? `${euros(cents(law.seuil))} HT` : 'au plafond'
 }
 
 /** Today's deductible share of the VAT on a fuel of a passenger car, in percent (CGI art. 298, 4, 1°; CIBS art. L221-38 from 2027). */
 function fuelShare(fuel: 'petrol' | 'lpg'): string {
   const asOf = date(today())
-  const share = (d: { num: bigint; den: bigint }) => `à ${100 - Number((d.num * BigInt(100)) / d.den)}\u00a0%`
-  const C = CategorieCarburant
-  const r = deductionCarburant({ dateAppreciationIn: asOf, categorieIn: (fuel === 'petrol' ? C.Essences : C.GazDePetrolesLiquefies)(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) })
+  const share = (d: Decimal) => `à ${100 - percentCut(d)}\u00a0%`
+  const C = Cibs_l221_38.CategorieCarburant
+  const r = Ordonnance_2025_1247_49.deductionCarburant({ dateAppreciationIn: asOf, categorieIn: (fuel === 'petrol' ? C.Essences : C.GazDePetrolesLiquefies)(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) })
   return r.code.tag === 'AucunCode' ? 'en partie' : share(r.fractionNonDeductible)
 }
 
 /** Today's ceiling of gifts of very low value, TTC (CGI ann. IV art. 28-00 A, @kledg/law Cgian4_28_00_a). */
 function giftCeiling(): string {
   const asOf = date(today())
-  if (!textInForce(Cgian42800A, asOf)) return 'le plafond'
-  return `${euros(cents(Cgian42800A.cadeauTresFaibleValeur({ dateAppreciationIn: asOf, valeurToutesTaxesComprisesIn: money(0) }).plafond))} TTC`
+  if (!textInForce(Cgian4_28_00_a, asOf)) return 'le plafond'
+  return `${euros(cents(Cgian4_28_00_a.cadeauTresFaibleValeur({ dateAppreciationIn: asOf, valeurToutesTaxesComprisesIn: money(0) }).plafond))} TTC`
 }
 
 export const EXPENSE_CATEGORIES: Record<ExpenseCategory, CategoryDefinition> = {

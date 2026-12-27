@@ -149,7 +149,7 @@ function asHistory(row: Prisma.TaxRegimeHistoryGetPayload<object>): TaxRegimeHis
 
 /**
  * The micro regime only within its turnover ceilings (CGI art. 50-0, 1,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373853):
+ * `Cgi_50_0`):
  * refused when the turnover typed exceeds them the previous year and the
  * year before. Without the turnover nothing is checked: the books do not
  * split it by category.

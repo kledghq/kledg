@@ -38,16 +38,16 @@ import { linkDepreciationRecord, saveDepreciationRecord } from '@/lib/fixed-asse
 import { postOpeningBalances } from '@/lib/accounting/opening-balance/post-opening-balances.service'
 import { ConfirmAllBodySchema, confirmHighConfidenceExpenses } from '@/lib/simple/confirm-expense.service'
 import { draftTool, type RegisterDraftTool } from './define'
-import { factureDeVente } from '@kledg/law/Pcg_1214_41'
-import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { UNIT } from '@kledg/law/valeurs'
-import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
+import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
 
 /** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-41, 1214-44, 1215-51). */
-const SALES = factureDeVente({})
-const BANK_ACCOUNT = String(soldesBancaires({ soldesIn: [] }).compte)
-const CET = autresImpots({ impotIn: AutreImpot.ContributionEconomiqueTerritoriale(UNIT) })
-const OTHER_LOCAL_TAX = autresImpots({ impotIn: AutreImpot.AutresImpotsLocaux(UNIT) })
+const SALES = Pcg_1214_41.factureDeVente({})
+const BANK_ACCOUNT = String(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)
+const CET = Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.ContributionEconomiqueTerritoriale(UNIT) })
+const OTHER_LOCAL_TAX = Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.AutresImpotsLocaux(UNIT) })
 
 const id = (what: string) => z.string().min(1, `${what} est requis`).max(64)
 

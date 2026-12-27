@@ -13,7 +13,7 @@
  * on the client.
  */
 
-import * as Cgi1738 from '@kledg/law/Cgi_1738'
+import * as Cgi_1738 from '@kledg/law/Cgi_1738'
 import { cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
 import { textSources, type TextSource } from '@/lib/law/text-source'
 import { declarationKindOf, type TrackerRecord } from './status'
@@ -62,9 +62,9 @@ const RATE_PROBE_CENTS = 1_000_000_000
  * version for that day.
  */
 function surchargeTerms(asOf: string): { percent: string; minimum: string } | null {
-  if (!textInForce(Cgi1738, asOf)) return null
-  const onLarge = cents(Cgi1738.majorationTeleprocedure({ dateAppreciationIn: date(asOf), droitsIn: money(RATE_PROBE_CENTS), documentsIn: integer(1) }).montant)
-  const onCent = cents(Cgi1738.majorationTeleprocedure({ dateAppreciationIn: date(asOf), droitsIn: money(1), documentsIn: integer(1) }).montant)
+  if (!textInForce(Cgi_1738, asOf)) return null
+  const onLarge = cents(Cgi_1738.majorationTeleprocedure({ dateAppreciationIn: date(asOf), droitsIn: money(RATE_PROBE_CENTS), documentsIn: integer(1) }).montant)
+  const onCent = cents(Cgi_1738.majorationTeleprocedure({ dateAppreciationIn: date(asOf), droitsIn: money(1), documentsIn: integer(1) }).montant)
   const percent = ((onLarge / RATE_PROBE_CENTS) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 4 })
   return { percent: `${percent} %`, minimum: wholeOrCents(onCent) }
 }
@@ -75,7 +75,7 @@ export function electronicMeansOf(deadline: Pick<Deadline, 'ruleId' | 'date'>, r
   const onlinePayment = kind !== 'file' && ELECTRONIC_PAYMENT_RULES.has(deadline.ruleId)
   if (!onlineFiling && !onlinePayment) return { onlineFiling, onlinePayment, surcharge: null, message: null, sources: [] }
   const reason: 'filing' | 'payment' | null = onlineFiling && record?.filingMethod === 'other' ? 'filing' : onlinePayment && record?.paymentMethod === 'other' ? 'payment' : null
-  const law = reason && textInForce(Cgi1738, deadline.date) ? Cgi1738.majorationTeleprocedure({ dateAppreciationIn: date(deadline.date), droitsIn: money(record?.amountCents ?? 0, 'amountCents'), documentsIn: integer(1) }) : null
+  const law = reason && textInForce(Cgi_1738, deadline.date) ? Cgi_1738.majorationTeleprocedure({ dateAppreciationIn: date(deadline.date), droitsIn: money(record?.amountCents ?? 0, 'amountCents'), documentsIn: integer(1) }) : null
   const surcharge = reason && law ? { surchargeCents: cents(law.montant), reason } : null
   const duty =
     onlineFiling && onlinePayment
@@ -87,5 +87,5 @@ export function electronicMeansOf(deadline: Pick<Deadline, 'ruleId' | 'date'>, r
   const warning = surcharge
     ? ` ${surcharge.reason === 'filing' ? 'Déposée autrement' : 'Payé autrement'}, elle entraîne une majoration${terms ? ` de ${terms.percent} des droits, ${terms.minimum} au moins` : ''} : ${euros(surcharge.surchargeCents)}${record?.amountCents ? '' : ' (montant non indiqué)'}.`
     : ''
-  return { onlineFiling, onlinePayment, surcharge, message: `${duty}${warning}`, sources: [...ELECTRONIC_MEANS_SOURCES, ...(law ? textSources(deadline.date, [['CGI, art. 1738, 1', Cgi1738]]) : [])] }
+  return { onlineFiling, onlinePayment, surcharge, message: `${duty}${warning}`, sources: [...ELECTRONIC_MEANS_SOURCES, ...(law ? textSources(deadline.date, [['CGI, art. 1738, 1', Cgi_1738]]) : [])] }
 }

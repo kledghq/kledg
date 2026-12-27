@@ -19,7 +19,7 @@
  */
 
 import { z } from 'zod'
-import * as Cgi287 from '@kledg/law/Cgi_287'
+import * as Cgi_287 from '@kledg/law/Cgi_287'
 import { absent, date, money } from '@kledg/law/valeurs'
 import { VAT_RETURN_ACCOUNTS } from './classify'
 import { prisma } from '@/lib/prisma'
@@ -148,8 +148,8 @@ export async function instalmentAdjustmentsOf(companyId: string, year: number): 
 export async function saveVatInstalments(companyId: string, body: VatInstalmentsBody, options: { userId?: string; source?: 'web' | 'mcp' } = {}): Promise<VatInstalmentsView> {
   // Only a year whose instalments the law provides (CGI art. 287, 3 until 2026; none from 2027)
   const asOf = date(`${body.year}-01-01`)
-  const inForce = Cgi287.texteApplicableRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent }).texte.tag !== 'AucunTexte'
-  if (!inForce || !Cgi287.acomptesRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent, taxeDueExercicePrecedentIn: money(0) }).acomptesPrevus) {
+  const inForce = Cgi_287.texteApplicableRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent }).texte.tag !== 'AucunTexte'
+  if (!inForce || !Cgi_287.acomptesRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent, taxeDueExercicePrecedentIn: money(0) }).acomptesPrevus) {
     throw new ValidationError(`Pas d’acompte de TVA du régime simplifié en ${body.year} : le régime simplifié de TVA est supprimé au 1er janvier 2027.`)
   }
   if (body.year > Number(todayParis().slice(0, 4)) + 1) throw new ValidationError('Les acomptes se saisissent pour l’année en cours ou une année passée.')

@@ -16,7 +16,7 @@
  *   the form's wording).
  */
 
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { UNIT } from '@kledg/law/valeurs'
 import { listedOrNull } from '@/lib/accounting/pcg-labels'
 
@@ -29,8 +29,8 @@ export interface VatTotals {
 }
 
 /** The account (`compte`) and the subdivision of the list (`subdivision`) PCG art. 1214-44 names for a VAT movement (`Pcg_1214_44.compteDeTaxe`). */
-const vatAccountOf = (taxe: Taxe['tag']) => compteDeTaxe({ taxeIn: Taxe[taxe](UNIT) })
-const subdivisionOf = (taxe: Taxe['tag']): string => {
+const vatAccountOf = (taxe: Pcg_1214_44.Taxe['tag']) => Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe[taxe](UNIT) })
+const subdivisionOf = (taxe: Pcg_1214_44.Taxe['tag']): string => {
   const subdivision = listedOrNull(vatAccountOf(taxe).subdivision)
   if (!subdivision) throw new Error(`PCG art. 1214-44 names no subdivision for ${taxe}`)
   return subdivision.number

@@ -76,26 +76,27 @@
  * Cgi_1668_d.versementsAnticipes, Cgi_1668.dernierAcompte, Cgi_1668.dispenseAcomptes).
  */
 
-import * as Acompte2571 from '@kledg/law/Acompte2571_releve'
-import { Imputation } from '@kledg/law/Acompte2571_releve_types'
+import * as Acompte2571_releve from '@kledg/law/Acompte2571_releve'
+import * as Acompte2571_releve_types from '@kledg/law/Acompte2571_releve_types'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
-import * as Cgi1668 from '@kledg/law/Cgi_1668'
-import * as Cgi1668d from '@kledg/law/Cgi_1668_d'
-import * as Cgi1681septies from '@kledg/law/Cgi_1681_septies'
-import * as Cgi219 from '@kledg/law/Cgi_219'
-import * as Cgi235terzc from '@kledg/law/Cgi_235_ter_zc'
-import * as Cgian3359 from '@kledg/law/Cgian3_359'
-import * as Cgian3366l from '@kledg/law/Cgian3_366_l'
-import * as Loi2025127art48 from '@kledg/law/Loi_2025_127_48'
+import * as Cgi_1668 from '@kledg/law/Cgi_1668'
+import * as Cgi_1668_d from '@kledg/law/Cgi_1668_d'
+import * as Cgi_1681_septies from '@kledg/law/Cgi_1681_septies'
+import * as Cgi_219 from '@kledg/law/Cgi_219'
+import * as Cgi_235_ter_zc from '@kledg/law/Cgi_235_ter_zc'
+import * as Cgian3_359 from '@kledg/law/Cgian3_359'
+import * as Cgian3_366_l from '@kledg/law/Cgian3_366_l'
+import * as Loi_2025_127_48 from '@kledg/law/Loi_2025_127_48'
 import { UNIT, absent, cents, date, integer, isoDate, money, percentOf, present, textInForce } from '@kledg/law/valeurs'
 import { formatEuros } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
-import { corporateTaxAsFiled, dureeOf, inForce, largeCompanyTurnoverCents, lastAcompteFloor, LawNotHeldError, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
+import { corporateTaxAsFiled, dureeOf, largeCompanyTurnoverCents, lastAcompteFloor, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
+import { heldScope, LawNotHeldError } from '@/lib/law/held'
 
 
 /** The millésime of the relevé 2571-SD of the year of `asOf`, else the nearest one held (lib/forms/millesime.ts). */
 function releve2571Module(asOf: string): { millesime: number; requestedMillesime: number } {
-  const held = nearestHeldMillesime(Number(asOf.slice(0, 4)), (millesime) => holdsMillesime(Acompte2571, millesime))
+  const held = nearestHeldMillesime(Number(asOf.slice(0, 4)), (millesime) => holdsMillesime(Acompte2571_releve, millesime))
   if (!held) throw new LawNotHeldError('le relevé d’acompte 2571-SD', asOf)
   return held
 }
@@ -131,9 +132,9 @@ function releve2571(asOf: string, input: Releve2571Input) {
     assietteTransportMaritimeIn: money(0),
     plusValueSiicIn: money(0),
   }
-  const year = millesimeIn(Acompte2571, millesime, '2571-SD')
-  const r = Acompte2571.releveDAcompte({ millesimeIn: year, ...args })
-  const c = Acompte2571.casesDuReleve({
+  const year = millesimeIn(Acompte2571_releve, millesime, '2571-SD')
+  const r = Acompte2571_releve.releveDAcompte({ millesimeIn: year, ...args })
+  const c = Acompte2571_releve.casesDuReleve({
     millesimeIn: year,
     ...args,
     impotSurLesSocietesEstimeIn: input.estimatedCorporateTaxCents === undefined ? absent : present(money(input.estimatedCorporateTaxCents, 'estimatedCorporateTaxCents')),
@@ -155,8 +156,8 @@ function releve2571(asOf: string, input: Releve2571Input) {
  * `electronicPaymentRequired`); null when @kledg/law holds no rule for that day.
  */
 export function paidOnline(asOf: string): boolean | null {
-  if (textInForce(Cgi1681septies, asOf) === null) return null
-  return Cgi1681septies.telereglement({ dateAppreciationIn: date(asOf), impositionIn: Cgi1681septies.Imposition.ImpotSurLesSocietes(UNIT), contribuable1649QuaterBQuaterIn: false }).obligatoire
+  if (textInForce(Cgi_1681_septies, asOf) === null) return null
+  return Cgi_1681_septies.telereglement({ dateAppreciationIn: date(asOf), impositionIn: Cgi_1681_septies.Imposition.ImpotSurLesSocietes(UNIT), contribuable1649QuaterBQuaterIn: false }).obligatoire
 }
 
 /** What an exercice says for the acomptes it is the reference of. */
@@ -188,9 +189,9 @@ function referenceBases(reference: FiledReference, asOf: string) {
 /** The acompte of a reference on its due day `asOf` (CGI art. 1668, 1; BOI-IS-DECLA-20-10 § 60, 360 and 370), `corporateTaxInstalment`: the IS of the reference profit brought to twelve months, none when it does not exceed 3 000 €. */
 function instalmentOf(reference: FiledReference, asOf: string) {
   const what = 'les acomptes d’impôt sur les sociétés (CGI, art. 1668)'
-  inForce(Cgi219, what, asOf)
-  inForce(Cgian3359, what, asOf)
-  const r = Cgian3359.acompte({ dateAppreciationIn: date(asOf), beneficeReferenceIn: money(Math.max(reference.profitCents, 0)), dureeExerciceIn: dureeOf(reference.duration), tauxReduitIn: reference.reducedRate })
+  heldScope(Cgi_219, what, asOf)
+  heldScope(Cgian3_359, what, asOf)
+  const r = Cgian3_359.acompte({ dateAppreciationIn: date(asOf), beneficeReferenceIn: money(Math.max(reference.profitCents, 0)), dureeExerciceIn: dureeOf(reference.duration), tauxReduitIn: reference.reducedRate })
   return { profitTwelveMonthsCents: cents(r.beneficeDouzeMois), referenceTaxCents: cents(r.impotReference), exempt: r.dispense }
 }
 
@@ -200,7 +201,7 @@ export function referenceTax(reference: FiledReference, asOf: string): number {
 }
 
 /** The lines of the relevé 2571-SD an acompte is computed on. */
-// LAW-IN-KLEDG: the names of lines A01, A02 and A04 of the relevé 2571-SD (aide au calcul)
+// LABELS: the names of lines A01, A02 and A04 of the relevé 2571-SD (aide au calcul)
 export const ACOMPTE_LINES = { a01: 'A01', a02: 'A02', a04: 'A04' } as const
 
 /** Lines A01, A02 and A04 of the aide au calcul of the relevé 2571-SD: each base and each amount in whole euros. */
@@ -310,8 +311,8 @@ function releveDue(releve: AcompteReleve, creditsCents: number[] = []): { a06Cen
 export function releve2571Rates(asOf: string) {
   const { millesime, requestedMillesime } = releve2571Module(asOf)
   const zero = money(0)
-  const r = Acompte2571.releveDAcompte({
-    millesimeIn: millesimeIn(Acompte2571, millesime, '2571-SD'),
+  const r = Acompte2571_releve.releveDAcompte({
+    millesimeIn: millesimeIn(Acompte2571_releve, millesime, '2571-SD'),
     beneficeTauxNormalIn: zero, beneficeTauxReduitIn: zero, resultatBrevetsIn: zero, regularisationPremierAcompteIn: zero, imputationsIn: [],
     recettesRevenusLocatifsIn: zero, impotDeReferenceContributionSocialeIn: zero, regularisationContributionSocialeIn: zero,
     contributionExceptionnelleEstimeeIn: zero, assietteTransportMaritimeIn: zero, plusValueSiicIn: zero,
@@ -354,14 +355,14 @@ export interface SocialContributionAcompte {
  * reference IS is already brought to twelve months.
  */
 export function socialContributionAcompte(asOf: string, referenceTaxCents: number, contributionExempt: boolean): SocialContributionAcompte {
-  const allowance = inForce(Cgi235terzc, 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf, () =>
-    Cgi235terzc.contributionSociale({ dateAppreciationIn: date(asOf), impotSurLesSocietesIn: money(0), chiffreAffairesIn: money(0), dureeExerciceIn: Cgi219.DureeExercice.MoisEntiers(integer(12)), capitalEntierementLibereIn: false, detentionPersonnesPhysiquesIn: false }).abattement,
+  const allowance = heldScope(Cgi_235_ter_zc, 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf, () =>
+    Cgi_235_ter_zc.contributionSociale({ dateAppreciationIn: date(asOf), impotSurLesSocietesIn: money(0), chiffreAffairesIn: money(0), dureeExerciceIn: Cgi_219.DureeExercice.MoisEntiers(integer(12)), capitalEntierementLibereIn: false, detentionPersonnesPhysiquesIn: false }).abattement,
   )
   const referenceCents = contributionExempt ? 0 : Math.max(referenceTaxCents, 0)
-  inForce(Cgi1668d, 'les versements anticipés de la contribution sociale (CGI, art. 1668 D)', asOf)
-  const rule = Cgi1668d.versementsAnticipes({ dateAppreciationIn: date(asOf), impotSocietesPrecedentIn: money(referenceCents), abattementIn: allowance, versementsDejaPayesIn: money(0), contributionPrevueIn: money(0) })
-  inForce(Cgian3366l, 'la dispense des versements anticipés de la contribution sociale (CGI, ann. III, art. 366 L)', asOf)
-  const payment = Cgian3366l.versementAnticipe({ dateAppreciationIn: date(asOf), impotDeReferenceIn: money(referenceCents), dureeExerciceEnMoisIn: integer(12), abattementIn: allowance })
+  heldScope(Cgi_1668_d, 'les versements anticipés de la contribution sociale (CGI, art. 1668 D)', asOf)
+  const rule = Cgi_1668_d.versementsAnticipes({ dateAppreciationIn: date(asOf), impotSocietesPrecedentIn: money(referenceCents), abattementIn: allowance, versementsDejaPayesIn: money(0), contributionPrevueIn: money(0) })
+  heldScope(Cgian3_366_l, 'la dispense des versements anticipés de la contribution sociale (CGI, ann. III, art. 366 L)', asOf)
+  const payment = Cgian3_366_l.versementAnticipe({ dateAppreciationIn: date(asOf), impotDeReferenceIn: money(referenceCents), dureeExerciceEnMoisIn: integer(12), abattementIn: allowance })
   const baseCents = cents(rule.base)
   const annualCents = cents(rule.montantDesVersements)
   const exempt = contributionExempt || payment.dispense
@@ -463,7 +464,7 @@ const IMPUTATIONS = {
   intermediateHousing: 'CreanceLogementLocatifIntermediaire',
   zeroRateMobilityLoan: 'ReductionDImpotPretATauxZeroMobilite',
   previousYearSurplus: 'ExcedentDuPrecedentExercice',
-} as const satisfies Record<InstalmentCredit, keyof typeof Imputation>
+} as const satisfies Record<InstalmentCredit, keyof typeof Acompte2571_releve_types.Imputation>
 
 /**
  * The lines of the relevé 2571-SD of the year of `asOf` (the nearest
@@ -471,9 +472,9 @@ const IMPUTATIONS = {
  * allows it on the first acompte only (`ligneDImputation`).
  */
 export function instalmentCreditLines(asOf: string): Array<{ credit: InstalmentCredit; line: string; code: number; firstInstalmentOnly: boolean }> {
-  const year = millesimeIn(Acompte2571, releve2571Module(asOf).millesime, '2571-SD')
+  const year = millesimeIn(Acompte2571_releve, releve2571Module(asOf).millesime, '2571-SD')
   return (Object.keys(IMPUTATIONS) as InstalmentCredit[]).map((credit) => {
-    const r = Acompte2571.ligneDImputation({ millesimeIn: year, imputationIn: Imputation[IMPUTATIONS[credit]](UNIT) })
+    const r = Acompte2571_releve.ligneDImputation({ millesimeIn: year, imputationIn: Acompte2571_releve_types.Imputation[IMPUTATIONS[credit]](UNIT) })
     return { credit, line: r.ligne.tag.replace(/^Ligne/, ''), code: Number(r.code), firstInstalmentOnly: r.premierAcompteSeulement }
   })
 }
@@ -519,8 +520,8 @@ function setOffCredits(items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsC
  */
 export function regularisationOn(asOf: string, regularInstalmentCents: number, firstPaidCents: number, rank: number) {
   if (!Number.isSafeInteger(rank) || rank <= 0) throw new RangeError(`rank must be a positive whole number, got ${rank}`)
-  inForce(Cgian3359, 'la régularisation du premier acompte d’impôt sur les sociétés', asOf)
-  const r = Cgian3359.regularisationPremierAcompte({ dateAppreciationIn: date(asOf), acompteRegulierIn: money(regularInstalmentCents), premierAcompteVerseIn: money(firstPaidCents), rangIn: integer(rank) })
+  heldScope(Cgian3_359, 'la régularisation du premier acompte d’impôt sur les sociétés', asOf)
+  const r = Cgian3_359.regularisationPremierAcompte({ dateAppreciationIn: date(asOf), acompteRegulierIn: money(regularInstalmentCents), premierAcompteVerseIn: money(firstPaidCents), rangIn: integer(rank) })
   return { regularisationCents: cents(r.regularisation), rankAdjustmentCents: cents(r.partDuRang), dueCents: cents(r.acompteDu), excessLeftCents: cents(r.excedentRestant) }
 }
 
@@ -531,8 +532,8 @@ export function regularisationOn(asOf: string, regularInstalmentCents: number, f
  */
 export function firstAcompteOnPrevious(firstDueDate: string | null, lastClosing: string, lastReturnDue: string): boolean {
   if (firstDueDate === null) return false
-  inForce(Cgian3359, 'la règle de l’article 359 de l’annexe III au CGI', firstDueDate)
-  return Cgian3359.exerciceDeReference({ dateAppreciationIn: date(firstDueDate), clotureDernierExerciceIn: date(lastClosing), dateLimiteDeclarationIn: date(lastReturnDue) }).regulariseALAcompteSuivant
+  heldScope(Cgian3_359, 'la règle de l’article 359 de l’annexe III au CGI', firstDueDate)
+  return Cgian3_359.exerciceDeReference({ dateAppreciationIn: date(firstDueDate), clotureDernierExerciceIn: date(lastClosing), dateLimiteDeclarationIn: date(lastReturnDue) }).regulariseALAcompteSuivant
 }
 
 export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
@@ -726,8 +727,8 @@ export interface AcompteExemptionInput {
 /** Whether a body pays no acompte at all on `asOf` (CGI art. 1668, 1, fourth paragraph, `instalmentExemption`): an organism of art. 206, 1 bis under 84 000 € of chiffre d'affaires, or one taxed at the rate of art. 219 bis. */
 export function bodyExemptFromAcomptes(asOf: string, body: AcompteExemptionInput['body']): boolean {
   if (!body) return false
-  inForce(Cgi1668, 'les dispenses d’acomptes d’impôt sur les sociétés (CGI, art. 1668, 1)', asOf)
-  return Cgi1668.dispenseAcomptes({
+  heldScope(Cgi_1668, 'les dispenses d’acomptes d’impôt sur les sociétés (CGI, art. 1668, 1)', asOf)
+  return Cgi_1668.dispenseAcomptes({
     dateAppreciationIn: date(asOf),
     premierExerciceIn: false,
     // A non-profit body whose chiffre d'affaires is not known is not exempt: the law would read it as nil
@@ -756,8 +757,8 @@ export function mayStopAcomptes(paidCents: number, expectedTaxCents: number, asO
     if (error instanceof LawNotHeldError) return false
     throw error
   }
-  if (textInForce(Cgi1668, asOf) === null) return false
-  return Cgi1668.dispenseAcomptes({ dateAppreciationIn: date(asOf), premierExerciceIn: false, organismeSansButLucratifIn: false, chiffreAffairesDernierExerciceIn: money(0), tauxArticle219BisIn: false, acomptesCouvrentLImpotIn: box04 }).dispense
+  if (textInForce(Cgi_1668, asOf) === null) return false
+  return Cgi_1668.dispenseAcomptes({ dateAppreciationIn: date(asOf), premierExerciceIn: false, organismeSansButLucratifIn: false, chiffreAffairesDernierExerciceIn: money(0), tauxArticle219BisIn: false, acomptesCouvrentLImpotIn: box04 }).dispense
 }
 
 /**
@@ -843,9 +844,9 @@ export interface ExceptionalContributionSchedule {
 export function exceptionalContributionSchedule(asOf: string, dueCents: number, options: { estimate?: { estimatedCents: number; fromForecastAccounts?: boolean } | null; paidCents?: number | null } = {}): ExceptionalContributionSchedule | null {
   const estimatedCents = options.estimate?.estimatedCents ?? dueCents
   const fromForecastAccounts = options.estimate?.fromForecastAccounts ?? false
-  if (textInForce(Loi2025127art48, asOf) === null) return null
+  if (textInForce(Loi_2025_127_48, asOf) === null) return null
   const payment = (paidCents: number) =>
-    Loi2025127art48.versementAnticipe({ dateAppreciationIn: date(asOf), contributionEstimeeIn: money(estimatedCents), contributionDueIn: money(dueCents), versementPayeIn: money(paidCents), estimationParComptePrevisionnelIn: fromForecastAccounts })
+    Loi_2025_127_48.versementAnticipe({ dateAppreciationIn: date(asOf), contributionEstimeeIn: money(estimatedCents), contributionDueIn: money(dueCents), versementPayeIn: money(paidCents), estimationParComptePrevisionnelIn: fromForecastAccounts })
   const advancePaymentCents = cents(payment(0).versementAnticipe)
   const paidCents = options.paidCents ?? advancePaymentCents
   const paid = payment(paidCents)
@@ -871,11 +872,11 @@ export function exceptionalContributionSchedule(asOf: string, dueCents: number, 
  * company under the tonnage tax brought to twelve months.
  */
 export function exceptionalReleveLines(asOf: string, estimatedCents: number, shippingTurnoverCents?: number): ExceptionalContributionSchedule['releve2571'] {
-  const held = nearestHeldMillesime(Number(asOf.slice(0, 4)), (millesime) => holdsMillesime(Acompte2571, millesime))
+  const held = nearestHeldMillesime(Number(asOf.slice(0, 4)), (millesime) => holdsMillesime(Acompte2571_releve, millesime))
   if (!held) return null
   const b07Cents = roundTaxToEuro(Math.max(estimatedCents, 0), asOf)
   const form = releve2571(asOf, { exceptionalContributionCents: b07Cents })
-  const b09 = shippingTurnoverCents === undefined ? null : Acompte2571.ligneB09({ millesimeIn: millesimeIn(Acompte2571, held.millesime, '2571-SD'), chiffreDAffairesIn: money(Math.max(shippingTurnoverCents, 0), 'shippingTurnoverCents') })
+  const b09 = shippingTurnoverCents === undefined ? null : Acompte2571_releve.ligneB09({ millesimeIn: millesimeIn(Acompte2571_releve, held.millesime, '2571-SD'), chiffreDAffairesIn: money(Math.max(shippingTurnoverCents, 0), 'shippingTurnoverCents') })
   return {
     millesime: form.millesime,
     requestedMillesime: form.requestedMillesime,

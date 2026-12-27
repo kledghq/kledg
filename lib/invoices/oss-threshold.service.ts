@@ -15,13 +15,13 @@
  *
  * Sources, until 2026-12-31: CGI art. 259 D, II, 1 (threshold) and II, 2
  * (option) for the services
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048835152; its
+ * (`Cgi_259_d`; its
  * I, 2 is the same threshold for a seller of another member state selling
  * to France), CGI art. 258 A for the goods
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042886596).
+ * (`Cgi_258_a`).
  * From 2027-01-01: CIBS art. L232-16
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054524622) and
- * L232-18 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054524616).
+ * (`Cibs_l232_16`) and
+ * L232-18 (`Cibs_l232_18`).
  * The threshold is CGI art. 259 D (CIBS art. L232-16 from 2027) in @kledg/law,
  * the place of the sale CGI art. 258 A (goods; CIBS art. L232-18) and 259 D
  * (services), see judgeOssThreshold.
@@ -37,7 +37,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, cents, date, money } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { isoDateToUtc } from '@/lib/utils/date'
@@ -60,7 +60,7 @@ export interface OssThreshold {
 
 /** Article to cite on a day (French). */
 export function ossThresholdSource(asOf: string): string {
-  return Tva.recodificationAppliquee({ dateAppreciationIn: date(asOf) }).appliquee ? 'CIBS art. L232-16 et L232-18' : 'CGI art. 258 A et 259 D, II, 1 et 2'
+  return Ordonnance_2025_1247_49.recodificationAppliquee({ dateAppreciationIn: date(asOf) }).appliquee ? 'CIBS art. L232-16 et L232-18' : 'CGI art. 258 A et 259 D, II, 1 et 2'
 }
 
 /**
@@ -79,8 +79,8 @@ export function judgeOssThreshold(input: { asOf: string; previousYearCents: numb
   const previous = money(previousYearCents, 'previousYearCents')
   const current = money(currentYearCents, 'currentYearCents')
   const nature = input.nature ?? { goods: false, services: true }
-  const natures = [...(nature.goods ? [Tva.NatureVenteADistance.Biens(UNIT)] : []), ...(nature.services || !nature.goods ? [Tva.NatureVenteADistance.Services(UNIT)] : [])]
-  const results = natures.map((natureIn) => Tva.venteADistance({ dateAppreciationIn: day, natureIn, etabliDansUnSeulEtatMembreIn: true, valeurAnneePrecedenteIn: previous, valeurAnneeEnCoursIn: current, optionIn: false }))
+  const natures = [...(nature.goods ? [Ordonnance_2025_1247_49.NatureVenteADistance.Biens(UNIT)] : []), ...(nature.services || !nature.goods ? [Ordonnance_2025_1247_49.NatureVenteADistance.Services(UNIT)] : [])]
+  const results = natures.map((natureIn) => Ordonnance_2025_1247_49.venteADistance({ dateAppreciationIn: day, natureIn, etabliDansUnSeulEtatMembreIn: true, valeurAnneePrecedenteIn: previous, valeurAnneeEnCoursIn: current, optionIn: false }))
   const held = results.find((r) => r.code.tag !== 'AucunCode' && r.seuilPrevu)
   if (!held) return null
   const rule = { thresholdCents: cents(held.seuil), exceeded: held.seuilDepasse }

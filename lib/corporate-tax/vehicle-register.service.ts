@@ -32,13 +32,13 @@
  * A sole proprietor (legal form EI) is exempt from both taxes (CIBS art.
  * L. 421-127 and L. 421-139): read from the company, not typed.
  *
- * Sources: CIBS art. L. 421-164 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051214908,
- * art. D. 421-49-1 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000052036847,
- * art. A. 421-45 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049803994.
+ * Sources: CIBS art. L. 421-164 LEGIARTI000051214908,
+ * art. D. 421-49-1 LEGIARTI000052036847,
+ * art. A. 421-45 LEGIARTI000049803994.
  */
 
 import { z } from 'zod'
-import * as CibsL1713 from '@kledg/law/Cibs_l171_3'
+import * as Cibs_l171_3 from '@kledg/law/Cibs_l171_3'
 import { cents as centsOf, date, money, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
@@ -196,8 +196,8 @@ const day = (value: Date) => calendarDayOf(value) as string
  */
 function declaredEuros(cents: number, year: number): number {
   const asOf = `${year}-12-31`
-  if (!textInForce(CibsL1713, asOf)) throw new RangeError(`No rounding rule of CIBS art. L171-3 for ${year}`)
-  return centsOf(CibsL1713.arrondiMontantAcquitte({ dateAppreciationIn: date(asOf), montantIn: money(cents, 'amountCents') }).montantArrondi) / 100
+  if (!textInForce(Cibs_l171_3, asOf)) throw new RangeError(`No rounding rule of CIBS art. L171-3 for ${year}`)
+  return centsOf(Cibs_l171_3.arrondiMontantAcquitte({ dateAppreciationIn: date(asOf), montantIn: money(cents, 'amountCents') }).montantArrondi) / 100
 }
 
 const SELECT = {

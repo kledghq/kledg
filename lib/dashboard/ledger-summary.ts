@@ -8,11 +8,11 @@
  * first digit is the class, the following digits subdivide it).
  */
 
-import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
-import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
-import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
-import { factureDeVente } from '@kledg/law/Pcg_1214_41'
-import { liquidation } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1111_1 from '@kledg/law/Pcg_1111_1'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
+import * as Pcg_1214_40 from '@kledg/law/Pcg_1214_40'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { optional, UNIT } from '@kledg/law/valeurs'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { lawAccountCodes } from '@/lib/reports/statements/law-placement'
@@ -34,7 +34,7 @@ const creditBalance = (accounts: readonly AccountTotals[], prefixes: readonly st
 function classDebitBalance(accounts: readonly AccountTotals[], accountClass: 6 | 7): number {
   let cents = 0
   for (const a of accounts) {
-    if (classAccounts(classeDeCompte(accountClassIn(a.code))) === 'Gestion' && classDigit(a.code) === accountClass) cents += a.debitCents - a.creditCents
+    if (classAccounts(Pcg_1111_1.classeDeCompte(accountClassIn(a.code))) === 'Gestion' && classDigit(a.code) === accountClass) cents += a.debitCents - a.creditCents
   }
   return cents
 }
@@ -54,13 +54,13 @@ function hasMovement(accounts: readonly AccountTotals[], prefixes: readonly stri
 export const EXPENSE_POSTS: ReadonlyArray<{ code: string; label: string }> = ['60', '61', '62', '63', '64', '65'].map((code) => listedAccount(code))
 
 /** 70 (ventes, PCG art. 1214-41), 411 clients and 401 fournisseurs (art. 1214-40, 1214-41), from @kledg/law. */
-const SALES_INVOICE = factureDeVente({})
+const SALES_INVOICE = Pcg_1214_41.factureDeVente({})
 const SALES_ACCOUNT = String(SALES_INVOICE.compteDesVentes)
 const CUSTOMER_ACCOUNT = String(SALES_INVOICE.compteClient)
-const SUPPLIER_ACCOUNT = String(factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteFournisseur)
+const SUPPLIER_ACCOUNT = String(Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.BiensOuServices(UNIT) }).compteFournisseur)
 /** 445 État, taxes sur le chiffre d'affaires: the account above 4455, 4456 and 4457 (PCG art. 1214-44). */
 const TURNOVER_TAX_ACCOUNT = (() => {
-  const parent = compteDivisionnaire(subdivisionIn(String(liquidation({}).compteDeLaTaxeAVerser), currentChartDay()))
+  const parent = Pcg_1131_1.compteDivisionnaire(subdivisionIn(String(Pcg_1214_44.liquidation({}).compteDeLaTaxeAVerser), currentChartDay()))
   const above = parent.applicable ? optional(parent.compteSubdivise) : null
   if (above === null) throw new Error('PCG art. 1121-1 has no account above 4455')
   return String(above)

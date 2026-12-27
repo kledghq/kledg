@@ -5,13 +5,13 @@
  * yet, for instance).
  */
 
-import { remuneration } from '@kledg/law/Pcg_1221_64'
+import * as Pcg_1221_64 from '@kledg/law/Pcg_1221_64'
 import * as Cgi_1679 from '@kledg/law/Cgi_1679'
 import * as Cgi_231 from '@kledg/law/Cgi_231'
 import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
 import * as Securite_sociale_l136_2 from '@kledg/law/Securite_sociale_l136_2'
 import { UNIT, cents, date, integer, money, textInForce, isoDate } from '@kledg/law/valeurs'
-import * as Cgian369 from '@kledg/law/Cgian3_369'
+import * as Cgian3_369 from '@kledg/law/Cgian3_369'
 import { percentOf4 } from '@/lib/law/numbers'
 
 /** Rates of CGI art. 231, 1, 2 bis and 5 for the pay of `year`, in percent: normal, the two higher total rates, the overseas single rates. */
@@ -35,8 +35,8 @@ export function payrollTaxRates(year: number) {
 /** The pay accounts whose totals the page compares with the bases (PCG art. 1221-64, `Pcg_1221_64.remuneration`): staff (641), exploitant of a sole trader (644). */
 export function payAccounts(): { staff: string; exploitant: string } {
   return {
-    staff: String(remuneration({ entrepriseIndividuelleIn: false, travailDeLExploitantIn: false, choixDuCompte644In: false }).compte),
-    exploitant: String(remuneration({ entrepriseIndividuelleIn: true, travailDeLExploitantIn: true, choixDuCompte644In: true }).compte),
+    staff: String(Pcg_1221_64.remuneration({ entrepriseIndividuelleIn: false, travailDeLExploitantIn: false, choixDuCompte644In: false }).compte),
+    exploitant: String(Pcg_1221_64.remuneration({ entrepriseIndividuelleIn: true, travailDeLExploitantIn: true, choixDuCompte644In: true }).compte),
   }
 }
 
@@ -44,8 +44,8 @@ export function payAccounts(): { staff: string; exploitant: string } {
 export function paymentFrequencyFigures(year: number) {
   // LAW-MISSING: a parameter function giving the thresholds of ann. III art. 369, 1 (4 000 € and 10 000 €); Cgian3_369.periodiciteVersements gives them whatever the tax of the year before
   const asOf = `${year}-01-01`
-  if (textInForce(Cgian369, asOf) === null) return null
-  const r = Cgian369.periodiciteVersements({ dateAppreciationIn: date(asOf), taxeAnneePrecedenteIn: money(0) })
+  if (textInForce(Cgian3_369, asOf) === null) return null
+  const r = Cgian3_369.periodiciteVersements({ dateAppreciationIn: date(asOf), taxeAnneePrecedenteIn: money(0) })
   return { quarterlyFromCents: cents(r.seuilTrimestriel), monthlyAboveCents: cents(r.seuilMensuel) }
 }
 
@@ -59,9 +59,9 @@ export function franchiseUpToCents(year: number): number | null {
 /** Annual return 2502 after an event of `year` (CGI ann. III art. 369, 4): days after a transfer, months after a death (`Cgian3_369.parametresDeclarationAnnuelle`), and the latest day (`Cgian3_369.declarationAnnuelle`). */
 export function annualReturnFigures(year: number) {
   const asOf = `${year}-12-31`
-  if (textInForce(Cgian369, asOf) === null) return null
-  const p = Cgian369.parametresDeclarationAnnuelle({ dateAppreciationIn: date(asOf) })
-  const due = Cgian369.declarationAnnuelle({ dateAppreciationIn: date(asOf), anneeTaxeIn: integer(year), evenementIn: Cgian369.Evenement.Aucun(UNIT) })
+  if (textInForce(Cgian3_369, asOf) === null) return null
+  const p = Cgian3_369.parametresDeclarationAnnuelle({ dateAppreciationIn: date(asOf) })
+  const due = Cgian3_369.declarationAnnuelle({ dateAppreciationIn: date(asOf), anneeTaxeIn: integer(year), evenementIn: Cgian3_369.Evenement.Aucun(UNIT) })
   return { transferDays: Number(p.joursCession), deathMonths: Number(p.moisDeces), latestDay: isoDate(due.dateLimite) }
 }
 
