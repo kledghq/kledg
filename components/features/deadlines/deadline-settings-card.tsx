@@ -142,8 +142,9 @@ function frequencyCopy(today: string): { options: Array<{ value: VatCa3Frequency
   const versionChanges = next !== null && (now === null || now.version !== next.version)
   // The version of next year sets turnover thresholds: no turnover yet means quarterly returns by default
   const quarterlyByDefaultNext = versionChanges && next !== null && next.turnoverThresholds !== null && next.periodicity === 'quarterly'
-  // LAW-MISSING: the minimum length of the monthly option (four quarters), CGI art. 287, 3 bis: Cgi_287.periodiciteCA3 does not give it.
-  const option = "La déclaration mensuelle reste une option, pour quatre trimestres au moins, à exercer auprès du service des impôts (CGI, art. 287, 3 bis)\u00a0: choisissez Mensuelle si la société l’a demandée."
+  // The minimum length of the monthly option (CGI art. 287, 3 bis, Cgi_287.optionMensuelle): none before 2027
+  const minQuarters = optional(Cgi_287.optionMensuelle({ dateAppreciationIn: date(today) }).dureeMinimaleTrimestres)
+  const option = minQuarters !== null ? `La déclaration mensuelle reste une option, pour ${Number(minQuarters) === 4 ? 'quatre' : String(minQuarters)} trimestres au moins, à exercer auprès du service des impôts (CGI, art. 287, 3 bis)\u00a0: choisissez Mensuelle si la société l’a demandée.` : null
   return {
     options: [
       { value: 'auto', label: quarterlyByDefaultNext ? `Selon la loi (trimestrielle par défaut à partir de ${year + 1})` : 'Selon la loi' },
