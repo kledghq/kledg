@@ -46,7 +46,7 @@ export function taxGroupFigures(asOf: string): { holdingThresholdBp: number; cos
 export function groupExerciceConditions(asOf: string): { sameDates: boolean; months: number; otherLengthPerOption: number } | null {
   if (!textInForce(Cgi_223_a, asOf)) return null
   const rules = groupRules(asOf)
-  // LAW-MISSING: a parameter function giving whether the members close on the same dates as the parent (CGI art. 223 A); read from exercicesDuGroupe on sample exercices
+  // TECHNICAL: Cgi_223_a.exercicesDuGroupe requires the same dates within exerciceConforme (memesDates); the copy reads it on a sample with other dates
   const year = Number(asOf.slice(0, 4))
   const opening = `${year - 1}${asOf.slice(4)}`
   const dayAfter = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
