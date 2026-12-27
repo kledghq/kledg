@@ -15,7 +15,8 @@ import * as F2050_2058_a_types from '@kledg/law/F2050_2058_a_types'
 import { UNIT, optional } from '@kledg/law/valeurs'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
-import { LawNotHeldError, liasseMillesimeOf } from './rules'
+import { liasseMillesimeOf } from './rules'
+import { LawNotHeldError } from '@/lib/law/held'
 
 /** An adjustment of the tax result, as the `Retraitement` of the tables. */
 const RETRAITEMENTS = {

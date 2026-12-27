@@ -13,7 +13,8 @@ import * as Cgi_235_ter_zc from '@kledg/law/Cgi_235_ter_zc'
 import { date, percentOf } from '@kledg/law/valeurs'
 import type { CorporateTaxView } from '@/lib/corporate-tax/load-corporate-tax.service'
 import { releveRows } from '@/lib/corporate-tax/releve-rows'
-import { corporateTaxRates, inForce } from '@/lib/corporate-tax/rules'
+import { corporateTaxRates } from '@/lib/corporate-tax/rules'
+import { heldScope } from '@/lib/law/held'
 import { formatAmount } from '../utils'
 import { formHeading } from '@/lib/forms/millesime'
 import { formatLawDay } from '@/lib/utils/law-format'
@@ -43,7 +44,7 @@ const percent = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumF
 
 /** Rate of the contribution sociale on the IS on `asOf` (CGI art. 235 ter ZC, Cgi_235_ter_zc.parametresContributionSociale), basis points. */
 function socialContributionBp(asOf: string): number {
-  inForce(Cgi_235_ter_zc, 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf)
+  heldScope(Cgi_235_ter_zc, 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf)
   return Math.round(percentOf(Cgi_235_ter_zc.parametresContributionSociale({ dateAppreciationIn: date(asOf) }).taux) * 100)
 }
 

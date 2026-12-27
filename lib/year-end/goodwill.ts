@@ -18,7 +18,7 @@ import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import * as Pcg_214_15 from '@kledg/law/Pcg_214_15'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { roleAccount } from '@/lib/accounting/pcg-labels'
-import { LawNotHeldError } from '@/lib/corporate-tax/rules'
+import { LawNotHeldError } from '@/lib/law/held'
 import { ValidationError } from '@/lib/accounting/errors'
 
 /** The account of the fonds commercial in the list of the PCG for a closing on `asOf` (art. 1121-1; 932-1 for fiscal years opened 2019 to 2024): 207. */

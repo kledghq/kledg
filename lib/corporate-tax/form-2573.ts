@@ -40,7 +40,7 @@ import { UNIT, cents, date, decimal, integer, isoDate, money } from '@kledg/law/
 import { formatLawDay } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { formulaireOf, holdsMillesime, millesimeIn } from '@/lib/law/millesime'
-import { inForce } from './rules'
+import { heldScope } from '@/lib/law/held'
 
 /** The case of a claim on the 2573-SD (`CasDeRemboursement`). */
 type Form2573Case = 'notRefundable' | 'nonReportableRefundable' | 'periodExpired' | 'immediateRefund' | 'immediateRefundInDifficulty'
@@ -98,7 +98,7 @@ export interface RefundClaimsInput {
 
 export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
   const claims: RefundClaim[] = []
-  inForce(Cgi_1668, 'la liquidation de l’impôt sur les sociétés (CGI, art. 1668, 2)', input.closing)
+  heldScope(Cgi_1668, 'la liquidation de l’impôt sur les sociétés (CGI, art. 1668, 2)', input.closing)
   const liquidation = Cgi_1668.liquidation({
     dateAppreciationIn: date(input.closing),
     impotDuIn: money(Math.max(input.taxDueCents, 0)),
@@ -122,7 +122,7 @@ export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
   }
   const carryBack = input.carryBackClaimCents ?? 0
   if (carryBack > 0) {
-    inForce(Cgi_220_quinquies, 'le remboursement de la créance de report en arrière (CGI, art. 220 quinquies)', input.closing)
+    heldScope(Cgi_220_quinquies, 'le remboursement de la créance de report en arrière (CGI, art. 220 quinquies)', input.closing)
     const refundRule = Cgi_220_quinquies.remboursementDeLaCreance({ dateAppreciationIn: date(input.closing), creanceIn: money(carryBack), creanceUtiliseeIn: money(0), dateDemandeIn: date(input.asOf), procedureOuverteIn: false, procedureDeConciliationIn: false })
     const refund = { term: isoDate(refundRule.dateTerme), refundableCents: cents(refundRule.montantRemboursable) }
     const requestYear = Number(input.asOf.slice(0, 4))

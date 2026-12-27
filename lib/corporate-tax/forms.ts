@@ -17,7 +17,8 @@ import * as Rad2039_declaration from '@kledg/law/Rad2039_declaration'
 import { cents, date, isoDate, money, UNIT } from '@kledg/law/valeurs'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
 import { releve2571Rates } from './acomptes'
-import { applyRate, carryBackCap, corporateTaxRates, inForce, largeCompanyTurnoverCents, LawNotHeldError, mulDivRound, nonProfitAcompteTurnoverCents, parentSubsidiaryNonProfitThresholds, parentSubsidiaryThresholdBp, roundTaxToEuro } from './rules'
+import { applyRate, carryBackCap, corporateTaxRates, largeCompanyTurnoverCents, mulDivRound, nonProfitAcompteTurnoverCents, parentSubsidiaryNonProfitThresholds, parentSubsidiaryThresholdBp, roundTaxToEuro } from './rules'
+import { heldScope, LawNotHeldError } from '@/lib/law/held'
 import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { citeAll } from '@/lib/law/text-source'
@@ -36,7 +37,7 @@ export const FORM_TITLES: Record<CorporateTaxRegime, string> = {
  * `instalmentExemption`).
  */
 export function notFromTheBooks(asOf: string): string[] {
-  inForce(Cgi_219, 'les taux des plus-values à long terme (CGI, art. 219, I, a)', asOf)
+  heldScope(Cgi_219, 'les taux des plus-values à long terme (CGI, art. 219, I, a)', asOf)
   const rate = (natureIn: Cgi_219.NatureGain) => {
     const r = Cgi_219.tauxPlusValueLongTerme({ dateAppreciationIn: date(asOf), natureIn })
     return { rateBp: bpRound(r.taux), costShareBp: bpRound(r.tauxQuotePart) }
@@ -222,7 +223,7 @@ export function carryBackForm2039(
         line18: euros(r.ligne18), line19: euros(r.ligne19), line20: euros(r.ligne20),
       }
     : null
-  inForce(Cgi_220_quinquies, 'le remboursement de la créance de report en arrière (CGI, art. 220 quinquies)', closing)
+  heldScope(Cgi_220_quinquies, 'le remboursement de la créance de report en arrière (CGI, art. 220 quinquies)', closing)
   const claim = Cgi_220_quinquies.remboursementDeLaCreance({ dateAppreciationIn: date(closing), creanceIn: money(carryBack.receivableCents), creanceUtiliseeIn: money(0), dateDemandeIn: date(closing), procedureOuverteIn: false, procedureDeConciliationIn: false })
   const use = Cgi_220_quinquies.utilisationDeLaCreance({ dateAppreciationIn: date(closing), creanceDisponibleIn: money(carryBack.receivableCents), dateClotureExerciceIn: date(closing), impotDuIn: money(0) })
   const dates = { useFrom: isoDate(use.premiereCloture), refundAfter: isoDate(claim.dateTerme) }

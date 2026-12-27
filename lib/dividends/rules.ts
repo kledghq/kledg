@@ -46,7 +46,7 @@ import { percentOf4 } from '@/lib/law/numbers'
 import { textSource, textSources, type TextSource } from '@/lib/law/text-source'
 import { dividendSocialLeviesOf, dividendWithholdingOf, form2561Sources, form2777Sources, holds2561, holds2777, ifuObligationOf } from './law'
 import { millesimeWarning, nearestHeldMillesime } from '@/lib/forms/millesime'
-import { LawNotHeldError } from '@/lib/corporate-tax/rules'
+import { LawNotHeldError } from '@/lib/law/held'
 import { form2777LineLabels, ifuZoneLabels, TREATY_FORMS, type Form2777LineCode, type IfuZone } from './law-missing'
 
 /** A line at a rate of the 2777-SD (cadres 6 and 7). */

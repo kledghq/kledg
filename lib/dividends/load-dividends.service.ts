@@ -26,6 +26,7 @@ import { dividendWithholdingOf, exemptionDeadlineOf } from './law'
 import { form2777Months, ifuOf, paymentDeadlineOf, remainingByBeneficiary, socialLeviesOn, type DividendBeneficiary, type Form2777, type Ifu, type RecordedPayment } from './rules'
 import { MAX_DISTRIBUTIONS, MAX_PAYMENTS, PAYMENT_SELECT, paymentOf } from './rows'
 import { parseBeneficiaries } from './schemas'
+import { LawNotHeldError } from '@/lib/law/held'
 
 export const DividendsQuerySchema = z.object({}).optional()
 
@@ -112,8 +113,9 @@ function lawFigures(today: string): DividendsView['law'] {
   try {
     const social = socialLeviesOn(today, 0)
     socialBp = { csg: bpOf(social.csgRate), crds: bpOf(social.crdsRate), solidarity: bpOf(social.solidarityRate) }
-  } catch {
+  } catch (error) {
     // Not held on this day: the page says so
+    if (!(error instanceof LawNotHeldError)) throw error
   }
   return {
     flatTaxRateBp: flat ? bpOf(flat.rate) : null,

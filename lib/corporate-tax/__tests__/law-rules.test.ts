@@ -20,7 +20,8 @@ import { cents, date, int, money } from '@kledg/law/valeurs'
 import { acompteFormLines, acomptesNotDue, bodyExemptFromAcomptes, mayStopAcomptes, referenceTax, rentalContributionAcompte, scheduleAcomptes, socialContributionAcompte } from '../acomptes'
 import { goodwillAdjustments, isDeductibleGoodwill, manualAdjustments, type ManualLine } from '../adjustments'
 import { computeCorporateTax, type ComputeInput } from '../compute'
-import { deficitCap, durationOf, LawNotHeldError, lastAcompteFloor, reducedRateCeiling, reducedRateNaturalPersonsShare, taxAtRates } from '../rules'
+import { deficitCap, durationOf, lastAcompteFloor, reducedRateCeiling, reducedRateNaturalPersonsShare, taxAtRates } from '../rules'
+import { LawNotHeldError } from '@/lib/law/held'
 
 const EUR = 100
 const YEAR = durationOf('2026-01-01', '2026-12-31')

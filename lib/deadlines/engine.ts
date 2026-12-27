@@ -100,6 +100,7 @@ import type { NonProfessionalAssetsDeadline } from '@/lib/corporate-tax/non-prof
 import type { AnnualPayrollDeadline } from '@/lib/payroll/annual/obligations'
 import type { ProvisionalDocumentDeadline } from '@/lib/approval/provisional-documents.service'
 import { percentCut } from '@/lib/law/numbers'
+import { heldScope } from '@/lib/law/held'
 
 export interface RegimePeriod {
   regimeType: string
@@ -671,8 +672,7 @@ function simplifiedAnnualReturnDueDate(exerciceEnd: string, period: 'calendar_ye
  * whatever the day. Throws for a closing before the first wording held.
  */
 export function liasseLegalDate(endDate: string): string {
-  if (textInForce(Cgi_223, endDate) === null) throw new Error(`No rule of CGI art. 223, 1 held for an exercice closed on ${endDate}`)
-  return lawIso(Cgi_223.delaiDeclaration({ dateAppreciationIn: lawDate(endDate) }).dateLimite)
+  return heldScope(Cgi_223, 'le délai de la déclaration de résultat (CGI, art. 223, 1)', endDate, () => lawIso(Cgi_223.delaiDeclaration({ dateAppreciationIn: lawDate(endDate) }).dateLimite))
 }
 
 /**

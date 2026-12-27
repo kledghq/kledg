@@ -61,7 +61,8 @@ import * as Cgi_220_e from '@kledg/law/Cgi_220_e'
 import * as Cgi_220_quinquies from '@kledg/law/Cgi_220_quinquies'
 import * as Loi_2025_127_48 from '@kledg/law/Loi_2025_127_48'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
-import { carryBackCap, corporateTaxAsFiled, corporateTaxOf, deficitShareAboveBp, deficitWholeImputationCents, dureeOf, inForce, LawNotHeldError, liasseMillesimeOf, reducedRateTurnover, roundToEuro, socialContributionOf, type FiscalYearDuration } from './rules'
+import { carryBackCap, corporateTaxAsFiled, corporateTaxOf, deficitShareAboveBp, deficitWholeImputationCents, dureeOf, liasseMillesimeOf, reducedRateTurnover, roundToEuro, socialContributionOf, type FiscalYearDuration } from './rules'
+import { heldScope, LawNotHeldError } from '@/lib/law/held'
 import type { CorporateTaxSourceKey } from './sources'
 import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 
@@ -400,7 +401,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   const availableCents = openingCents + transferredCents
   // The deficits are offset against the profit in whole euros (`deficitCarryForward`), and the taxable profit is rounded to the
   // euro as the IS base is (CGI art. 219, I; 2033-B line 370, 2058-A XN): the imputation is what the rounding leaves.
-  inForce(Cgi_209, 'l’imputation des déficits (CGI, art. 209, I)', input.closingDate)
+  heldScope(Cgi_209, 'l’imputation des déficits (CGI, art. 209, I)', input.closingDate)
   const offset = Cgi_209.imputationDeficits({
     dateAppreciationIn: date(input.closingDate),
     resultatFiscalIn: money(resultBeforeDeficitsCents),
@@ -422,7 +423,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
     const excludedCents = roundToEuro(Math.max(input.carryBack.excludedCents ?? 0, 0), input.closingDate)
     // "dans la limite de la fraction non distribuée de ce bénéfice et à l'exclusion du bénéfice [...] dont l'impôt a été payé au moyen de crédits d'impôt" (I, first paragraph); "dans la limite du montant le plus faible entre le bénéfice déclaré [...] et un montant de 1 000 000 €" (third paragraph): `carryBack` of @kledg/law.
     // The excluded profit typed is the one whose tax was paid with credits or reductions, as on form 2039-SD (lines 5 and 7): only its undistributed share comes off (BOI-IS-DEF-20-10 § 180).
-    inForce(Cgi_220_quinquies, 'le report en arrière des déficits (CGI, art. 220 quinquies)', input.closingDate)
+    heldScope(Cgi_220_quinquies, 'le report en arrière des déficits (CGI, art. 220 quinquies)', input.closingDate)
     const rule = Cgi_220_quinquies.reportEnArriere({
       dateAppreciationIn: date(input.closingDate),
       deficitIn: money(deficitCents),
@@ -480,7 +481,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   const nonRefundableCents = input.credits.filter((c) => c.nonRefundable).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
   const refundableCents = input.credits.filter((c) => !c.nonRefundable && !c.research).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
   const researchCents = input.credits.filter((c) => c.research).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
-  const patronageRule = inForce(Cgi_220_e, 'l’imputation de la réduction d’impôt mécénat (CGI, art. 220 E)', input.closingDate, () =>
+  const patronageRule = heldScope(Cgi_220_e, 'l’imputation de la réduction d’impôt mécénat (CGI, art. 220 E)', input.closingDate, () =>
     Cgi_220_e.imputation({ dateAppreciationIn: date(input.closingDate), impotIn: money(Math.max(tax.taxCents, 0)), reductionDeLExerciceIn: money(nonRefundableCents), excedentsAnterieursIn: [] }),
   )
   const patronage = { totalImputedCents: cents(patronageRule.totalImpute) }
@@ -621,7 +622,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
  */
 function carryBackClaimOf(closing: string, previous: { closingDate: string; reducedRate: boolean; duration: FiscalYearDuration }, previousProfitCents: number, carriedBackCents: number): number {
   const what = 'la créance de report en arrière (CGI, art. 220 quinquies)'
-  inForce(Cgi_220_quinquies, what, closing)
+  heldScope(Cgi_220_quinquies, what, closing)
   const rule = Cgi_220_quinquies.montantDeLaCreance({
     dateAppreciationIn: date(closing),
     dateCloturePrecedentIn: date(previous.closingDate),
@@ -641,7 +642,7 @@ type ImmediateRefund = { kind: 'new-company'; createdOn: string } | { kind: 'sme
 
 function researchUse(input: ComputeInput, creditCents: number, taxDueCents: number): ResearchCreditUse {
   const asOf = input.closingDate
-  inForce(Cgi_199_ter_b, 'l’imputation du crédit d’impôt recherche (CGI, art. 199 ter B)', asOf)
+  heldScope(Cgi_199_ter_b, 'l’imputation du crédit d’impôt recherche (CGI, art. 199 ter B)', asOf)
   const imputation = Cgi_199_ter_b.imputationDuCredit({ dateAppreciationIn: date(asOf), creditIn: money(creditCents), impotDuIn: money(taxDueCents) })
   const imputedCents = cents(imputation.creditImpute)
   const claimCents = cents(imputation.creance)

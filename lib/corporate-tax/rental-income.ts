@@ -25,7 +25,7 @@ import { cents, date, money, UNIT } from '@kledg/law/valeurs'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import type { RentalIncomeExemption } from '@/lib/premises/real-estate-kinds'
 import type { Letting } from '@/lib/premises/schemas'
-import { LawNotHeldError } from './rules'
+import { LawNotHeldError } from '@/lib/law/held'
 
 /** Whether the rent of one premises is liable to the contribution (CGI art. 234 nonies, I and II). */
 export interface RentalIncomeScope {

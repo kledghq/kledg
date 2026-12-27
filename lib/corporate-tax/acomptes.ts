@@ -90,7 +90,8 @@ import * as Loi_2025_127_48 from '@kledg/law/Loi_2025_127_48'
 import { UNIT, absent, cents, date, integer, isoDate, money, percentOf, present, textInForce } from '@kledg/law/valeurs'
 import { formatEuros } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
-import { corporateTaxAsFiled, dureeOf, inForce, largeCompanyTurnoverCents, lastAcompteFloor, LawNotHeldError, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
+import { corporateTaxAsFiled, dureeOf, largeCompanyTurnoverCents, lastAcompteFloor, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
+import { heldScope, LawNotHeldError } from '@/lib/law/held'
 
 
 /** The millésime of the relevé 2571-SD of the year of `asOf`, else the nearest one held (lib/forms/millesime.ts). */
@@ -188,8 +189,8 @@ function referenceBases(reference: FiledReference, asOf: string) {
 /** The acompte of a reference on its due day `asOf` (CGI art. 1668, 1; BOI-IS-DECLA-20-10 § 60, 360 and 370), `corporateTaxInstalment`: the IS of the reference profit brought to twelve months, none when it does not exceed 3 000 €. */
 function instalmentOf(reference: FiledReference, asOf: string) {
   const what = 'les acomptes d’impôt sur les sociétés (CGI, art. 1668)'
-  inForce(Cgi_219, what, asOf)
-  inForce(Cgian3_359, what, asOf)
+  heldScope(Cgi_219, what, asOf)
+  heldScope(Cgian3_359, what, asOf)
   const r = Cgian3_359.acompte({ dateAppreciationIn: date(asOf), beneficeReferenceIn: money(Math.max(reference.profitCents, 0)), dureeExerciceIn: dureeOf(reference.duration), tauxReduitIn: reference.reducedRate })
   return { profitTwelveMonthsCents: cents(r.beneficeDouzeMois), referenceTaxCents: cents(r.impotReference), exempt: r.dispense }
 }
@@ -354,13 +355,13 @@ export interface SocialContributionAcompte {
  * reference IS is already brought to twelve months.
  */
 export function socialContributionAcompte(asOf: string, referenceTaxCents: number, contributionExempt: boolean): SocialContributionAcompte {
-  const allowance = inForce(Cgi_235_ter_zc, 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf, () =>
+  const allowance = heldScope(Cgi_235_ter_zc, 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf, () =>
     Cgi_235_ter_zc.contributionSociale({ dateAppreciationIn: date(asOf), impotSurLesSocietesIn: money(0), chiffreAffairesIn: money(0), dureeExerciceIn: Cgi_219.DureeExercice.MoisEntiers(integer(12)), capitalEntierementLibereIn: false, detentionPersonnesPhysiquesIn: false }).abattement,
   )
   const referenceCents = contributionExempt ? 0 : Math.max(referenceTaxCents, 0)
-  inForce(Cgi_1668_d, 'les versements anticipés de la contribution sociale (CGI, art. 1668 D)', asOf)
+  heldScope(Cgi_1668_d, 'les versements anticipés de la contribution sociale (CGI, art. 1668 D)', asOf)
   const rule = Cgi_1668_d.versementsAnticipes({ dateAppreciationIn: date(asOf), impotSocietesPrecedentIn: money(referenceCents), abattementIn: allowance, versementsDejaPayesIn: money(0), contributionPrevueIn: money(0) })
-  inForce(Cgian3_366_l, 'la dispense des versements anticipés de la contribution sociale (CGI, ann. III, art. 366 L)', asOf)
+  heldScope(Cgian3_366_l, 'la dispense des versements anticipés de la contribution sociale (CGI, ann. III, art. 366 L)', asOf)
   const payment = Cgian3_366_l.versementAnticipe({ dateAppreciationIn: date(asOf), impotDeReferenceIn: money(referenceCents), dureeExerciceEnMoisIn: integer(12), abattementIn: allowance })
   const baseCents = cents(rule.base)
   const annualCents = cents(rule.montantDesVersements)
@@ -519,7 +520,7 @@ function setOffCredits(items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsC
  */
 export function regularisationOn(asOf: string, regularInstalmentCents: number, firstPaidCents: number, rank: number) {
   if (!Number.isSafeInteger(rank) || rank <= 0) throw new RangeError(`rank must be a positive whole number, got ${rank}`)
-  inForce(Cgian3_359, 'la régularisation du premier acompte d’impôt sur les sociétés', asOf)
+  heldScope(Cgian3_359, 'la régularisation du premier acompte d’impôt sur les sociétés', asOf)
   const r = Cgian3_359.regularisationPremierAcompte({ dateAppreciationIn: date(asOf), acompteRegulierIn: money(regularInstalmentCents), premierAcompteVerseIn: money(firstPaidCents), rangIn: integer(rank) })
   return { regularisationCents: cents(r.regularisation), rankAdjustmentCents: cents(r.partDuRang), dueCents: cents(r.acompteDu), excessLeftCents: cents(r.excedentRestant) }
 }
@@ -531,7 +532,7 @@ export function regularisationOn(asOf: string, regularInstalmentCents: number, f
  */
 export function firstAcompteOnPrevious(firstDueDate: string | null, lastClosing: string, lastReturnDue: string): boolean {
   if (firstDueDate === null) return false
-  inForce(Cgian3_359, 'la règle de l’article 359 de l’annexe III au CGI', firstDueDate)
+  heldScope(Cgian3_359, 'la règle de l’article 359 de l’annexe III au CGI', firstDueDate)
   return Cgian3_359.exerciceDeReference({ dateAppreciationIn: date(firstDueDate), clotureDernierExerciceIn: date(lastClosing), dateLimiteDeclarationIn: date(lastReturnDue) }).regulariseALAcompteSuivant
 }
 
@@ -726,7 +727,7 @@ export interface AcompteExemptionInput {
 /** Whether a body pays no acompte at all on `asOf` (CGI art. 1668, 1, fourth paragraph, `instalmentExemption`): an organism of art. 206, 1 bis under 84 000 € of chiffre d'affaires, or one taxed at the rate of art. 219 bis. */
 export function bodyExemptFromAcomptes(asOf: string, body: AcompteExemptionInput['body']): boolean {
   if (!body) return false
-  inForce(Cgi_1668, 'les dispenses d’acomptes d’impôt sur les sociétés (CGI, art. 1668, 1)', asOf)
+  heldScope(Cgi_1668, 'les dispenses d’acomptes d’impôt sur les sociétés (CGI, art. 1668, 1)', asOf)
   return Cgi_1668.dispenseAcomptes({
     dateAppreciationIn: date(asOf),
     premierExerciceIn: false,

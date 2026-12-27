@@ -27,6 +27,7 @@ import { parseCents } from '@/lib/utils/money'
 import * as Das2_etat from '@kledg/law/Das2_etat'
 import { CGI_240, CGI_241, CGI_ANN3_47, BOI_DAS2, FEE_NATURES, das2Form, feeColumns, feesAccounts, feesAllowanceAccounts, onlineFormLimit, type FeeColumn, type FeesAccount } from './law-missing'
 import { feesPaid, type BeneficiaryAmounts, type FeesEntry, type NatureAmounts, type UnidentifiedFee } from './rules'
+import { LawNotHeldError } from '@/lib/law/held'
 
 const day = (value: Date) => calendarDayOf(value) as string
 /** Entries of the window read at most (two to three years of invoices and payments of the fee suppliers). */
@@ -105,8 +106,9 @@ function dueOf(year: number, corporateTax: boolean, fiscalYears: Array<{ endDate
       try {
         resultsReturnDue = liasseLegalDate(fy.endDate)
         withResultsReturn = true
-      } catch {
+      } catch (error) {
         // No rule of CGI art. 223, 1 for this closing: the second working day after 1 May
+        if (!(error instanceof LawNotHeldError)) throw error
       }
     }
   }

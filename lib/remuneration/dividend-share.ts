@@ -7,8 +7,7 @@
 
 import * as Securite_sociale_l136_3 from '@kledg/law/Securite_sociale_l136_3'
 import { cents, date, money, percentOf } from '@kledg/law/valeurs'
-import { LawNotHeldError } from '@/lib/corporate-tax/rules'
-import { heldScope } from '@/lib/law/held'
+import { heldScope, LawNotHeldError } from '@/lib/law/held'
 
 /** The part of `dividendsCents` above the threshold, and the threshold, on `asOf` (CSS art. L131-6, then L136-3, II, 2°). */
 export function selfEmployedDividendShare(input: { asOf: string; dividendsCents: number; capitalAndPremiumsCents: number; currentAccountsCents: number }): { thresholdCents: number; subjectCents: number } {

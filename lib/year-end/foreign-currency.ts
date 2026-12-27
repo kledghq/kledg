@@ -58,7 +58,7 @@ import * as Pcg_420_7 from '@kledg/law/Pcg_420_7'
 import * as Pcg_420_8 from '@kledg/law/Pcg_420_8'
 import { cents, date, decimal, money, UNIT } from '@kledg/law/valeurs'
 import { chartAccount, currentChartDay, listed, listedOrNull, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
-import { held } from '@/lib/corporate-tax/rules'
+import { held } from '@/lib/law/held'
 
 /** The subdivision of 476 or 477 of a conversion difference (Pcg_420_8.ecartDeConversion of @kledg/law, PCG art. 420-8). */
 function conversionAccount(item: 'receivable' | 'debt', increase: boolean): ChartAccountRef {

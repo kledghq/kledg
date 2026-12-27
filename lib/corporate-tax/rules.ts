@@ -24,7 +24,7 @@
  */
 
 import * as Cgi_1657 from '@kledg/law/Cgi_1657'
-import { cents as centsOf, date, money, textInForce, CatalaError, cents, decimal, integer, percentOf, type Versioned } from '@kledg/law/valeurs'
+import { cents as centsOf, date, money, textInForce, cents, decimal, integer, percentOf } from '@kledg/law/valeurs'
 import * as Cgi_1724 from '@kledg/law/Cgi_1724'
 import * as Cgi_145 from '@kledg/law/Cgi_145'
 import * as Cgi_1649_undecies from '@kledg/law/Cgi_1649_undecies'
@@ -34,6 +34,7 @@ import * as Cgi_216 from '@kledg/law/Cgi_216'
 import * as Cgi_219 from '@kledg/law/Cgi_219'
 import * as Cgi_220_quinquies from '@kledg/law/Cgi_220_quinquies'
 import * as Cgi_235_ter_zc from '@kledg/law/Cgi_235_ter_zc'
+import { heldScope } from '@/lib/law/held'
 
 const DAY_MS = 86_400_000
 
@@ -70,7 +71,7 @@ export function mulDivRound(a: number, b: number, c: number): number {
  * the forms are filled in whole euros). `asOf`: the closing day.
  */
 export function roundToEuro(amountCents: number, asOf: string): number {
-  inForce(Cgi_1649_undecies, 'l’arrondi des bases d’imposition (CGI, art. 1649 undecies)', asOf)
+  heldScope(Cgi_1649_undecies, 'l’arrondi des bases d’imposition (CGI, art. 1649 undecies)', asOf)
   return cents(Cgi_1649_undecies.arrondiDeLaBase({ dateAppreciationIn: date(asOf), montantIn: money(amountCents) }).montantArrondi)
 }
 
@@ -83,7 +84,7 @@ export function roundToEuro(amountCents: number, asOf: string): number {
  */
 export function roundTaxToEuro(cents: number, asOf: string): number {
   if (textInForce(Cgi_1657, asOf)) return centsOf(Cgi_1657.arrondiCotisation({ dateAppreciationIn: date(asOf), montantIn: money(cents, 'amountCents') }).montantArrondi)
-  return inForce(Cgi_1724, 'l’arrondi des impositions à l’euro (CGI, art. 1657 et 1724)', asOf, () => centsOf(Cgi_1724.arrondiEuro({ dateAppreciationIn: date(asOf), montantIn: money(cents, 'amountCents') }).montantArrondi))
+  return heldScope(Cgi_1724, 'l’arrondi des impositions à l’euro (CGI, art. 1657 et 1724)', asOf, () => centsOf(Cgi_1724.arrondiEuro({ dateAppreciationIn: date(asOf), montantIn: money(cents, 'amountCents') }).montantArrondi))
 }
 
 /** A rate in basis points applied to an amount, rounded to the cent. */
@@ -105,52 +106,6 @@ export function applyRate(cents: number, rateBp: number): number {
 export function liasseMillesimeOf(closingDate: string): number {
   const year = Number(closingDate.slice(0, 4))
   return closingDate.slice(5, 10) === '12-31' ? year + 1 : year
-}
-
-export class LawNotHeldError extends Error {
-  constructor(what: string, asOf: string) {
-    super(`Kledg ne connaît pas ${what} en vigueur le ${asOf} : @kledg/law n’en tient pas de version à cette date.`)
-    this.name = 'LawNotHeldError'
-  }
-}
-
-/** An input outside what the text covers, said before the rule asserts it (French message). The server turns it into a ValidationError. */
-export class LawInputError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'LawInputError'
-  }
-}
-
-/** The answer of a rule of @kledg/law, or LawNotHeldError when it holds none for the day (a rule that fails before its first version counts as none). */
-export function held<T extends { applicable: boolean }>(rule: T | (() => T), what: string, asOf: string): Extract<T, { applicable: true }> {
-  let answer: T
-  try {
-    answer = typeof rule === 'function' ? (rule as () => T)() : rule
-  } catch (error) {
-    if (error instanceof Error && error.name.startsWith('Catala')) throw new LawNotHeldError(what, asOf)
-    throw error
-  }
-  if (!answer.applicable) throw new LawNotHeldError(what, asOf)
-  return answer as Extract<T, { applicable: true }>
-}
-
-/**
- * The text of `module` in force on `asOf`, or LawNotHeldError when it holds
- * none for the day. With `compute`, runs it after the check, a rule that
- * fails (CatalaError) counting as none, and returns its answer.
- */
-export function inForce<Tag extends string>(module: Versioned<Tag>, what: string, asOf: string): void
-export function inForce<Tag extends string, T>(module: Versioned<Tag>, what: string, asOf: string, compute: () => T): T
-export function inForce<Tag extends string, T>(module: Versioned<Tag>, what: string, asOf: string, compute?: () => T): T | void {
-  if (textInForce(module, asOf) === null) throw new LawNotHeldError(what, asOf)
-  if (!compute) return
-  try {
-    return compute()
-  } catch (error) {
-    if (error instanceof CatalaError) throw new LawNotHeldError(what, asOf)
-    throw error
-  }
 }
 
 /** The length of a fiscal year as the Catala reads it (Cgi_219.DureeExercice): whole months, else days. */
@@ -181,14 +136,14 @@ const bpOf = (percent: number) => Math.round(percent * 100)
 
 /** Normal and reduced rates of art. 219, I on `asOf`, in basis points (`corporateTaxRates`). */
 export function corporateTaxRates(asOf: string): { normalBp: number; reducedBp: number } {
-  inForce(Cgi_219, 'les taux de l’impôt sur les sociétés (CGI, art. 219)', asOf)
+  heldScope(Cgi_219, 'les taux de l’impôt sur les sociétés (CGI, art. 219)', asOf)
   const rule = Cgi_219.impotSurLesSocietes(corporateTaxRatesQuery(asOf))
   return { normalBp: bpOf(percentOf(rule.tauxNormal)), reducedBp: bpOf(percentOf(rule.tauxReduit)) }
 }
 
 /** Share of the capital natural persons must hold for the reduced rate of art. 219, I, b on `asOf`, in percent (`corporateTaxRates`). */
 export function reducedRateNaturalPersonsShare(asOf: string): number {
-  inForce(Cgi_219, 'la part du capital à détenir par des personnes physiques pour le taux réduit (CGI, art. 219, I, b)', asOf)
+  heldScope(Cgi_219, 'la part du capital à détenir par des personnes physiques pour le taux réduit (CGI, art. 219, I, b)', asOf)
   return percentOf(
     Cgi_219.detentionCapital({ dateAppreciationIn: date(asOf), capitalSouscritNonAppeleIn: money(0), capitalAppeleNonVerseIn: money(0), partPersonnesPhysiquesIn: decimal(0), societesIn: [], partCapitalRisqueSansDependanceIn: decimal(0) }).partMinimalePersonnesPhysiques,
   )
@@ -196,14 +151,14 @@ export function reducedRateNaturalPersonsShare(asOf: string): number {
 
 /** Profit taxed at the reduced rate for a fiscal year of `duration` (42 500 € per twelve months, art. 219, I, b), rounded to the euro. */
 export function reducedRateCeiling(asOf: string, duration: FiscalYearDuration = { months: 12, days: 365 }): number {
-  inForce(Cgi_219, 'le plafond du taux réduit de l’impôt sur les sociétés (CGI, art. 219, I, b)', asOf)
+  heldScope(Cgi_219, 'le plafond du taux réduit de l’impôt sur les sociétés (CGI, art. 219, I, b)', asOf)
   const rule = Cgi_219.impotSurLesSocietes({ dateAppreciationIn: date(asOf), beneficeImposableIn: money(0), chiffreAffairesIn: money(0), dureeExerciceIn: dureeOf(duration), capitalEntierementLibereIn: true, detentionPersonnesPhysiquesIn: true })
   return roundToEuro(cents(rule.plafondTauxReduit), asOf)
 }
 
 /** Whether the chiffre d'affaires of the year, brought to twelve months, allows the reduced rate (art. 219, I, b). */
 export function reducedRateTurnover(asOf: string, turnoverCents: number, duration: FiscalYearDuration): { turnoverOk: boolean; turnoverAnnualCents: number } {
-  inForce(Cgi_219, 'les conditions du taux réduit de l’impôt sur les sociétés (CGI, art. 219, I, b)', asOf)
+  heldScope(Cgi_219, 'les conditions du taux réduit de l’impôt sur les sociétés (CGI, art. 219, I, b)', asOf)
   const rule = Cgi_219.impotSurLesSocietes({ dateAppreciationIn: date(asOf), beneficeImposableIn: money(0), chiffreAffairesIn: money(Math.max(turnoverCents, 0)), dureeExerciceIn: dureeOf(duration), capitalEntierementLibereIn: true, detentionPersonnesPhysiquesIn: true })
   return { turnoverOk: rule.tauxReduitApplicable, turnoverAnnualCents: cents(rule.chiffreAffairesDouzeMois) }
 }
@@ -218,7 +173,7 @@ export function reducedRateTurnover(asOf: string, turnoverCents: number, duratio
  */
 export function deficitCap(asOf: string, profitCents: number, waiversCents = 0): number {
   if (profitCents <= 0) return 0
-  inForce(Cgi_209, 'la limite d’imputation des déficits (CGI, art. 209, I)', asOf)
+  heldScope(Cgi_209, 'la limite d’imputation des déficits (CGI, art. 209, I)', asOf)
   const rule = Cgi_209.imputationDeficits({ dateAppreciationIn: date(asOf), resultatFiscalIn: money(profitCents), deficitsAnterieursIn: money(0), abandonsProcedureIn: money(Math.max(waiversCents, 0)), abandonsArticle39In: money(0) })
   return Math.min(cents(rule.plafond), profitCents)
 }
@@ -230,7 +185,7 @@ export function deficitCap(asOf: string, profitCents: number, waiversCents = 0):
  * chiffre d'affaires brought to twelve months.
  */
 export function lastAcompteFloor(asOf: string, turnoverTwelveMonthsCents: number, estimatedTaxCents: number, paidCents: number): { percent: 0 | 95 | 98; minimumCents: number } {
-  inForce(Cgi_1668, 'le dernier acompte des grandes entreprises (CGI, art. 1668, 1)', asOf)
+  heldScope(Cgi_1668, 'le dernier acompte des grandes entreprises (CGI, art. 1668, 1)', asOf)
   const rule = Cgi_1668.dernierAcompte({ dateAppreciationIn: date(asOf), chiffreAffairesDouzeMoisIn: money(turnoverTwelveMonthsCents), impotEstimeIn: money(Math.max(estimatedTaxCents, 0)), acomptesVersesIn: money(paidCents) })
   // The share of the estimated IS of art. 1668, 1, a and b, as the rule gives it (0 below 250 M€).
   return { percent: Math.round(percentOf(rule.fraction)) as 0 | 95 | 98, minimumCents: Math.max(cents(rule.montantMinimal), 0) }
@@ -247,7 +202,7 @@ export function corporateTaxOf(
   asOf: string,
   input: { profitCents: number; turnoverCents: number; duration: FiscalYearDuration; capitalPaidUp: boolean | null; naturalPersons75: boolean | null },
 ): { reducedRateApplies: boolean; ceilingCents: number; reducedBaseCents: number; normalBaseCents: number; reducedTaxCents: number; normalTaxCents: number; taxCents: number } {
-  inForce(Cgi_219, 'l’impôt sur les sociétés (CGI, art. 219)', asOf)
+  heldScope(Cgi_219, 'l’impôt sur les sociétés (CGI, art. 219)', asOf)
   const rule = Cgi_219.impotSurLesSocietes({
     dateAppreciationIn: date(asOf),
     beneficeImposableIn: money(Math.max(input.profitCents, 0)),
@@ -286,7 +241,7 @@ export function corporateTaxAsFiled(asOf: string, profitCents: number, reducedRa
  * as no profit.
  */
 export function taxAtRates(asOf: string, profitCents: number, reducedRate: boolean, ceilingCents: number): { reducedBaseCents: number; normalBaseCents: number; reducedTaxCents: number; normalTaxCents: number; taxCents: number } {
-  const rule = inForce(Cgi_219, 'l’impôt sur les sociétés (CGI, art. 219)', asOf, () =>
+  const rule = heldScope(Cgi_219, 'l’impôt sur les sociétés (CGI, art. 219)', asOf, () =>
     Cgi_219.impotAuPlafond({ dateAppreciationIn: date(asOf), beneficeImposableIn: money(Math.max(profitCents, 0)), tauxReduitApplicableIn: reducedRate, plafondTauxReduitIn: money(Math.max(ceilingCents, 0)) }),
   )
   return { reducedBaseCents: cents(rule.baseTauxReduit), normalBaseCents: cents(rule.baseTauxNormal), reducedTaxCents: cents(rule.impotTauxReduit), normalTaxCents: cents(rule.impotTauxNormal), taxCents: cents(rule.impot) }
@@ -303,7 +258,7 @@ export function socialContributionOf(
   asOf: string,
   input: { taxCents: number; turnoverCents: number; duration: FiscalYearDuration; capitalPaidUp: boolean | null; naturalPersons75: boolean | null },
 ): { exempt: boolean; allowanceCents: number; baseCents: number; cents: number } {
-  const rule = inForce(Cgi_235_ter_zc, 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf, () =>
+  const rule = heldScope(Cgi_235_ter_zc, 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf, () =>
     Cgi_235_ter_zc.contributionSociale({
       dateAppreciationIn: date(asOf),
       impotSurLesSocietesIn: money(Math.max(input.taxCents, 0)),
@@ -324,7 +279,7 @@ export function parentSubsidiaryStakeMet(asOf: string, stakeBp: number): boolean
 /** Quote-part de frais et charges on the dividends of the parent-subsidiary regime (CGI art. 216, I, `dividendCostShare`): 5 % outside a tax group. */
 export function parentQuotePart(asOf: string, dividendsCents: number): number {
   if (dividendsCents < 0) throw new RangeError(`dividendsCents must not be negative, got ${dividendsCents}`)
-  inForce(Cgi_216, 'la quote-part de frais et charges (CGI, art. 216)', asOf)
+  heldScope(Cgi_216, 'la quote-part de frais et charges (CGI, art. 216)', asOf)
   return cents(costShare216(asOf, dividendsCents).quotePart)
 }
 
@@ -346,7 +301,7 @@ export function carriedBackOf(asOf: string, deficitCents: number, requestedCents
 
 /** The legal cap of the carry-back of art. 220 quinquies, I in force on `asOf` (1 000 000 €), from `carryBackCap`. */
 export function carryBackCap(asOf: string): number {
-  inForce(Cgi_220_quinquies, 'le report en arrière des déficits (CGI, art. 220 quinquies)', asOf)
+  heldScope(Cgi_220_quinquies, 'le report en arrière des déficits (CGI, art. 220 quinquies)', asOf)
   return cents(Cgi_220_quinquies.parametresReportEnArriere({ dateAppreciationIn: date(asOf) }).montantMaximal)
 }
 
@@ -358,7 +313,7 @@ const INSTALMENT_THRESHOLDS = 'les seuils des acomptes d’impôt sur les socié
  * from `corporateTaxInstalmentThresholds`, in cents.
  */
 export function largeCompanyTurnoverCents(asOf: string): number {
-  inForce(Cgi_1668, INSTALMENT_THRESHOLDS, asOf)
+  heldScope(Cgi_1668, INSTALMENT_THRESHOLDS, asOf)
   return cents(Cgi_1668.dernierAcompte({ dateAppreciationIn: date(asOf), chiffreAffairesDouzeMoisIn: money(0), impotEstimeIn: money(0), acomptesVersesIn: money(0) }).seuilA)
 }
 
@@ -369,19 +324,19 @@ export function parentSubsidiaryThresholdBp(asOf: string): number {
 
 /** Rate of the quote-part de frais et charges (CGI art. 216, I, `dividendCostShareRates`) as a fraction: 0.05, or within a tax group between members for more than one exercice (0.01 from 2016). */
 export function parentQuotePartRate(asOf: string, inTaxGroup = false): number {
-  inForce(Cgi_216, 'la quote-part de frais et charges (CGI, art. 216)', asOf)
+  heldScope(Cgi_216, 'la quote-part de frais et charges (CGI, art. 216)', asOf)
   const rates = costShare216(asOf, 0)
   return percentOf(inTaxGroup ? rates.tauxReduit : rates.tauxNormal) / 100
 }
 
 /** Rate of the contribution sociale (CGI art. 235 ter ZC; 3,3 %) on `asOf`, in basis points, from `socialContributionRates`. */
 export function socialContributionRateBp(asOf: string): number {
-  inForce(Cgi_235_ter_zc, 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf)
+  heldScope(Cgi_235_ter_zc, 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf)
   return bpOf(percentOf(Cgi_235_ter_zc.parametresContributionSociale({ dateAppreciationIn: date(asOf) }).taux))
 }
 
 const deficitLimits = (asOf: string) => {
-  inForce(Cgi_209, 'la limite d’imputation des déficits (CGI, art. 209, I)', asOf)
+  heldScope(Cgi_209, 'la limite d’imputation des déficits (CGI, art. 209, I)', asOf)
   return Cgi_209.parametresImputationDeficits({ dateAppreciationIn: date(asOf) })
 }
 
@@ -410,7 +365,7 @@ export function parentSubsidiaryNonProfitThresholds(asOf: string): { capitalBp: 
 
 /** Chiffre d'affaires under which a non-profit body of art. 206, 1 bis pays no acompte on `asOf` (CGI art. 1668, 1; 84 000 €), in cents, from `corporateTaxInstalmentThresholds`. */
 export function nonProfitAcompteTurnoverCents(asOf: string): number {
-  inForce(Cgi_1668, INSTALMENT_THRESHOLDS, asOf)
+  heldScope(Cgi_1668, INSTALMENT_THRESHOLDS, asOf)
   return cents(
     Cgi_1668.dispenseAcomptes({ dateAppreciationIn: date(asOf), premierExerciceIn: false, organismeSansButLucratifIn: false, chiffreAffairesDernierExerciceIn: money(0), tauxArticle219BisIn: false, acomptesCouvrentLImpotIn: false }).seuilOrganismes,
   )
@@ -418,7 +373,7 @@ export function nonProfitAcompteTurnoverCents(asOf: string): number {
 
 /** Thresholds of the parent-subsidiary regime (CGI art. 145, 1, b) on `asOf`. */
 function parentSubsidiaryFigures(asOf: string) {
-  inForce(Cgi_145, 'le seuil du régime des sociétés mères (CGI, art. 145)', asOf)
+  heldScope(Cgi_145, 'le seuil du régime des sociétés mères (CGI, art. 145)', asOf)
   return Cgi_145.parametresRegimeSocietesMeres({ dateAppreciationIn: date(asOf) })
 }
 

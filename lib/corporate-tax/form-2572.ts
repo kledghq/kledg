@@ -56,7 +56,8 @@ import { UNIT, cents, date, decimal, isoDate, money, optional, percentOf, textIn
 import { formatBp } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
-import { corporateTaxRates, LawInputError, LawNotHeldError, socialContributionRateBp } from './rules'
+import { corporateTaxRates, socialContributionRateBp } from './rules'
+import { LawInputError, LawNotHeldError } from '@/lib/law/held'
 
 
 export interface Balance2572Input {

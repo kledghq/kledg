@@ -21,7 +21,7 @@ import * as Cgi_54_bis from '@kledg/law/Cgi_54_bis'
 import { cents, date, integer, UNIT } from '@kledg/law/valeurs'
 import { buildCsv } from '@/lib/reports/csv-safe'
 import { centsToFecAmount } from '@/lib/utils/money'
-import { inForce } from './rules'
+import { heldScope } from '@/lib/law/held'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle } from './vehicle-depreciation'
 import type { VehicleHolding, VehicleRow } from './vehicle-register.service'
 import * as Cgi_39 from '@kledg/law/Cgi_39'
@@ -128,10 +128,10 @@ export function vehicleAllocationStatement(input: {
   const sum = (key: 'costCents' | 'depreciationCents' | 'nonDeductibleCents' | 'rentCents') => rows.reduce((s, r) => s + (r[key] ?? 0), 0)
   const asOf = fiscalYear.endDate
   // Every company at the corporate tax is taxed on its real profit (CGI art. 53 A by art. 223, 3); benefits in kind belong to payroll
-  inForce(Cgi_54_bis, 'l’état des véhicules de tourisme (CGI, art. 54 bis)', asOf)
+  heldScope(Cgi_54_bis, 'l’état des véhicules de tourisme (CGI, art. 54 bis)', asOf)
   const law = Cgi_54_bis.obligationsDeclaratives({ dateAppreciationIn: date(asOf), contribuable53AIn: true, vehiculesDeTourismeIn: rows.length > 0, avantagesEnNatureIn: false })
   // The statement of CGI art. 54 bis is an ordinary document of CGI art. 1729 B, 1; no first offence repaired assumed
-  inForce(Cgi_1729_b, 'l’amende de l’article 1729 B du CGI', asOf)
+  heldScope(Cgi_1729_b, 'l’amende de l’article 1729 B du CGI', asOf)
   const fine = Cgi_1729_b.amende({ dateAppreciationIn: date(asOf), documentIn: Cgi_1729_b.Document.DocumentOrdinaire(UNIT), defautDeProductionIn: true, omissionsIn: integer(omissions.length), premiereInfractionRepareeIn: false })
   return {
     fiscalYear,
