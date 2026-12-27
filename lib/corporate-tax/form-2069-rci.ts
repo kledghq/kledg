@@ -13,10 +13,12 @@
  * (lib/forms/millesime.ts). Pure, client-safe.
  */
 
-import * as Rci2069_2026 from '@kledg/law/Rci2069_2026_credits'
-import * as Rci2069Mecenat_2026 from '@kledg/law/Rci2069_2026_mecenat'
+import * as Rci2069 from '@kledg/law/Rci2069_credits'
+import * as Rci2069Types from '@kledg/law/Rci2069_credits_types'
+import * as Rci2069Mecenat from '@kledg/law/Rci2069_mecenat'
 import { UNIT, cents, date, int, money } from '@kledg/law/valeurs'
 import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
+import { formulaireOf, holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { liasseMillesimeOf } from './rules'
 
 /** What the worksheet holds of each line of the form, in cents. */
@@ -57,34 +59,23 @@ export interface Form2069RciView {
 }
 
 /** A line of the 2069-RCI-SD (`LigneDuFormulaire`). */
-export type Form2069RciLine = keyof typeof Rci2069_2026.LigneDuFormulaire
+export type Form2069RciLine = keyof typeof Rci2069Types.LigneDuFormulaire
 export type Form2069RciCategory = 'nonReportableNonRefundable' | 'reportable' | 'reportableNonRefundable' | 'nonReportableRefundable'
 
-const CATEGORIES: Record<Rci2069_2026.Categorie['tag'], Form2069RciCategory> = {
+const CATEGORIES: Record<Rci2069Types.Categorie['tag'], Form2069RciCategory> = {
   NonReportableNonRestituable: 'nonReportableNonRefundable',
   Reportable: 'reportable',
   ReportableNonRestituable: 'reportableNonRefundable',
   NonReportableRestituable: 'nonReportableRefundable',
 }
 
-// LAW-IN-KLEDG: the millésimes of the 2069-RCI-SD held (2026), each to its modules, with the form
-interface Form2069RciModule {
-  recapitulatif: typeof Rci2069_2026.recapitulatif
-  classeDeLaLigne: typeof Rci2069_2026.classeDeLaLigne
-  LigneDuFormulaire: typeof Rci2069_2026.LigneDuFormulaire
-  Categorie: typeof Rci2069_2026.Categorie
-  listeDesBeneficiaires: typeof Rci2069Mecenat_2026.listeDesBeneficiaires
-  sources: Array<{ label: string; url: string }>
-}
-const FORM_2069_RCI: Record<number, Form2069RciModule> = {
-  2026: {
-    recapitulatif: Rci2069_2026.recapitulatif,
-    classeDeLaLigne: Rci2069_2026.classeDeLaLigne,
-    LigneDuFormulaire: Rci2069_2026.LigneDuFormulaire,
-    Categorie: Rci2069_2026.Categorie,
-    listeDesBeneficiaires: Rci2069Mecenat_2026.listeDesBeneficiaires,
-    sources: [{ label: `Formulaire ${Rci2069_2026.formulaire.form} (cerfa n° ${Rci2069_2026.formulaire.cerfa}) et son annexe III`, url: Rci2069_2026.formulaire.url }],
-  },
+/** Whether @kledg/law holds the 2069-RCI-SD of the millésime, its credits and its mécénat annex (`millesimesDisponibles` of Rci2069_credits and Rci2069_mecenat). */
+const holds2069Rci = (millesime: number): boolean => holdsMillesime(Rci2069, millesime) && holdsMillesime(Rci2069Mecenat, millesime)
+
+/** The 2069-RCI-SD of the millésime (`formulaires` of Rci2069_credits); empty when it is not held. */
+function form2069RciSources(millesime: number): Array<{ label: string; url: string }> {
+  const form = formulaireOf(Rci2069.formulaires, millesime)
+  return form ? [{ label: `Formulaire ${form.form} (cerfa n° ${form.cerfa}) et son annexe III`, url: form.url }] : []
 }
 
 /** The 2069-RCI-SD Kledg fills, whole euros. */
@@ -101,16 +92,17 @@ export interface Form2069RciLines extends MillesimeChoice {
  * and the mécénat gifts with the turnover (CGI art. 238 bis, read on the closing day); null when no millésime is held.
  */
 export function form2069RciLines(wanted: number, input: { closingDate: string; amounts?: Array<{ line: Form2069RciLine; amountCents: number }>; donationsCents?: number; turnoverCents?: number }): Form2069RciLines | null {
-  const held = nearestHeldMillesime(wanted, (millesime) => millesime in FORM_2069_RCI)
+  const held = nearestHeldMillesime(wanted, holds2069Rci)
   if (!held) return null
-  const F = FORM_2069_RCI[held.millesime]
-  const sources = F.sources
+  const millesime = millesimeIn(Rci2069, held.millesime, '2069-RCI-SD')
+  const sources = form2069RciSources(held.millesime)
   const euros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
   const amounts = input.amounts ?? []
   const zero = money(0)
-  const r = F.recapitulatif({
+  const r = Rci2069.recapitulatif({
+    millesimeIn: millesime,
     dateClotureIn: date(input.closingDate),
-    montantsIn: amounts.map((a) => ({ ligne: F.LigneDuFormulaire[a.line](UNIT), montant: money(a.amountCents, a.line) })),
+    montantsIn: amounts.map((a) => ({ ligne: Rci2069Types.LigneDuFormulaire[a.line](UNIT), montant: money(a.amountCents, a.line) })),
     donsEtVersementsIn: money(input.donationsCents ?? 0, 'donationsCents'),
     versementsAideAuxPersonnesIn: zero,
     chiffreDAffairesIn: money(input.turnoverCents ?? 0, 'turnoverCents'),
@@ -122,19 +114,19 @@ export function form2069RciLines(wanted: number, input: { closingDate: string; a
     dontPrefinanceIn: zero,
     dontDomIn: zero,
   })
-  const annex = F.listeDesBeneficiaires({ donsEtVersementsIn: money(input.donationsCents ?? 0, 'donationsCents'), donsIn: [] })
+  const annex = Rci2069Mecenat.listeDesBeneficiaires({ millesimeIn: millesime, donsEtVersementsIn: money(input.donationsCents ?? 0, 'donationsCents'), donsIn: [] })
   const shown = new Set<Form2069RciLine>(amounts.map((a) => a.line))
   if (cents(r.mecenat) !== 0 || (input.donationsCents ?? 0) > 0) shown.add('Mecenat')
   if (cents(r.competitiviteEtEmploi) !== 0) shown.add('CompetitiviteEtEmploi')
-  const lines = (Object.keys(F.LigneDuFormulaire) as Form2069RciLine[])
+  const lines = (Object.keys(Rci2069Types.LigneDuFormulaire) as Form2069RciLine[])
     .filter((l) => shown.has(l))
     .map((l) => {
-      const c = F.classeDeLaLigne({ ligneIn: F.LigneDuFormulaire[l](UNIT) })
-      return { line: l, amount: euros(r.montantDe(F.LigneDuFormulaire[l](UNIT))), frame: int(c.cadre) as 1 | 2, category: CATEGORIES[c.categorie.tag], specialReturn: c.declarationSpeciale }
+      const c = Rci2069.classeDeLaLigne({ millesimeIn: millesime, ligneIn: Rci2069Types.LigneDuFormulaire[l](UNIT) })
+      return { line: l, amount: euros(r.montantDe(Rci2069Types.LigneDuFormulaire[l](UNIT))), frame: int(c.cadre) as 1 | 2, category: CATEGORIES[c.categorie.tag], specialReturn: c.declarationSpeciale }
     })
   const totals = {} as Record<Form2069RciCategory, number>
-  for (const [tag, key] of Object.entries(CATEGORIES) as [Rci2069_2026.Categorie['tag'], Form2069RciCategory][]) {
-    totals[key] = euros(r.totalDe(F.Categorie[tag](UNIT)))
+  for (const [tag, key] of Object.entries(CATEGORIES) as [Rci2069Types.Categorie['tag'], Form2069RciCategory][]) {
+    totals[key] = euros(r.totalDe(Rci2069Types.Categorie[tag](UNIT)))
   }
   return { ...held, lines, totals, total: euros(r.total), annexRequired: annex.tableauRequis, sources }
 }

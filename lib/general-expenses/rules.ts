@@ -42,22 +42,22 @@
 
 import * as Cgian44J from '@kledg/law/Cgian4_4_j'
 import { textSources, type TextSource } from '@/lib/law/text-source'
-import * as Releve2067_2026 from '@kledg/law/Releve2067_2026_releve'
+import * as Releve2067 from '@kledg/law/Releve2067_releve'
 import { cents, date, int, integer, money, textInForce } from '@kledg/law/valeurs'
 import * as Cgi54quater from '@kledg/law/Cgi_54_quater'
 import { depenseOf, type ForeignExpense } from '@/lib/corporate-tax/facts'
 import { formatEuros } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
+import { formulaireOf, holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 
-// LAW-IN-KLEDG: the millésimes of the 2067-SD held (2026), each to its module, with the form and its notice (from its `formulaire`)
-const RELEVE_2067: Record<number, { releveDeFraisGeneraux: typeof Releve2067_2026.releveDeFraisGeneraux; sources: TextSource[] }> = {
-  2026: {
-    releveDeFraisGeneraux: Releve2067_2026.releveDeFraisGeneraux,
-    sources: [
-      { label: `Formulaire ${Releve2067_2026.formulaire.form} (cerfa n° ${Releve2067_2026.formulaire.cerfa})`, url: Releve2067_2026.formulaire.url },
-      { label: `Notice ${Releve2067_2026.formulaire.form} (n° ${Releve2067_2026.formulaire.notice}), page 2 du formulaire`, url: Releve2067_2026.formulaire.noticeUrl },
-    ],
-  },
+/** The 2067-SD of the millésime and its notice (`formulaires` of Releve2067_releve); empty when it is not held. */
+function form2067Sources(millesime: number): TextSource[] {
+  const form = formulaireOf(Releve2067.formulaires, millesime)
+  if (!form) return []
+  return [
+    { label: `Formulaire ${form.form} (cerfa n° ${form.cerfa})`, url: form.url },
+    { label: `Notice ${form.form} (n° ${form.notice}), page 2 du formulaire`, url: form.noticeUrl },
+  ]
 }
 import { CGI_ANN4_4K, generalExpensesFrames, type GeneralExpensesCategory } from './law-missing'
 
@@ -303,11 +303,11 @@ function form2067Of(facts: GeneralExpensesFacts, giftsCents: number, receptionCe
   if (facts.millesime === undefined) return null
   const paid = facts.persons.filter((p) => p.directPayCents + p.benefitsInKindCents > 0)
   // The form of the closing's millésime, else the nearest one held: the 2067-SD of a year comes out in its spring
-  const held = nearestHeldMillesime(facts.millesime, (millesime) => millesime in RELEVE_2067)
+  const held = nearestHeldMillesime(facts.millesime, (millesime) => holdsMillesime(Releve2067, millesime))
   if (!held) return null
-  const form = RELEVE_2067[held.millesime]
   const zero = money(0)
-  const r = form.releveDeFraisGeneraux({
+  const r = Releve2067.releveDeFraisGeneraux({
+    millesimeIn: millesimeIn(Releve2067, held.millesime, '2067-SD'),
     dateClotureIn: date(facts.closing),
     entrepriseConcerneeIn: true,
     effectifIn: integer(Math.max(0, Math.trunc(facts.employees)), 'employees'),
@@ -360,7 +360,7 @@ function form2067Of(facts: GeneralExpensesFacts, giftsCents: number, receptionCe
     previousExpenses: facts.previous ? euros(r.totalDesDepensesDeLExercicePrecedent) : null,
     taxableProfit: facts.taxResult ? euros(r.beneficesImposablesDeLExercice) : null,
     previousTaxableProfit: facts.previous ? euros(r.beneficesImposablesDeLExercicePrecedent) : null,
-    sources: form.sources,
+    sources: form2067Sources(held.millesime),
   }
   return { view, order: kept.map((l) => facts.persons.indexOf(paid[l.person])) }
 }
