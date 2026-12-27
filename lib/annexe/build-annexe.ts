@@ -28,6 +28,8 @@
  */
 
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
 import * as Pcg_811_6 from '@kledg/law/Pcg_811_6'
 import type * as Pcg_811_8 from '@kledg/law/Pcg_811_8'
 import * as Pcg_834_2 from '@kledg/law/Pcg_834_2'
@@ -36,7 +38,7 @@ import * as F2050_2057 from '@kledg/law/F2050_2057'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import * as Ccom_l233_1 from '@kledg/law/Ccom_l233_1'
 import * as Ccom_l233_2 from '@kledg/law/Ccom_l233_2'
-import { date as lawDate, textInForce } from '@kledg/law/valeurs'
+import { date as lawDate, int, textInForce } from '@kledg/law/valeurs'
 import { bpRate } from '@/lib/law/numbers'
 import { accountStarts } from '@/lib/liasse/cells'
 import { liasseLineOf, type LiasseLine } from '@/lib/liasse/table-lines'
@@ -359,19 +361,19 @@ function sharedLabel(labels: readonly string[]): string {
 }
 
 /**
- * Accruals (PCG art. 832-19): charges à payer and produits à recevoir
- * accounts of the chart in force (PCG art. 1121-1, version of 1 January
- * 2026, after règlement ANC 2022-06): 1688 and 5181 intérêts courus, 408
- * factures non parvenues, 4198 avoirs à établir, 428 personnel (4282, 4284,
- * 4286), 438 organismes sociaux (4382, 4386), 4481 État (44811, 44812), 468
- * divers charges à payer; 2768 and 5188 intérêts courus, 418 produits non
- * encore facturés, 4098 avoirs non encore reçus, 4482 État, 467 divers
- * produits à recevoir. The former 4287, 4387, 4486, 4487, 4686 and 4687 no
- * longer exist, and 4482 is now a produit à recevoir.
+ * Accruals (PCG art. 832-19): the charges à payer and produits à recevoir
+ * accounts of the list in force on `asOf` (`comptesDeRegularisation` of
+ * PCG art. 1121-1, version of 2025 after règlement ANC 2022-06, else of PCG
+ * art. 932-1 of the règlement of 2014 as of 2019); empty when neither holds
+ * the day.
  */
-// LAW-MISSING: which accounts of the list hold charges à payer and produits à recevoir, PCG art. 832-19 (the accounts themselves are in the list of PCG art. 1121-1 of @kledg/law)
-export const ACCRUED_CHARGES = ['1688', '408', '4198', '428', '438', '4481', '468', '5181']
-export const ACCRUED_INCOME = ['2768', '418', '4098', '4482', '467', '5188']
+export function accrualAccounts(asOf: string): { charges: string[]; income: string[] } {
+  const d = lawDate(asOf)
+  const now = Pcg_1121_1.comptesDeRegularisation({ dateAppreciationIn: d })
+  const r = now.applicable ? now : Pcg2019_932_1.comptesDeRegularisation({ dateAppreciationIn: d })
+  if (!r.applicable) return { charges: [], income: [] }
+  return { charges: r.chargesAPayer.map((n) => String(int(n))), income: r.produitsARecevoir.map((n) => String(int(n))) }
+}
 
 const table = (columns: string[], rows: string[][]): Block => ({ kind: 'table', columns, rows, numeric: columns.map((_, i) => i).filter((i) => i > 0) })
 const p = (text: string): Block => ({ kind: 'paragraph', text })
@@ -758,8 +760,9 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
 
   // 11. Accruals and prepayments (PCG art. 832-10, 832-17, 832-19)
   if (applies(annex, '832-19')) {
-    const charges = balances(accounts, ACCRUED_CHARGES, 'credit')
-    const income = balances(accounts, ACCRUED_INCOME, 'debit')
+    const accruals = accrualAccounts(fy.endDate.slice(0, 10))
+    const charges = balances(accounts, accruals.charges, 'credit')
+    const income = balances(accounts, accruals.income, 'debit')
     const prepaid = balances(accounts, ['486'], 'debit')
     const deferred = balances(accounts, ['487'], 'credit')
     const rows = [

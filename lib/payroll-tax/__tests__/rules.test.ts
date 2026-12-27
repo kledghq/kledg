@@ -100,14 +100,14 @@ describe('liability and rapport (art. 231, 1; BOI-TPS-TS-20-30)', () => {
   })
 
   it('truncates the rapport to the whole percent (§80) and smooths it between 10 and 20 % (§220)', () => {
-    expect(appliedRatio(827, 1_000)).toEqual({ exactBasisPoints: 8_270, truncatedPercent: 82, appliedPercent: 82 })
-    expect(appliedRatio(137, 1_000)?.appliedPercent).toBe(6)
-    expect(appliedRatio(110, 1_000)?.appliedPercent).toBe(2)
-    expect(appliedRatio(200, 1_000)?.appliedPercent).toBe(20)
-    expect(appliedRatio(105, 1_000)?.appliedPercent).toBe(0)
-    expect(appliedRatio(50, 1_000)?.appliedPercent).toBe(0)
-    expect(appliedRatio(1_000, 1_000)?.appliedPercent).toBe(100)
-    expect(appliedRatio(1, 0)).toBeNull()
+    expect(appliedRatio(827, 1_000, '2026-12-31')).toEqual({ exactBasisPoints: 8_270, truncatedPercent: 82, appliedPercent: 82 })
+    expect(appliedRatio(137, 1_000, '2026-12-31')?.appliedPercent).toBe(6)
+    expect(appliedRatio(110, 1_000, '2026-12-31')?.appliedPercent).toBe(2)
+    expect(appliedRatio(200, 1_000, '2026-12-31')?.appliedPercent).toBe(20)
+    expect(appliedRatio(105, 1_000, '2026-12-31')?.appliedPercent).toBe(0)
+    expect(appliedRatio(50, 1_000, '2026-12-31')?.appliedPercent).toBe(0)
+    expect(appliedRatio(1_000, 1_000, '2026-12-31')?.appliedPercent).toBe(100)
+    expect(appliedRatio(1, 0, '2026-12-31')).toBeNull()
   })
 })
 
@@ -171,9 +171,14 @@ describe('annual regularisation of the higher rates (PAY-120; CGI ann. II art. 1
 
   it('has no regularisation overseas (no higher rates) nor for a year the article does not hold', () => {
     expect(computePayrollTax({ rules: Y2026, employeeBasesCents: [euro(30_000)], ratioPercent: 100, association: false, territory: 'guyane_mayotte' }).regularisation).toBeNull()
-    const y2022 = payrollTaxYearRules(2022)!
-    const old = computePayrollTax({ rules: y2022, employeeBasesCents: [euro(30_000)], ratioPercent: 100, association: false })
-    expect(old.regularisation).toBeNull()
+    const y2027 = payrollTaxYearRules(2027)
+    if (y2027) expect(computePayrollTax({ rules: y2027, employeeBasesCents: [euro(30_000)], ratioPercent: 100, association: false }).regularisation).toBeNull()
+  })
+
+  it('regularises the millésimes 2018 to 2022 the article now holds', () => {
+    // 2022: 4,25 % of 8 104 € (8 133 € to 16 237 €) and 9,35 % of 13 763 € = 344,42 € + 1 286,84 €
+    const old = computePayrollTax({ rules: payrollTaxYearRules(2022)!, employeeBasesCents: [euro(30_000)], ratioPercent: 100, association: false })
+    expect(old.regularisation).toEqual({ months: 12, increaseCents: 163_126 })
     expect(old.taxFirstCents).toBeGreaterThan(0)
   })
 })
@@ -286,10 +291,10 @@ describe('member of a VAT group (GAPS 65; CGI art. 231 A)', () => {
 describe('member of a VAT group liable on its own rapport (GAPS 65; CGI art. 231, 256 C, III, 7)', () => {
   it('applies its own rapport below 10 %, without the table of 10 % to 20 %', () => {
     // 6,4 % of receipts without a right to deduct: not liable alone, so 0 by the table, but 6 % for a member.
-    const own = appliedRatio(euro(64_000), euro(1_000_000))!
+    const own = appliedRatio(euro(64_000), euro(1_000_000), '2026-12-31')!
     expect(own.appliedPercent).toBe(0)
     expect(vatGroupMemberRatioPercent(own)).toBe(6)
-    expect(vatGroupMemberRatioPercent(appliedRatio(euro(150_000), euro(1_000_000))!)).toBe(15)
+    expect(vatGroupMemberRatioPercent(appliedRatio(euro(150_000), euro(1_000_000), '2026-12-31')!)).toBe(15)
     expect(vatGroupMemberRatioPercent({ truncatedPercent: null })).toBe(0)
   })
 

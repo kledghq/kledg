@@ -32,5 +32,5 @@ export const VIGILANCE_DOCUMENT_LABELS: Record<VigilanceDocumentKind, string> = 
  * one agreement is one contract. A supplier with no invoice for six months
  * is held as finished, no renewal is asked.
  */
-// LAW-MISSING: the contract of R8222-1 approximated by twelve months of invoices excluding VAT, and the end of a contract by six months without invoice (no text): provisional, Kledg's reading
+// PRODUCT: the contract of R8222-1 approximated by twelve months of invoices excluding VAT, and the end of a contract by six months without invoice (no text): provisional, Kledg's reading
 export const VIGILANCE_WINDOW = { months: 12, endedAfterMonths: 6 } as const

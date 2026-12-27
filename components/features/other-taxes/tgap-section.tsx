@@ -2,6 +2,8 @@
 
 import * as React from 'react'
 import { toast } from 'sonner'
+import * as Decret_2020_442_6 from '@kledg/law/Decret_2020_442_6'
+import { date, decimal, optional } from '@kledg/law/valeurs'
 import { ArrowUpRight, Plus, Trash2 } from 'lucide-react'
 
 import { AmountInput } from '@/components/ui/amount-input'
@@ -18,6 +20,7 @@ import type { TgapInstalmentView, TgapLineFact, TgapYearFacts, WasteLineFact } f
 import type { TgapView } from '@/lib/other-taxes/tgap.service'
 import { TGAP_COMPONENT_LABELS, TGAP_COMPONENTS, TGAP_OPERATION_LABELS, tgapOperationsOf } from '@/lib/other-taxes/tgap-kinds'
 import { formatEuros } from '@/lib/utils/law-format'
+import { percentCut } from '@/lib/law/numbers'
 
 const LOAD_ERROR = 'La TGAP ne s’est pas chargée. Réessayez dans un instant.'
 const SAVE_ERROR = 'L’activité n’a pas été enregistrée. Réessayez dans un instant.'
@@ -64,9 +67,12 @@ function factsOf(year: number, d: Draft): TgapYearFacts {
   }
 }
 
-// LAW-MISSING: the 20 % the copy names, the margin of the reduction of a component (décret n° 2020-442, art. 6, III): tgapInstalment applies it (reductionAdmitted) and gives no figure
-const REDUCTION_CONDITIONS =
-  'Une composante peut être minorée si sa valeur conduirait à dépasser la taxe finalement due. La minoration est admise si le montant finalement dû pour la composante ne dépasse pas de plus de 20\u00a0% la valeur minorée\u00a0; sinon l’intérêt de retard (CGI, art. 1727) et la majoration (CGI, art. 1731) s’appliquent à l’écart entre l’acompte sans minoration et l’acompte versé (décret n° 2020-442, art. 6, III).'
+/** The conditions of a reduction of a component in the instalment of `year`, with the margin of décret n° 2020-442, art. 6, III (`Decret_2020_442_6.acompte.margeDeMinoration`); null when the décret holds none. */
+function reductionConditions(year: number): string | null {
+  const margin = optional(Decret_2020_442_6.acompte({ dateAppreciationIn: date(`${year}-10-01`), tauxDu1BisIn: decimal(0), composantesIn: [] }).margeDeMinoration)
+  if (!margin) return null
+  return `Une composante peut être minorée si sa valeur conduirait à dépasser la taxe finalement due. La minoration est admise si le montant finalement dû pour la composante ne dépasse pas de plus de ${percentCut(margin)}\u00a0% la valeur minorée\u00a0; sinon l’intérêt de retard (CGI, art. 1727) et la majoration (CGI, art. 1731) s’appliquent à l’écart entre l’acompte sans minoration et l’acompte versé (décret n° 2020-442, art. 6, III).`
+}
 
 function Editor({ year, draft, setDraft, saving, onSave, onCancel, instalment }: { year: number; draft: Draft; setDraft: (d: Draft) => void; saving: boolean; onSave: () => void; onCancel: () => void; instalment: TgapInstalmentView | null }) {
   const has = (c: Component) => draft.components.some((o) => o.component === c)
@@ -217,7 +223,7 @@ function Editor({ year, draft, setDraft, saving, onSave, onCancel, instalment }:
       {instalment && instalment.lines.length > 0 ? (
         <fieldset className="space-y-2">
           <legend className="font-medium">Minoration de l’acompte de {year}</legend>
-          <p className="text-muted-foreground">{REDUCTION_CONDITIONS}</p>
+          <p className="text-muted-foreground">{reductionConditions(year)}</p>
           {instalment.lines.map((l) => (
             <Field key={l.component} label={`${TGAP_COMPONENT_LABELS[l.component]} (valeur ${formatEuros(l.valueCents)})`} htmlFor={`tgap-reduce-${l.component}`} optional hint="Valeur minorée, vide pour verser la valeur calculée.">
               <AmountInput id={`tgap-reduce-${l.component}`} value={draft.reductions[l.component] ?? null} onValueChange={(cents) => setDraft({ ...draft, reductions: { ...draft.reductions, [l.component]: cents } })} className="w-40" />

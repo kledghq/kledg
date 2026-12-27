@@ -46,12 +46,13 @@ Valeurs provisoires de `lib/late-payments/law-missing.ts` :
   depuis le 17 juin 2026 : décision du 11 juin 2026), `null` au-delà. La
   BCE le publie (JOUE), aucun texte français : `latePaymentPenaltyRate`
   le prend en entrée. Sans lui, le taux par défaut du semestre n'est pas
-  connu et le total des pénalités est un minimum ;
-- `paymentTermsFine` : 75 000 € pour une personne physique, 2 000 000 €
-  pour une personne morale (L441-16).
+  connu et le total des pénalités est un minimum.
 
-Le taux de l'intérêt légal et le taux des pénalités viennent de
-`@kledg/law` (0.22.0 : `legalInterestRate`, `latePaymentPenaltyRate`).
+Le taux de l'intérêt légal, le taux des pénalités, la majoration de 10 points
+(`Ccom_l441_10.majorationDuTauxSuppletif`) et le plafond de l'amende de
+L441-16 (`Ccom_l441_16.amende` : 75 000 € pour une personne physique,
+2 000 000 € pour une personne morale, doublés en cas de réitération) viennent
+de `@kledg/law`.
 
 ## API
 

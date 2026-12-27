@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { coveredBy, loanDeclarations, loanReturnStatus, loanSchedule, type BookLoanMovement, type RegisteredLoan } from '../rules'
+import { coveredBy, loanContractThreshold, loanDeclarations, loanReturnFiling, loanReturnStatus, loanSchedule, type BookLoanMovement, type RegisteredLoan } from '../rules'
 
 const loan = (id: string, over: Partial<RegisteredLoan> = {}): RegisteredLoan => ({ id, kind: 'associate-current-account', intermediaryName: null, principalCents: 1_000_000, concludedOn: '2026-03-01', accountCode: null, ...over })
 const move = (over: Partial<BookLoanMovement> = {}): BookLoanMovement => ({ accountCode: '455100', auxiliary: null, creditCents: 1_000_000, debitCents: 0, firstCreditOn: '2026-03-01', kind: 'associate-current-account', ...over })
@@ -57,7 +57,27 @@ describe('loanDeclarations', () => {
     expect(declarations.get('bank')).toBe('exempt')
     expect(declarations.get('int')).toBe('intermediary')
     expect(declarations.has('old')).toBe(false)
-    expect(totalCents).toBe(0)
+    expect(totalCents).toBe(1_000_000)
+  })
+
+  it('has the debtor declare small contracts through an intermediary when the year exceeds the threshold (49 B, 2, b and 3)', () => {
+    const { declarations } = loanDeclarations(2026, [loan('a', { principalCents: 300_000, intermediaryName: 'Notaire' }), loan('b', { principalCents: 300_000 })])
+    expect([...declarations.values()]).toEqual(['to-declare', 'to-declare'])
+    expect(loanDeclarations(2026, [loan('a', { principalCents: 300_000, intermediaryName: 'Notaire' })]).declarations.get('a')).toBe('under-threshold')
+  })
+
+  it('takes 760 € for a contract concluded before 2020-09-27 (ann. IV art. 23 L, 1°)', () => {
+    expect(loanDeclarations(2020, [loan('a', { principalCents: 100_000, concludedOn: '2020-09-26' })]).declarations.get('a')).toBe('to-declare')
+    expect(loanDeclarations(2020, [loan('a', { principalCents: 100_000, concludedOn: '2020-09-27' })]).declarations.get('a')).toBe('under-threshold')
+    expect(loanContractThreshold('2020-09-26').thresholdCents).toBe(76_000)
+    expect(loanContractThreshold('2026-12-31').thresholdCents).toBe(500_000)
+  })
+})
+
+describe('loanReturnFiling', () => {
+  it('files the contracts of a year the next year, with the return of results (49 B, 3)', () => {
+    expect(loanReturnFiling(2026)).toEqual({ filingYear: 2027, withResultsReturn: true })
+    expect(loanReturnFiling(2011)).toBeNull()
   })
 })
 

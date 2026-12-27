@@ -80,7 +80,7 @@ export function cfePaymentDeadlines(input: { year: number }): CfePaymentDeadline
  * which gives the 15 December of the doctrine. Shown as an estimate until
  * the avis is entered on the Impôts locaux page.
  */
-// LAW-MISSING: the roll of the CFE of the year put into collection on 31 October, which gives the 15 December of the doctrine (BOI-IF-CFE-40-10 § 110; Cgi_1731_b.role and latePaymentSurcharge take the date of the roll, which Kledg does not know before the avis): provisional 31 October
+// DOCTRINE: the roll of the CFE of the year put into collection on 31 October, which gives the 15 December of the doctrine (BOI-IF-CFE-40-10 § 110; Cgi_1731_b.role and latePaymentSurcharge take the date of the roll, which Kledg does not know before the avis): provisional 31 October
 export function provisionalCfeRollDate(year: number): string {
   return `${year}-10-31`
 }
@@ -103,7 +103,7 @@ export function cfeBaseKind(occupancy: Occupancy): 'rental-value' | 'minimum-onl
  * halving reaches the minimum base set by the commune is not settled in the
  * texts Kledg holds, so the range runs from half the floor to the ceiling.
  */
-// LAW-MISSING: the halving of CGI art. 1478, II applied to the minimum base of art. 1647 D (BOI-IF-CFE-20-20-40-10, not held): provisional, the range runs from half the floor to the whole ceiling
+// DOCTRINE: the halving of CGI art. 1478, II applied to the minimum base of art. 1647 D (BOI-IF-CFE-20-20-40-10, not held): provisional, the range runs from half the floor to the whole ceiling
 export function firstTaxedYearMinimumRange(range: { floorCents: number; ceilingCents: number }, baseShare: number): { floorCents: number; ceilingCents: number } {
   return { floorCents: Math.round(range.floorCents * baseShare), ceilingCents: range.ceilingCents }
 }
@@ -130,7 +130,7 @@ export const CFE_MAX_RATE_OF_BASE = 1
  * 1477, I). Leaving the only premises of a commune is a cessation of
  * that establishment, with no declaration of CFE of its own.
  */
-// LAW-MISSING: the transfer of an establishment to another commune read as a creation of establishment (CGI art. 1477, II, a; BOI-IF-CFE-30, not held): provisional, a new commune is a 1447-C, a change within the same commune a 1447-M
+// DOCTRINE: the transfer of an establishment to another commune read as a creation of establishment (CGI art. 1477, II, a; BOI-IF-CFE-30, not held): provisional, a new commune is a 1447-C, a change within the same commune a 1447-M
 export function cfeChangeForm(input: { sameCommuneBefore: boolean; sameCommuneAfter: boolean; kind: 'taken' | 'left' }): 'C' | 'M' | null {
   if (input.kind === 'taken') return input.sameCommuneBefore ? 'M' : 'C'
   return input.sameCommuneAfter ? 'M' : null
@@ -141,7 +141,7 @@ export function cfeChangeForm(input: { sameCommuneBefore: boolean; sameCommuneAf
  * order of the forms (notice 1447-C-NOT-SD): the identity, the
  * establishment, the premises and how they are occupied, the turnover.
  */
-// LAW-MISSING: the fields of the 1447-C-SD and 1447-M-SD (cerfa 14187 and 14031; recettesDeReference of the Cfe1447 modules gives the receipts and thresholds, not the layout): provisional list
+// LABELS: the fields of the 1447-C-SD and 1447-M-SD (cerfa 14187 and 14031; recettesDeReference of the Cfe1447 modules gives the receipts and thresholds, not the layout): provisional list
 export function cfeDeclarationFields(form: 'C' | 'M'): string[] {
   const common = [
     'Dénomination, SIREN et adresse du siège',

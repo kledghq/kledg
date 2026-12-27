@@ -71,7 +71,7 @@ import { formatBp, formatEuros, formatLawDay, formatPercent } from '@/lib/utils/
 import type { PayrollAnnualFacts } from './facts'
 import type { YearHeadcount } from '../headcount'
 
-// LAW-MISSING: the month of the DSN that carries the contribution supplémentaire à l'apprentissage (DSN of April of the next year, URSSAF), no article in @kledg/law.
+// DOCTRINE: the month of the DSN that carries the contribution supplémentaire à l'apprentissage (DSN of April of the next year, URSSAF), no article in @kledg/law.
 const CSA_DSN_MONTH = '04'
 
 export const ANNUAL_OBLIGATION_IDS = ['oeth', 'participation', 'value-sharing', 'peec', 'csa', 'foreign-worker-tax', 'c2p', 'paid-leave-fund', 'apprentice-contract'] as const

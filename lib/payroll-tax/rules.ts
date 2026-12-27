@@ -61,6 +61,7 @@
 import * as Ts2502_declaration from '@kledg/law/Ts2502_declaration'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { cents, decimal, money, UNIT, date, integer, textInForce, isoDate, absent, cents as centsOf } from '@kledg/law/valeurs'
+import { held } from '@/lib/law/held'
 import * as Cgi_1679 from '@kledg/law/Cgi_1679'
 import * as Cgi_1679_a from '@kledg/law/Cgi_1679_a'
 import * as Cgi_231 from '@kledg/law/Cgi_231'
@@ -158,13 +159,18 @@ function taxOf(cents: number, rateHundredths: number): number {
   return roundEuro(Number(exact))
 }
 
-/** The rapport in whole percent: truncated (BOI-TPS-TS-20-30 §80), then the smoothing table between 10 and 20 % (§220). */
-export function appliedRatio(nonDeductibleCents: number, totalCents: number): { exactBasisPoints: number; truncatedPercent: number; appliedPercent: number } | null {
+/**
+ * The rapport in whole percent on `asOf` (CGI art. 231, 1, `Cgi_231.rapportAdmis`):
+ * truncated to the unit, then the smoothing table between 10 and 20 %
+ * (BOI-TPS-TS-20-30 §80 and §220, which the module holds).
+ */
+export function appliedRatio(nonDeductibleCents: number, totalCents: number, asOf: string): { exactBasisPoints: number; truncatedPercent: number; appliedPercent: number } | null {
   if (totalCents <= 0) return null
-  const bp = Number((BigInt(Math.min(Math.max(nonDeductibleCents, 0), totalCents)) * BigInt(10_000)) / BigInt(totalCents))
-  const truncated = Math.floor(bp / 100)
-  const applied = truncated < 10 ? 0 : truncated <= 20 ? (truncated - 10) * 2 : truncated
-  return { exactBasisPoints: bp, truncatedPercent: truncated, appliedPercent: applied }
+  const share = Math.min(Math.max(nonDeductibleCents, 0), totalCents)
+  const bp = Number((BigInt(share) * BigInt(10_000)) / BigInt(totalCents))
+  const law = Cgi_231.rapportAdmis({ dateAppreciationIn: date(asOf), rapportIn: decimal(`${share}/${totalCents}`) })
+  held(law, 'l’article 231 du CGI', asOf)
+  return { exactBasisPoints: bp, truncatedPercent: Math.round(percentOf4(law.rapportTronque)), appliedPercent: Math.round(percentOf4(law.partDesRemunerations)) }
 }
 
 /**
@@ -277,7 +283,7 @@ function bracketBases(year: number, territory: PayrollTaxTerritory, employeeBase
     first += cents(law.basePremierTauxMajore)
     second += cents(law.baseSecondTauxMajore)
     if (!regularised) continue
-    // LAW-MISSING: the versions of CGI ann. II art. 143 before 3 June 2023 (millésimes before 2023), and the limits of 2027 (Cgian2_143 holds no version or no limits): the lines then come from the bases alone
+    // CGI ann. II art. 143 (Cgian2_143.regularisation), millésimes 2018 to 2026; none known for a later one: the lines then come from the bases alone
     const reg = textInForce(Cgian2_143, `${year}-12-31`) ? Cgian2_143.regularisation({ millesimeIn: millesime(year), remunerationAnnuelleIn: money(pay), remunerationPeriodeIn: money(pay), moisPeriodeIn: quantity(HIGHER_RATES_MONTHS, 'months') }) : null
     if (!reg || !reg.seuilsConnus) regularised = false
     else increase += cents(reg.majoration)
@@ -553,7 +559,7 @@ export function sectorRatios(input: {
   return {
     sectors: law.parSecteur.map((s) => ({ ratioPercent: Math.floor(percentOf4(s.rapport) + 1e-9), exactRatioPercent: percentOf4(s.rapport), baseCents: cents(s.assiette) })),
     commonBaseCents: cents(law.assietteCommune),
-    // LAW-MISSING: the link of the doctrine is not a version of a module (BOI-TPS-TS-20-30, § 190 and § 200, doctrine of 5 February 2025)
+    // DOCTRINE: the link of the doctrine is not a version of a module (BOI-TPS-TS-20-30, § 190 and § 200, doctrine of 5 February 2025)
     sources: [{ label: 'BOI-TPS-TS-20-30, § 190 et § 200 (doctrine administrative)', url: 'https://bofip.impots.gouv.fr/bofip/5975-PGP.html/identifiant=BOI-TPS-TS-20-30-20250205' }],
   }
 }
@@ -795,11 +801,8 @@ export function reliefAmounts(asOf: string): { franchiseCents: number; decoteLim
  * leaves out. Null when the law holds no version.
  */
 export function csgReductionPercent(year: number): number | null {
-  // LAW-MISSING: a result giving the reduction rate of CSS art. L136-2, I (1,75 %); read here from assietteCsg on a pay far below the ceiling of the reduced part
-  const payCents = 1_000_000
   if (!textInForce(Securite_sociale_l136_2, `${year}-12-31`)) return null
-  const law = Securite_sociale_l136_2.assietteCsg({ dateAppreciationIn: date(`${year}-12-31`), revenusAvecReductionIn: money(payCents), revenusSansReductionIn: money(0), plafondIn: money(payCents * 100) })
-  return Math.round((cents(law.reduction) * 10_000) / payCents) / 100
+  return Math.round(percentOf4(Securite_sociale_l136_2.parametresReduction({ dateAppreciationIn: date(`${year}-12-31`) }).taux) * 100) / 100
 }
 
 /**

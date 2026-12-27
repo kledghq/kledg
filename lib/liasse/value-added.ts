@@ -284,7 +284,7 @@ export interface ContractSpan {
  * mandat social left out. Null when salaries are booked and the payroll holds
  * no contract of the exercice: Kledg cannot tell.
  */
-// LAW-MISSING: the quarter ends of an exercice that is not a whole number of quarters, notice 2033-NOT-SD (376) and 2032-NOT-SD (YP): Kledg takes the ends of the whole quarters from its first day, and the closing day of an exercice shorter than a quarter
+// DOCTRINE: the quarter ends of an exercice that is not a whole number of quarters, notice 2033-NOT-SD (376) and 2032-NOT-SD (YP): Kledg takes the ends of the whole quarters from its first day, and the closing day of an exercice shorter than a quarter
 export function quarterEndHeadcounts(fiscalYear: { startDate: string; endDate: string }, contracts: readonly ContractSpan[], salariesBooked: boolean): { days: string[]; headcounts: number[] } | null {
   const employees = contracts.filter((c) => c.kind !== 'corporate_officer' && c.startDate <= fiscalYear.endDate && (c.endDate === null || c.endDate >= fiscalYear.startDate))
   if (employees.length === 0 && salariesBooked) return null

@@ -14,7 +14,7 @@ import * as Pcg_1211_12 from '@kledg/law/Pcg_1211_12'
 import * as Pcg_821_2 from '@kledg/law/Pcg_821_2'
 import { cents, date, money, UNIT, int, textInForce } from '@kledg/law/valeurs'
 import * as Cgi_243_bis from '@kledg/law/Cgi_243_bis'
-import { classDigit } from '@/lib/accounting/pcg-labels'
+import { classDigit, isListedOn, roleAccountOn } from '@/lib/accounting/pcg-labels'
 import { sumptuaryExpensesOf } from '@/lib/corporate-tax/load-corporate-tax.service'
 import { eligibleToDividendAllowance } from '@/lib/corporate-tax/law-missing'
 import { parseBeneficiaries } from '@/lib/dividends/schemas'
@@ -116,21 +116,27 @@ async function yearFigures(companyId: string, fy: YearRow) {
   const revenueCents = credit((c) => isTurnoverAccount(c, day(fy.endDate)))
   balances.equityCents = equity.equityCents
   const sheet = await generateBalanceSheet(companyId, fy.id, 'complete')
-  return { balances, unallocatedPreviousCents, revenueCents, equityCents: equity.equityCents, totalAssetsCents: toCents(sheet.actifTotal) ?? 0, salariesBooked: salariesBookedIn(rows) }
+  return { balances, unallocatedPreviousCents, revenueCents, equityCents: equity.equityCents, totalAssetsCents: toCents(sheet.actifTotal) ?? 0, salariesBooked: salariesBookedIn(rows, day(fy.endDate)) }
 }
 
 /**
  * Hints for the management report, from the validated entries of the year
- * without its opening and closing entries: gifts booked (debits of 6238
- * "dons courants" and 6713 "dons, libéralités", mécénat of L232-1 II 5° bis)
- * and stakes acquired (debits of 261 and 266, L233-6). Hints only: the user
- * writes the report.
+ * without its opening and closing entries: gifts booked (debits of the
+ * account of the role DiversPourboiresDonsCourants, 6238 "dons courants",
+ * and of 6713 "dons, libéralités" while the list of PCG art. 932-1 holds it,
+ * mécénat of L232-1 II 5° bis) and stakes acquired (debits of the accounts
+ * of TitresDeParticipation and AutresFormesDeParticipation, 261 and 266,
+ * L233-6), from `compteDuRole` of the PCG lists of @kledg/law. Hints only:
+ * the user writes the report.
  */
 async function reportHints(companyId: string, fy: YearRow) {
   const rows = await loadYearBalances(prisma, companyId, fy.id, { excludeJournalCodes: [CLOSING_JOURNAL.code, OPENING_JOURNAL.code] })
   const debits = (prefixes: string[]) => rows.filter((r) => prefixes.some((p) => r.code.startsWith(p))).reduce((s, r) => s + r.debitCents, 0)
-  // LAW-MISSING: accounts of gifts (6238, 6713) and of stakes acquired (261, 266) for the hints, PCG account list, C. com. L232-1 II 5° bis and L233-6
-  return { donationsCents: debits(['6238', '6713']), participationsAcquiredCents: debits(['261', '266']) }
+  const closing = day(fy.endDate)
+  const roles = (names: Array<Parameters<typeof roleAccountOn>[0]>) => names.map((n) => roleAccountOn(n, closing)?.number).filter((n): n is string => !!n)
+  const donationAccounts = [...roles(['DiversPourboiresDonsCourants']), ...(isListedOn('6713', closing) ? ['6713'] : [])]
+  const participationAccounts = roles(['TitresDeParticipation', 'AutresFormesDeParticipation'])
+  return { donationsCents: debits(donationAccounts), donationAccounts, participationsAcquiredCents: debits(participationAccounts), participationAccounts }
 }
 
 /** Contracts read at most for the headcounts (a small company holds a few). */

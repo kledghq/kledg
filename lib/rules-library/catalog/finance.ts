@@ -3,6 +3,7 @@
  * insurance. See docs/bibliotheque-de-regles.md to add one.
  */
 
+import * as Cgi_260_b from '@kledg/law/Cgi_260_b'
 import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { date, optional, UNIT } from '@kledg/law/valeurs'
@@ -15,9 +16,10 @@ const BANKING = exemptionToday({ kind: 'money_transfer' })
 const INSURANCE = exemptionToday({ kind: 'insurance' })
 const CREDIT_EXEMPTION = exemptionToday({ kind: 'credit' })
 
-// LAW-MISSING: the bank's option for VAT on banking operations, CGI art. 260 B (exemptionToday of ../template reads the exemption only, not whether the bank opted)
+/** Whether the bank may opt for VAT on its operations today (CGI art. 260 B, Cgi_260_b.option), operation by operation from 2022. */
+const BANK_OPTION = Cgi_260_b.option({ dateAppreciationIn: date(lawToday()), operationBancaireOuFinanciereIn: true, exonereeIn: true }).optionPossible
 const BANK_FEES_WHY =
-  `Opérations bancaires exonérées (${BANKING.provision}) sauf option de la banque (CGI art. 260 B) : seule la TVA que la banque détecte sur la facture est déduite.`
+  `Opérations bancaires exonérées (${BANKING.provision})${BANK_OPTION ? ' sauf option de la banque (CGI art. 260 B)' : ''} : seule la TVA que la banque détecte sur la facture est déduite.`
 
 const INSURANCE_WHY = `Opérations d'assurance exonérées de TVA (${INSURANCE.provision}) : la prime est une charge sans TVA.`
 

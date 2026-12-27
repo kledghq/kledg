@@ -241,7 +241,7 @@ async function realEstateCompanyOf(companyId: string, year: number, today: strin
  * closing entries left out): Kledg's estimate of the retail turnover of the
  * TASCOM when the user enters none.
  */
-// LAW-MISSING: which accounts make the retail turnover of the TASCOM (loi n° 72-657 art. 3: "chiffre d'affaires annuel hors taxe ... des ventes au détail"; no account in @kledg/law): provisional 707, ventes de marchandises (PCG art. 947-70)
+// PRODUCT: which accounts make the retail turnover of the TASCOM (loi n° 72-657 art. 3: "chiffre d'affaires annuel hors taxe ... des ventes au détail"; no account in @kledg/law): provisional 707, ventes de marchandises (PCG art. 947-70)
 async function loadSalesOfGoods(companyId: string, year: number): Promise<number> {
   const [row] = await prisma.$queryRaw<Array<{ amount: Prisma.Decimal | null }>>`
     SELECT sum(l."credit" - l."debit") AS amount

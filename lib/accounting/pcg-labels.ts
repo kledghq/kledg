@@ -22,7 +22,7 @@ import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
 import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
 import type * as Pcg_1111_1 from '@kledg/law/Pcg_1111_1'
-import { date, optional, type Integer, type Option } from '@kledg/law/valeurs'
+import { UNIT, date, optional, type Integer, type Option } from '@kledg/law/valeurs'
 
 const PARIS_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' })
 
@@ -87,6 +87,14 @@ export function roleAccount(answer: { applicable: boolean; numero: Integer }, be
   if (answer.applicable) return listed(answer.numero)
   const before = before2025()
   return before.applicable ? listedBefore2025(before.numero) : null
+}
+
+/** The account that records `role` on `asOf` (`compteDuRole` of PCG art. 1121-1, else of art. 932-1 before 2025), as `roleAccount`. */
+export function roleAccountOn(role: Pcg_1121_1.Role['tag'], asOf: string): AccountRef | null {
+  const d = date(asOf)
+  const now = (Pcg_1121_1.Role as unknown as Record<string, (u: typeof UNIT) => Pcg_1121_1.Role>)[role](UNIT)
+  const before = (Pcg2019_932_1.Role as unknown as Record<string, (u: typeof UNIT) => Pcg2019_932_1.Role>)[role]
+  return roleAccount(Pcg_1121_1.compteDuRole({ dateAppreciationIn: d, roleIn: now }), () => (before ? Pcg2019_932_1.compteDuRole({ dateAppreciationIn: d, roleIn: before(UNIT) }) : { applicable: false, numero: BigInt(0) }))
 }
 
 /** The class of an account code as `Pcg_1111_1.classeDeCompte` takes it: its first digit, -1 when it does not start with one (outside the framework). */

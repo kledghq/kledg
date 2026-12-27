@@ -7,7 +7,7 @@ import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
 /** A subdivision of 512 opened for a bank account (PCG art. 1215-51, Pcg_1215_51.compteBancaire of @kledg/law, read on the leading digits of the code, longest first). */
 const isBank = (code: string) =>
   /^\d+$/.test(code) && Pcg_1215_51.compteBancaire({ debutsDuNumeroIn: Array.from({ length: code.length - 1 }, (_, i) => BigInt(code.slice(0, code.length - 1 - i))) }).subdivisionDe512
-// LAW-MISSING: the other accounts a Stripe balance may use (517 autres organismes financiers, 467 autres comptes
+// PRODUCT: the other accounts a Stripe balance may use (517 autres organismes financiers, 467 autres comptes
 // débiteurs ou créditeurs), a classification under the list of PCG art. 1121-1 that no @kledg/law function gives.
 const STRIPE_BALANCE_ROOTS = ['517', '467']
 

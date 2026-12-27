@@ -467,7 +467,7 @@ function PartnerInterestCard({ companyId, view, canWrite, onSaved }: { companyId
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {/* LAW-MISSING: the account of the interest on current accounts (6615), PCG list art. 1121-1: no article assigns it */}
+        {/* PRODUCT: the account of the interest on current accounts (6615), PCG list art. 1121-1: no article assigns it */}
         <p className="text-sm">
           Intérêts comptabilisés au compte 6615&nbsp;: <Amount value={euros(interest.interestPaidCents)} />
         </p>

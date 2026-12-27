@@ -145,7 +145,7 @@ export interface FeesAccount {
  * customs commissions the doctrine excuses, BOI § 200), 6225 (affacturage),
  * 6227 (frais d'actes). No text maps the columns to accounts.
  */
-// LAW-MISSING: the PCG accounts declared on the DAS2 and the column of each (CGI art. 240, 241; PCG art. 932-1; no posting scheme in @kledg/law): provisional 6226 fees, 6221 and 6222 commissions, 6228 other, 6516 author rights, 6511 inventor rights, 653 directors' fees
+// PRODUCT: the PCG accounts declared on the DAS2 and the column of each (CGI art. 240, 241; PCG art. 932-1; no posting scheme in @kledg/law): provisional 6226 fees, 6221 and 6222 commissions, 6228 other, 6516 author rights, 6511 inventor rights, 653 directors' fees
 export function feesAccounts(asOf: string): FeesAccount[] {
   const label = (number: string) => {
     const account = compteDivisionnaire(subdivisionIn(number, asOf))
@@ -162,7 +162,7 @@ export function feesAccounts(asOf: string): FeesAccount[] {
  * pour frais" the declaration shows apart (CGI art. 240, 1 bis; BOI § 310:
  * forfaitaires or réels, alike).
  */
-// LAW-MISSING: the accounts of the reimbursed costs of a beneficiary of fees (CGI art. 240, 1 bis; BOI-BIC-DECLA-30-70-20 § 310; no posting scheme in @kledg/law): provisional 625 on an invoice that bills fees
+// PRODUCT: the accounts of the reimbursed costs of a beneficiary of fees (CGI art. 240, 1 bis; BOI-BIC-DECLA-30-70-20 § 310; no posting scheme in @kledg/law): provisional 625 on an invoice that bills fees
 export function feesAllowanceAccounts(asOf: string): Array<{ number: string; label: string }> {
   const account = compteDivisionnaire(subdivisionIn('625', asOf))
   return [{ number: '625', label: (account.applicable && account.dansLaListe && listLabel('625')) || '625' }]
@@ -172,7 +172,7 @@ export function feesAllowanceAccounts(asOf: string): Array<{ number: string; lab
  * The online form takes one sending of 50 beneficiaries at most; above, the
  * declaration is a file (TD/bilatéral) or the DSN (BOI § 365).
  */
-// LAW-MISSING: the 50 beneficiaries of the online DAS2 (BOI-BIC-DECLA-30-70-20 § 365; no function in @kledg/law): provisional 50
+// DOCTRINE: the 50 beneficiaries of the online DAS2 (BOI-BIC-DECLA-30-70-20 § 365; no function in @kledg/law): provisional 50
 export function onlineFormLimit(): { beneficiaries: number; sources: TextSource[] } {
   return { beneficiaries: 50, sources: [BOI_DAS2('§ 365')] }
 }

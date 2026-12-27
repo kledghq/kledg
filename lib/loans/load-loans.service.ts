@@ -18,8 +18,8 @@ import { profitTaxationOf } from '@/lib/companies/profit-taxation'
 import { resultsReturnCovering } from '@/lib/deadlines/results-return'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { formatCentsFr, parseCents } from '@/lib/utils/money'
-import { BOI_LOANS, CGI_242_TER, CURRENT_ACCOUNT_RULE, LENDER_LINK_LABELS, LENDER_LINKS, LOAN_KIND_LABELS, LOAN_RETURN_FILING, REPAYMENT_LABELS, exemptKind, loanAccounts, loanContractThreshold, loanReturnFields, type LenderLink, type LoanKind, type Repayment } from './law-missing'
-import { coveredBy, loanReturnStatus, loanSchedule, type BookLoanMovement, type LoanDeclaration, type LoanReturnStatus, type RegisteredLoan, type ScheduleYear } from './rules'
+import { BOI_LOANS, CGI_242_TER, CURRENT_ACCOUNT_RULE, LENDER_LINK_LABELS, LENDER_LINKS, LOAN_KIND_LABELS, REPAYMENT_LABELS, loanAccounts, loanReturnFields, type LenderLink, type LoanKind, type Repayment } from './law-missing'
+import { coveredBy, exemptKind, loanContractThreshold, loanReturnStatus, loanSchedule, type BookLoanMovement, type LoanDeclaration, type LoanReturnStatus, type RegisteredLoan, type ScheduleYear } from './rules'
 import type { TextSource } from '@/lib/law/text-source'
 
 const day = (value: Date) => calendarDayOf(value) as string
@@ -70,8 +70,9 @@ export interface LoansView {
   years: number[]
   corporateTax: boolean
   status: LoanReturnStatus
-  thresholdCents: number
-  /** Principal of the contracts of the year the company counts (not exempt, no intermediary). */
+  /** The threshold of ann. IV art. 23 L, 1° on 31 December of the year; null before the arrêté. */
+  thresholdCents: number | null
+  /** Principal of the contracts of the year counted together (ann. III art. 49 B, 2, b): all but those dispensed by their nature. */
   totalCents: number
   /** Due day: with the return of results of the exercice that covers the year (CGI ann. III art. 49 B, 3). */
   due: { date: string; exerciceEnd: string } | null
@@ -205,7 +206,7 @@ export async function loadLoans(companyId: string, options: { year?: number; now
     return {
       ...l,
       declaration,
-      exemptReason: exemptKind(l.kind).reason,
+      exemptReason: exemptKind(l.kind, l.concludedOn).reason,
       schedule: loanSchedule({ principalCents: l.principalCents, rateBp: l.rateBp, durationMonths: l.durationMonths, repayment: l.repayment, concludedOn: l.concludedOn, firstRepaymentOn: l.firstRepaymentOn }),
       missing: declaration === 'to-declare' ? missingOf(l) : [],
     }
@@ -216,7 +217,7 @@ export async function loadLoans(companyId: string, options: { year?: number; now
   const warnings: string[] = []
   const uncovered = new Set(result.uncovered)
   for (const m of result.uncovered) {
-    if (exemptKind(m.kind).exempt) continue
+    if (exemptKind(m.kind, `${year}-12-31`).exempt) continue
     warnings.push(`Le compte ${m.accountCode}${m.auxiliary ? ` (${m.auxiliary})` : ''} a reçu ${formatCentsFr(m.creditCents)} en ${year} sans prêt correspondant dans le registre : enregistrez le contrat (prêteur, date, montant, taux, durée).`)
   }
   if (loans.some((l) => l.missing.length > 0)) warnings.push('Des prêts à déclarer n’ont pas toutes les informations de la 2062 (adresse du prêteur, durée, taux).')
@@ -247,7 +248,7 @@ export async function loadLoans(companyId: string, options: { year?: number; now
     lenderLinks: LENDER_LINKS.map((link) => ({ link, label: LENDER_LINK_LABELS[link] })),
     truncated,
     warnings,
-    sources: [CGI_242_TER, ...loanContractThreshold({ concludedOn: `${year}-12-31` }).sources, ...LOAN_RETURN_FILING.sources.slice(1), ...CURRENT_ACCOUNT_RULE.sources, BOI_LOANS('§ 210')],
+    sources: [CGI_242_TER, ...loanContractThreshold(`${year}-12-31`).sources, BOI_LOANS('§ 180 et § 190'), ...CURRENT_ACCOUNT_RULE.sources, BOI_LOANS('§ 210')],
   }
 }
 

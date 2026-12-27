@@ -58,7 +58,7 @@ export interface CvaeEntryResult {
 // 1600, III a local tax of its own (63513), both credited to 447 or paid through the bank (512).
 const CET_LAW = Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.ContributionEconomiqueTerritoriale(UNIT) })
 const CET = { charge: listed(CET_LAW.compteDeCharge), credit: listed(CET_LAW.compteCredite) }
-// LAW-MISSING: the account of the taxe additionnelle à la CVAE (CGI art. 1600, III), which the list of accounts of the PCG does not name: 63513 « Autres impôts locaux » (Pcg_1214_44.autresImpots, AutresImpotsLocaux)
+// PRODUCT: the account of the taxe additionnelle à la CVAE (CGI art. 1600, III), which the list of accounts of the PCG does not name: 63513 « Autres impôts locaux » (Pcg_1214_44.autresImpots, AutresImpotsLocaux)
 const LOCAL = { charge: listed(Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.AutresImpotsLocaux(UNIT) }).compteDeCharge) }
 const BANK = listed(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)
 const CVAE_ACCOUNT = { code: CET.charge.number, label: CET.charge.label }

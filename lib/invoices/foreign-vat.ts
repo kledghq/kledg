@@ -33,7 +33,7 @@ import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { TextSource } from '@/lib/law/text-source'
 
-// LAW-MISSING: the account of the VAT of another member state to be refunded: the PCG list (art. 1121-1, 1214-44) names none (pcgAccount, vatAccountsFor); Kledg opens 4671 under 467 "Autres comptes débiteurs ou créditeurs" (PCG art. 1131-1), not a 445 account the VAT return reads
+// PRODUCT: the account of the VAT of another member state to be refunded: the PCG list (art. 1121-1, 1214-44) names none (pcgAccount, vatAccountsFor); Kledg opens 4671 under 467 "Autres comptes débiteurs ou créditeurs" (PCG art. 1131-1), not a 445 account the VAT return reads
 export const FOREIGN_VAT_ACCOUNT = { root: '4671', label: 'TVA payée dans un autre État membre à rembourser' } as const
 
 /** Directive 2008/9/CE of 12 February 2008 on EUR-Lex. */

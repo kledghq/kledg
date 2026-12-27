@@ -87,7 +87,7 @@ const formSchema = z.object({
   billingStreet: z.string().trim().max(200).optional(),
   billingPostalCode: z.string().trim().max(20).optional(),
   billingCity: z.string().trim().max(100).optional(),
-  // LAW-MISSING: invoice type codes (380 invoice, 381 credit note, 386 deposit invoice), UNTDID 1001 code list of EN 16931
+  // SPEC: invoice type codes (380 invoice, 381 credit note, 386 deposit invoice), UNTDID 1001 code list of EN 16931
   // (electronic invoicing, CGI art. 289 bis): @kledg/law holds no e-invoicing code list.
   typeCode: z.enum(['380', '381', '386']),
   /** A credit note: the invoice it corrects (CGI art. 289, I, 5); empty: not chosen. */

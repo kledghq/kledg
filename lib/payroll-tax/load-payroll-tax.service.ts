@@ -219,7 +219,7 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData, emp
   // created this year, or books kept elsewhere) proves nothing about its turnover.
   const receipts = booksOfYearBefore > 0 ? receiptsOf(revenue.accounts, `${year - 1}-12-31`) : null
   const reference = { year: year - 1, nonDeductibleCents: nonDeductible, totalCents: total, toClassifyCents: revenue.toClassifyCents, receipts }
-  const fromBooks = appliedRatio(nonDeductible, total)
+  const fromBooks = appliedRatio(nonDeductible, total, `${year}-12-31`)
   let ratio: PayrollTaxView['ratio']
   let liability: Liability
   if (receipts ? withinFranchiseCeilings(year, receipts) : mode === 'franchise') {
@@ -233,7 +233,7 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData, emp
   } else if (data.ratioPercent !== null) {
     // Entered with its decimals: 10,4 % is above 10 %, liable (CGI art. 231, 1), whatever the rapport's rounding
     const basisPoints = Math.round(data.ratioPercent * 100)
-    ratio = { source: 'entered', ...appliedRatio(basisPoints, 10_000)! }
+    ratio = { source: 'entered', ...appliedRatio(basisPoints, 10_000, `${year}-12-31`)! }
     liability = liabilityOf(isLiable(year, basisPoints, 10_000))
   } else if (fromBooks) {
     ratio = { source: 'books', ...fromBooks }

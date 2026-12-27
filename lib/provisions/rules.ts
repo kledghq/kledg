@@ -345,7 +345,7 @@ export interface LostReceivableVat {
   source: string
 }
 
-// LAW-MISSING: the mention of the duplicate of an unpaid invoice, BOI-TVA-DED-40-10-20 § 110 (CGI art. 272, 1 gives no wording; Cgi_272.recuperationTaxe gives the answer, not the text)
+// DOCTRINE: the mention of the duplicate of an unpaid invoice, BOI-TVA-DED-40-10-20 § 110 (CGI art. 272, 1 gives no wording; Cgi_272.recuperationTaxe gives the answer, not the text)
 /**
  * The mention of the duplicate of an unpaid invoice sent to the customer,
  * in the BOFiP wording (BOI-TVA-DED-40-10-20, § 110), with the amounts

@@ -46,6 +46,7 @@ import * as Cgi_287 from '@kledg/law/Cgi_287'
 import * as Cgi_289_d from '@kledg/law/Cgi_289_d'
 import * as Cgian2_242_0_r from '@kledg/law/Cgian2_242_0_r'
 import * as Cgian2_242_0_u from '@kledg/law/Cgian2_242_0_u'
+import * as Cgian2_242_sexies from '@kledg/law/Cgian2_242_sexies'
 import * as Cgian2_242_septies_a from '@kledg/law/Cgian2_242_septies_a'
 import * as Cibs_a161_28 from '@kledg/law/Cibs_a161_28'
 import * as Cibs_d162_2 from '@kledg/law/Cibs_d162_2'
@@ -78,7 +79,7 @@ import { bpfDeadlineOf } from '@/lib/training-report/deadline'
 import { annualDeclarationDate, nothingToFile, releveDates } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import type { StatementStatus } from '@/lib/general-expenses/rules'
-import { loanContractThreshold } from '@/lib/loans/law-missing'
+import { loanContractThreshold, loanReturnFiling } from '@/lib/loans/rules'
 import type { ReportingRegime } from '@/lib/e-invoicing/law-missing'
 import { eReportingInForce, periodsBetween } from '@/lib/e-invoicing/e-reporting'
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
@@ -100,7 +101,7 @@ import type { NonProfessionalAssetsDeadline } from '@/lib/corporate-tax/non-prof
 import type { AnnualPayrollDeadline } from '@/lib/payroll/annual/obligations'
 import type { ProvisionalDocumentDeadline } from '@/lib/approval/provisional-documents.service'
 import { percentCut } from '@/lib/law/numbers'
-import { heldScope } from '@/lib/law/held'
+import { LawNotHeldError, heldScope } from '@/lib/law/held'
 
 export interface RegimePeriod {
   regimeType: string
@@ -631,13 +632,16 @@ export function secondBusinessDayAfterMayFirst(year: number): string {
 /**
  * Day the CA12 of a period ending on 31 December of `year` is due: the
  * working day after 1 May of the next year of the rank CIBS art. A161-28
- * gives (@kledg/law Cibs_a161_28.echeanceDeclarative, rangJourOuvreDeMai).
+ * gives (@kledg/law Cibs_a161_28.echeanceDeclarative, rangJourOuvreDeMai);
+ * before 2025, the day of CGI ann. II art. 242 sexies (Cgian2_242_sexies).
  */
 export function ca12MayDueDate(year: number): string {
   const asOf = `${year + 1}-01-01`
-  const rank = textInForce(Cibs_a161_28, asOf) ? Number(simplifiedReturnDueOf(asOf, 'calendar_year', asOf).rangJourOuvreDeMai) : null
-  // LAW-MISSING: the second working day after 1 May of CGI ann. II art. 242 sexies, before CIBS art. A161-28 (2025): not held, rank 2
-  return nthBusinessDayAfter(isoOf(year + 1, 5, 1), rank ?? 2)
+  if (textInForce(Cibs_a161_28, asOf)) return nthBusinessDayAfter(isoOf(year + 1, 5, 1), Number(simplifiedReturnDueOf(asOf, 'calendar_year', asOf).rangJourOuvreDeMai))
+  // Before: the second working day after 1 May of CGI ann. II art. 242 sexies (Cgian2_242_sexies.declarationAnnuelle)
+  const before = optional(Cgian2_242_sexies.declarationAnnuelle({ dateAppreciationIn: date(`${year}-12-31`) }).dateLimite)
+  if (!before) throw new LawNotHeldError("l'article 242 sexies de l'annexe II au CGI", `${year}-12-31`)
+  return isoDate(before)
 }
 
 /** The échéance déclarative of the annual return of the simplified regime (CIBS art. A161-28) of a period ending on `periodEnd` at the closing `exerciceEnd`. */
@@ -1594,17 +1598,18 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
     // With the results return, for the calendar year that ended before it (CGI art. 240, 1, @kledg/law `Cgi_240.declarationHonoraires`)
     const coveredYear = december ? closingYear : closingYear - 1
 
-    // The 2062 of the loan contracts of that year, by the borrower with its return of results (CGI ann. III art. 49 B, 3;
-    // lib/loans/law-missing.ts): no 15 days online, the extension is not granted to it
+    // The 2062 of the loan contracts of that year, by the borrower with its return of results filed the next year
+    // (CGI ann. III art. 49 B, 3; @kledg/law Cgian3_49_b.declarationDuContrat): no 15 days online, the extension is not granted to it
     const loans = input.loanReturnYears?.[coveredYear]
-    if (loans) {
+    const loanFiling = loanReturnFiling(coveredYear)
+    if (loans && loanFiling?.withResultsReturn && loanFiling.filingYear === yearOf(liasseDate)) {
       out.push({
         key: `${coveredYear}`,
         ruleId: '2062',
         legalDate: liasseDate,
         bringForward: !december,
         label: `Déclaration des contrats de prêts conclus en ${coveredYear}`,
-        condition: loans === 'to-check' ? `Si la société a emprunté en ${coveredYear} à son associé ou à un autre prêteur qu'une banque plus de ${wholeEuros(loanContractThreshold({ concludedOn: `${coveredYear}-12-31` }).thresholdCents)} : les écritures le montrent mais le registre des prêts ne le dit pas, vérifiez sur la page Emprunts.` : undefined,
+        condition: loans === 'to-check' ? `Si la société a emprunté en ${coveredYear} à son associé ou à un autre prêteur qu'une banque plus de ${wholeEuros(loanContractThreshold(`${coveredYear}-12-31`).thresholdCents ?? 0)} : les écritures le montrent mais le registre des prêts ne le dit pas, vérifiez sur la page Emprunts.` : undefined,
         projected,
       })
     }

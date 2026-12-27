@@ -1220,8 +1220,7 @@ export function ApprovalForm({
                         {context.figures.participationsAcquiredCents ? (
                           <>
                             {' '}
-                            {/* LAW-MISSING: the accounts of the participations (261, 266), PCG list art. 1121-1: no article assigns them; lib reads their debits */}
-                            Débits des comptes 261 et 266 sur l&apos;exercice&nbsp;: <Amount value={euros(context.figures.participationsAcquiredCents)} />.
+                            Débits des comptes {(context.figures.participationAccounts ?? ['261', '266']).join(' et ')} sur l&apos;exercice&nbsp;: <Amount value={euros(context.figures.participationsAcquiredCents)} />.
                           </>
                         ) : null}
                       </>

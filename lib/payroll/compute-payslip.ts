@@ -131,7 +131,7 @@ import { socialSecurityCeiling } from './social-security-ceiling'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { addIsoDays, isoDaysBetween, lastDayOfMonth } from '@/lib/utils/date'
 import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
-import { NON_RESIDENT_THRESHOLD_WORDING, withholdingPaymentOf } from '@/lib/invoices/non-resident-withholding'
+import { nonResidentThresholdWording, withholdingPaymentOf } from '@/lib/invoices/non-resident-withholding'
 
 /** First month Kledg computes: the reductions of the maladie and allocations familiales rates of CSS art. L241-2-1 and L241-6-1 are repealed from that day. */
 export const FIRST_PAYROLL_MONTH = '2026-01'
@@ -517,7 +517,7 @@ function nonResidentWithholdingOf(taxableCents: number, paymentDay: string): { w
   const tariff = `0\u00a0% jusqu’à ${euroFr(r.lowerLimitCents)}, puis le taux moyen jusqu’à ${euroFr(r.upperLimitCents)} et le taux supérieur au-delà, pour le mois`
   const note = r.withheld
     ? `Salarié domicilié fiscalement hors de France : retenue à la source de l’article 182 A du CGI de ${euroFr(withholdingCents)} au lieu du prélèvement à la source, sur ${euroFr(baseCents)} (net imposable après la déduction de ${frNumber(deductionPercent)}\u00a0% pour frais professionnels, appliquée au mois sans son plancher ni son plafond annuels\u00a0; tarif ${tariff}). Elle se déclare sur la 2494-SD et se verse au plus tard le ${r.dueDate ? formatLawDay(r.dueDate) : 'jour que fixe l’article 1671 A'}${r.byTransfer ? ' par virement au Trésor' : ''}, et s’impute sur l’impôt du salarié (CGI, art. 197 A). Une convention fiscale peut l’écarter\u00a0: Kledg ne l’applique pas.`
-    : `Salarié domicilié fiscalement hors de France\u00a0: aucune retenue de l’article 182 A du CGI ce mois (base de ${euroFr(baseCents)}, sous le seuil du tarif ou retenue de ${NON_RESIDENT_THRESHOLD_WORDING.replace(' ', '\u00a0')} au plus, CGI art. 1671 A), et pas de prélèvement à la source.`
+    : `Salarié domicilié fiscalement hors de France\u00a0: aucune retenue de l’article 182 A du CGI ce mois (base de ${euroFr(baseCents)}, sous le seuil du tarif ou retenue de ${nonResidentThresholdWording(paymentDay).replace(' ', '\u00a0')} au plus, CGI art. 1671 A), et pas de prélèvement à la source.`
   return { withholdingCents, dueDate: r.withheld ? r.dueDate : null, note }
 }
 

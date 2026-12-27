@@ -99,10 +99,12 @@ export interface ApprovalContext {
     totalAssetsCents: number
     /** `months`: length of the previous fiscal year (fiscalYearMonths), twelve when absent. */
     previous: { revenueCents: number; totalAssetsCents: number; months?: number } | null
-    /** Gifts booked in the year (debits of 6238 and 6713), a hint for the mécénat item; absent when not read. */
+    /** Gifts booked in the year (debits of `donationAccounts`, 6238 and 6713), a hint for the mécénat item; absent when not read. */
     donationsCents?: number
-    /** Debits of 261 and 266 in the year, opening entries excluded: stakes acquired, a hint for L233-6; absent when not read. */
+    donationAccounts?: string[]
+    /** Debits of `participationAccounts` (261 and 266) in the year, opening entries excluded: stakes acquired, a hint for L233-6; absent when not read. */
     participationsAcquiredCents?: number
+    participationAccounts?: string[]
   }
   /** Validated entries only: drafts of the year, which may change the result. */
   draftEntries: number
@@ -1156,7 +1158,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const saysNone = (text: string | null) => text !== null && /^\s*aucun/i.test(text)
   const donations = context.figures.donationsCents ?? 0
   if (reportProduced && patronageItem && donations > 0 && saysNone(details.managementReport.patronage)) {
-    warnings.push(`Le rapport de gestion ne mentionne aucun mécénat alors que ${eur(donations)} de dons sont comptabilisés sur l'exercice (comptes 6238 et 6713) : vérifiez ceux qui ouvrent droit à la réduction d'impôt (CGI art. 238 bis).`)
+    warnings.push(`Le rapport de gestion ne mentionne aucun mécénat alors que ${eur(donations)} de dons sont comptabilisés sur l'exercice (comptes ${(context.figures.donationAccounts ?? ['6238', '6713']).join(' et ')}) : vérifiez ceux qui ouvrent droit à la réduction d'impôt (CGI art. 238 bis).`)
   }
   const stakesBooked = context.figures.participationsAcquiredCents ?? 0
   const stakesMentioned = stakes.filter((s) => s.mentionRequired)

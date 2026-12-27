@@ -309,7 +309,7 @@ export function pedagogicalFrames(data: TrainingReportData, millesime: number): 
     specialitesIn: [...byCode.entries()].map(([code, s]) => ({ code: integer(code, 'code'), ...lawLine(s) })),
   })
   const g = form.cadreG({ formationsConfieesIn: lawLine(data.entrusted), produitsLigne10In: money(0) })
-  // LAW-MISSING: « Autres spécialités » of F-4 entered as one total without codes (saved before Kledg took one row per code; cerfa 10443*17, notice 50199#17), cadreF of Bpf_cadre_f takes one line per speciality code
+  // TECHNICAL: « Autres spécialités » of F-4 entered as one total without codes (saved before Kledg took one row per code; cerfa 10443*17, notice 50199#17), cadreF of Bpf_cadre_f takes one line per speciality code
   const undetailed = data.otherSpecialities
   const other = pairOf(f.autresSpecialites)
   const total4 = pairOf(f.total4)

@@ -122,7 +122,7 @@ export function foreignCurrencyOf(code: string | null | undefined): string | nul
 
 export type PositionKind = 'receivable' | 'debt' | 'cash'
 
-// LAW-MISSING: which accounts are monetary items converted at the closing rate (cash 51 and 53; 16, 17, 267, 268, 27, 40 to 46; not the advances 4091 and 4191), PCG art. 420-5
+// PRODUCT: which accounts are monetary items converted at the closing rate (cash 51 and 53; 16, 17, 267, 268, 27, 40 to 46; not the advances 4091 and 4191), PCG art. 420-5
 const CASH_PREFIXES = ['51', '53'] as const
 /** Loans and borrowings, receivables and debts attached to holdings, third parties. */
 const MONETARY_PREFIXES = ['16', '17', '267', '268', '27', '40', '41', '42', '43', '44', '45', '46'] as const

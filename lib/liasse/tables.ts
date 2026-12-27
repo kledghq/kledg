@@ -65,7 +65,7 @@ const COVER = t('2065', '2065-SD', 'Déclaration de résultat (impôt sur les so
 
 const VEHICLES_54_BIS = t('54-bis', 'CGI art. 54 bis', 'État des véhicules de tourisme (s\'il est dû)', 'page', [], '/impot-societes/vehicules', 'Joint à la déclaration de résultat quand un véhicule de tourisme a figuré à l\'actif ou que la société en a supporté les frais pendant l\'exercice : affectation de chacun (CGI art. 54 bis et 223, 3).')
 
-// LAW-MISSING: which DGFiP table carries each document of CGI ann. III art. 38 (forms 2033-SD, 2050-LIASSE, 2065-SD; Cgian3_38.documentsJoints lists the documents, not the tables)
+// LABELS: which DGFiP table carries each document of CGI ann. III art. 38 (forms 2033-SD, 2050-LIASSE, 2065-SD; Cgian3_38.documentsJoints lists the documents, not the tables)
 export const LIASSE_TABLES: Record<CorporateTaxRegime, readonly LiasseTableDef[]> = {
   simplified: [
     COVER,

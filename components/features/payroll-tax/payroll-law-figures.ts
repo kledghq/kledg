@@ -42,7 +42,7 @@ export function payAccounts(): { staff: string; exploitant: string } {
 
 /** Thresholds of the 2501 payments (CGI ann. III art. 369, 1) for the payments of `year`. */
 export function paymentFrequencyFigures(year: number) {
-  // LAW-MISSING: a parameter function giving the thresholds of ann. III art. 369, 1 (4 000 € and 10 000 €); Cgian3_369.periodiciteVersements gives them whatever the tax of the year before
+  // Cgian3_369.periodiciteVersements gives the thresholds whatever the tax of the year before
   const asOf = `${year}-01-01`
   if (textInForce(Cgian3_369, asOf) === null) return null
   const r = Cgian3_369.periodiciteVersements({ dateAppreciationIn: date(asOf), taxeAnneePrecedenteIn: money(0) })
@@ -81,10 +81,7 @@ export function vatGroupShareBp(asOf: string): number | null {
 
 /** Reduction of the base of the CSG on pay (CSS art. L136-2, I), in basis points, for the pay of `year`: what the base of the taxe sur les salaires leaves out. */
 export function csgReductionBp(year: number): number | null {
-  // LAW-MISSING: a result giving the reduction rate of CSS art. L136-2, I (1,75 %); read here from assietteCsg on a pay far below the ceiling of the reduced part
-  const payCents = 1_000_000
   const asOf = `${year}-12-31`
   if (!textInForce(Securite_sociale_l136_2, asOf)) return null
-  const r = Securite_sociale_l136_2.assietteCsg({ dateAppreciationIn: date(asOf), revenusAvecReductionIn: money(payCents), revenusSansReductionIn: money(0), plafondIn: money(payCents * 100) })
-  return Math.round((cents(r.reduction) * 10_000) / payCents)
+  return Math.round(percentOf4(Securite_sociale_l136_2.parametresReduction({ dateAppreciationIn: date(asOf) }).taux) * 100)
 }

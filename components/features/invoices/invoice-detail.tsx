@@ -231,7 +231,7 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
     }
   }
   const listUrl = `/${companyId}/invoices/${sale ? 'sales' : 'purchases'}`
-  // LAW-MISSING: invoice type codes (381 credit note, 386 deposit invoice), UNTDID 1001 code list of EN 16931
+  // SPEC: invoice type codes (381 credit note, 386 deposit invoice), UNTDID 1001 code list of EN 16931
   const kind = invoice.typeCode === '381' ? 'Avoir' : invoice.typeCode === '386' ? 'Facture d’acompte' : 'Facture'
   const name = invoice.number ? `${kind.toLowerCase()} ${invoice.number}` : `${kind.toLowerCase()} en brouillon`
   const writeOff = invoice.writeOff ?? null

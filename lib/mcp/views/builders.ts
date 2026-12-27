@@ -206,7 +206,7 @@ export function incomeStatementStatement(ctx: StatementContext, current: IncomeS
 function pcgClassTitle(key: string): string {
   const label = PCG_CLASSES.get(Number(key))
   if (label) return `Classe ${key}\u00a0: ${label.toLowerCase()}`
-  // LAW-MISSING: label of class 8 (comptes spéciaux), PCG art. 1111-1 (not in the list of accounts of @kledg/law)
+  // LABELS: label of class 8 (comptes spéciaux), PCG art. 1111-1 (not in the list of accounts of @kledg/law)
   if (key === '8') return 'Classe 8\u00a0: comptes spéciaux'
   return `Classe ${key}`
 }

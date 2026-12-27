@@ -29,5 +29,5 @@ export const MENTION_SOURCES = {
  * says when it is due ('liquidation') but not its words; Kledg writes
  * "société en liquidation" after the identity.
  */
-// LAW-MISSING: the words of the mention of a company in liquidation on its papers (C. com. art. R123-237, 4°, LEGIARTI000045710304; expected from businessPapersMentions as a wording): provisional, "société en liquidation"
+// LABELS: the words of the mention of a company in liquidation on its papers (C. com. art. R123-237, 4°, LEGIARTI000045710304; expected from businessPapersMentions as a wording): provisional, "société en liquidation"
 export const LIQUIDATION_MENTION = 'société en liquidation'

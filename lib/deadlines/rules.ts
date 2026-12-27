@@ -112,10 +112,11 @@ import { listed, pcgCitation } from '@/lib/accounting/pcg-labels'
 import { heldTextSource, nearestTextSource, textSources, type TextSource } from '@/lib/law/text-source'
 import { LEGIFRANCE } from '@/lib/law/unheld-texts'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
-import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
+import { nonResidentThresholdWording } from '@/lib/invoices/non-resident-withholding'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
-import { BOI_LOANS, CGI_242_TER, CGI_ANN3_49B, CGI_ANN4_23L, loanContractThreshold } from '@/lib/loans/law-missing'
+import { BOI_LOANS, CGI_242_TER, CGI_ANN3_49B, CGI_ANN4_23L } from '@/lib/loans/law-missing'
+import { loanContractThreshold } from '@/lib/loans/rules'
 import { BOI_DECLOYER_EXTENSION, BOI_TDFC_DECLOYER, CGI_1498_BIS, CGI_ANN4_121_DC } from '@/lib/premises/law-missing'
 import { CSS_L243_15 } from '@/lib/vigilance/law-missing'
 import { vigilanceSummaryFigures } from '@/lib/vigilance/rules'
@@ -901,7 +902,7 @@ export const RULES = {
     id: '2062',
     category: 'liasse',
     form: '2062',
-    summary: `La société qui emprunte sans intermédiaire déclare chaque contrat de prêt conclu dans l'année civile (date, montant, durée, taux, prêteur) sur la déclaration 2062, avec sa déclaration de résultat, pour les contrats de l'année précédente. Sont dispensés les prêts d'un établissement de crédit et ceux de ${euros(loanContractThreshold({ concludedOn: toIsoDateUtc(todayUtc()) }).thresholdCents)} de principal au plus, sauf si plusieurs contrats de l'année dépassent ensemble ce montant. Le compte courant d'un associé se déclare une fois, à son ouverture. Kledg l'affiche quand le registre des prêts le rend dû, ou quand les écritures montrent un prêt que le registre ne dit pas ; la page Emprunts le prépare.`,
+    summary: `La société qui emprunte sans intermédiaire déclare chaque contrat de prêt conclu dans l'année civile (date, montant, durée, taux, prêteur) sur la déclaration 2062, avec sa déclaration de résultat, pour les contrats de l'année précédente. Sont dispensés les prêts d'un établissement de crédit et ceux de ${euros(loanContractThreshold(toIsoDateUtc(todayUtc())).thresholdCents ?? 0)} de principal au plus, sauf si plusieurs contrats de l'année dépassent ensemble ce montant. Le compte courant d'un associé se déclare une fois, à son ouverture. Kledg l'affiche quand le registre des prêts le rend dû, ou quand les écritures montrent un prêt que le registre ne dit pas ; la page Emprunts le prépare.`,
     sources: [CGI_242_TER, CGI_ANN3_49B, CGI_ANN4_23L, BOI_LOANS('§ 180 à 230')],
   },
   decloyer: {
@@ -1061,7 +1062,7 @@ export const RULES = {
     category: 'is',
     form: '2494-SD',
     summary:
-      `La société qui paie une personne ou une société sans établissement en France pour des prestations utilisées en France, des redevances (licences, logiciels) ou des prestations artistiques ou sportives retient l'impôt à la source, sauf convention fiscale qui l'écarte. Elle déclare les retenues sur la 2494-SD et les verse au plus tard le ${Number(WITHHOLDING_2494.dueDate.slice(8))} du mois qui suit le trimestre civil du paiement${WITHHOLDING_2494.byTransfer ? ', par virement au Trésor' : ''}, sauf si la retenue du mois pour un bénéficiaire ne dépasse pas ${NON_RESIDENT_THRESHOLD_WORDING}. Kledg compte les retenues comptabilisées sur les factures des fournisseurs dont la fiche demande la retenue, et celles des bulletins de paie des salariés et du président domiciliés fiscalement hors de France (CGI, art. 182 A).`,
+      `La société qui paie une personne ou une société sans établissement en France pour des prestations utilisées en France, des redevances (licences, logiciels) ou des prestations artistiques ou sportives retient l'impôt à la source, sauf convention fiscale qui l'écarte. Elle déclare les retenues sur la 2494-SD et les verse au plus tard le ${Number(WITHHOLDING_2494.dueDate.slice(8))} du mois qui suit le trimestre civil du paiement${WITHHOLDING_2494.byTransfer ? ', par virement au Trésor' : ''}, sauf si la retenue du mois pour un bénéficiaire ne dépasse pas ${nonResidentThresholdWording(toIsoDateUtc(todayUtc()))}. Kledg compte les retenues comptabilisées sur les factures des fournisseurs dont la fiche demande la retenue, et celles des bulletins de paie des salariés et du président domiciliés fiscalement hors de France (CGI, art. 182 A).`,
     sources: WITHHOLDING_2494_SOURCES,
   },
   'retenue-2494-bis': {

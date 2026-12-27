@@ -17,7 +17,7 @@ export const ELECTRONIC_MEANS_SOURCES: TextSource[] = [
   { label: 'CGI, art. 1695 quater', url: `${ARTICLE}LEGIARTI000025170086` },
 ]
 
-// LAW-MISSING: the returns a company at the corporate tax files online (CGI art. 1649 quater B quater; expected from kledghq/law as "electronicFilingRequired"): provisional, the DGFiP returns of the calendar (VAT, results, 2067, 2062, DAS2, DECLOYER, CVAE, taxe sur les salaires, 2777, IFU)
+// LAW-MISSING: the returns a company at the corporate tax files online. Cgi_1649_quater_b_quater.declarationElectronique holds IS, VAT to 2026, CVAE, taxe sur les salaires and 2777, but not the VAT returns from 2027 (CIBS) nor the 2062, 2067, DAS2, DECLOYER and IFU (other articles): a partial call would drop them. Provisional, the DGFiP returns of the calendar (VAT, results, 2067, 2062, DAS2, DECLOYER, CVAE, taxe sur les salaires, 2777, IFU)
 export const ELECTRONIC_FILING_RULES: ReadonlySet<string> = new Set([
   'tva-ca3',
   'tva-ca12',
@@ -35,7 +35,7 @@ export const ELECTRONIC_FILING_RULES: ReadonlySet<string> = new Set([
   'dividendes-ifu',
 ])
 
-// LAW-MISSING: the taxes a company at the corporate tax pays by télérèglement or direct debit (CGI art. 1681 septies, 1695 quater, 1681 sexies; expected from kledghq/law as "electronicPaymentRequired"): provisional, VAT, IS, CVAE, CFE, taxe sur les salaires, prélèvement 2777
+// LAW-MISSING: the taxes a company at the corporate tax pays by télérèglement or direct debit. Cgi_1681_septies.telereglement and Cgi_1695_quater.telereglement hold IS, taxe sur les salaires, CVAE, CFE, prélèvements and VAT, but not the VAT from 2027 (CIBS) nor CGI art. 1681 sexies: a partial call would drop them. Provisional, VAT, IS, CVAE, CFE, taxe sur les salaires, prélèvement 2777
 export const ELECTRONIC_PAYMENT_RULES: ReadonlySet<string> = new Set([
   'tva-ca3',
   'tva-ca12',

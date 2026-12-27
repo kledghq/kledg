@@ -40,7 +40,7 @@ const vatAccount = (taxe: Pcg_1214_44.Taxe) => {
 }
 const FIXED_ASSET_VAT = vatAccount(Pcg_1214_44.Taxe.DeductibleSurImmobilisations(UNIT))
 const OTHER_VAT = vatAccount(Pcg_1214_44.Taxe.DeductibleSurAutresBiensEtServices(UNIT))
-// LAW-MISSING: accounts of the VAT regularisation postings (758 produits divers de gestion courante, 6352 taxes sur le
+// PRODUCT: accounts of the VAT regularisation postings (758 produits divers de gestion courante, 6352 taxes sur le
 // chiffre d'affaires non récupérables, 658 charges diverses de gestion courante), PCG list art. 1121-1: @kledg/law gives
 // no posting scheme for a deduction regularisation.
 const EXTRA_DEDUCTION_INCOME = '758'

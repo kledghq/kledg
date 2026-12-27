@@ -102,7 +102,7 @@ export const DISPOSAL_ACCOUNTS = {
  */
 export const INSURANCE_TOTAL_LOSS_ACCOUNT = chartAccount(listed(Pcg_1222_75.produitDeGestion({ produitIn: Pcg_1222_75.Produit.IndemniteDestructionTotaleOuVol(UNIT) }).compte))
 
-// LAW-MISSING: the account of the receivable on the insurer for an indemnity of total destruction or theft (art. 1222-75 names no counterpart; Kledg uses 462 as for a disposal price), PCG art. 1222-75
+// PRODUCT: the account of the receivable on the insurer for an indemnity of total destruction or theft (art. 1222-75 names no counterpart; Kledg uses 462 as for a disposal price), PCG art. 1222-75
 const INSURANCE_RECEIVABLE = DISPOSAL_ACCOUNTS.receivable
 
 /** Accounts of the exit entry of titres de participation (PCG art. 1214-46: `Pcg_1214_46.cession` of @kledg/law, financial assets). */

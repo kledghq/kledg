@@ -385,13 +385,13 @@ export function eInvoiceDataOn(asOf: string): {
  * interest rate). The amount of the fixed indemnity comes from
  * Ccom_l441_9.mentionsDeReglement, Ccom_d441_5.indemniteForfaitaire of @kledg/law.
  */
-// LAW-MISSING: wording of the default late payment penalty rate on an invoice (C. com. L441-10, II; Ccom_l441_10.tauxPenalitesRetard gives the rate, Ccom_l441_9.mentionsDeReglement, Ccom_d441_5.indemniteForfaitaire the indemnity, neither the sentence): provisional "taux de la BCE majoré de N points"
+// LABELS: wording of the default late payment penalty rate on an invoice (C. com. L441-10, II; Ccom_l441_10.tauxPenalitesRetard gives the rate, Ccom_l441_9.mentionsDeReglement, Ccom_d441_5.indemniteForfaitaire the indemnity, neither the sentence): provisional "taux de la BCE majoré de N points"
 export function latePaymentPenaltyMention(marginPoints: number): string {
   return `Pénalités de retard : taux d’intérêt appliqué par la Banque centrale européenne à son opération de refinancement la plus récente, majoré de ${String(marginPoints).replace('.', ',')} points (C. com. art. L. 441-10).`
 }
 
 /** The mention of the early payment discount (C. com. L441-9, I): none is granted unless the company says otherwise. */
-// LAW-MISSING: wording of the early payment discount terms (C. com. L441-9, I): provisional "Pas d’escompte pour paiement anticipé"
+// LABELS: wording of the early payment discount terms (C. com. L441-9, I): provisional "Pas d’escompte pour paiement anticipé"
 export const NO_DISCOUNT_MENTION = 'Pas d’escompte pour paiement anticipé.'
 
 // ------------------------------------------------------------ formats

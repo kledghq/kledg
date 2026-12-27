@@ -424,11 +424,11 @@ export function invoiceSides(direction: 'SALE' | 'PURCHASE', creditNote: boolean
   const reversed = (purchaseSide: Side): Side => ((purchaseSide === 'debit') !== swap ? 'debit' : 'credit')
   if (direction === 'PURCHASE') {
     const law = Pcg_1214_40.sensDesLignes({ natureIn: fixedAsset ? Pcg_1214_40.NatureDeLAchat.ImmobilisationCorporelle(UNIT) : Pcg_1214_40.NatureDeLAchat.BiensOuServices(UNIT), avoirIn: creditNote })
-    // LAW-MISSING: the sides of a credit note received on a fixed asset (401/404 and class 2), and of the recoverable taxes of any credit note received: PCG art. 1214-40 gives none (sensDesLignes answers Absent); Kledg reverses those of the invoice
+    // PRODUCT: the sides of a credit note received on a fixed asset (401/404 and class 2), and of the recoverable taxes of any credit note received: PCG art. 1214-40 gives none (sensDesLignes answers Absent); Kledg reverses those of the invoice
     return { tiers: optionalSideOf(law.sensDuCompteFournisseur) ?? reversed('credit'), counterpart: optionalSideOf(law.sensDeLaContrepartie) ?? reversed('debit'), taxes: optionalSideOf(law.sensDesTaxesRecuperables) ?? reversed('debit') }
   }
   const law = Pcg_1214_41.sensDesLignes({ avoirIn: creditNote })
-  // LAW-MISSING: the side of the collected taxes of a credit note issued: PCG art. 1214-41 gives none (sensDesLignes answers Absent); Kledg debits them, reversing the invoice
+  // PRODUCT: the side of the collected taxes of a credit note issued: PCG art. 1214-41 gives none (sensDesLignes answers Absent); Kledg debits them, reversing the invoice
   return { tiers: law.sensDuCompteClient.tag === 'Debit' ? 'debit' : 'credit', counterpart: law.sensDesVentes.tag === 'Debit' ? 'debit' : 'credit', taxes: optionalSideOf(law.sensDesTaxesCollectees) ?? reversed('debit') }
 }
 

@@ -192,7 +192,7 @@ function firstIsPeriodText(created: string | null, firstClosing: string): string
     : `Pour une société à l'impôt sur les sociétés, la première période d'imposition se termine avec le premier exercice, au plus tard le ${formatIsoDateFr(firstPeriodEnd)} (${source}).`
 }
 
-// LAW-MISSING: the DGFiP tables carrying the documents of each regime (2033-A to 2033-G under the régime simplifié,
+// LABELS: the DGFiP tables carrying the documents of each regime (2033-A to 2033-G under the régime simplifié,
 // 2050 to 2059-G under the réel normal): DGFiP practice, not in CGI ann. III art. 38 (Cgian3_38.documentsJoints lists the documents)
 const LIASSE_TABLES = { simplified: '2033', normal: '2050 à 2059' } as const
 

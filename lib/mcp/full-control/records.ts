@@ -602,7 +602,7 @@ const manageDepreciationRecordTool = fullControlTool({
   audit: ({ action, fixedAssetId, recordId }) => ({ action, fixedAssetId, recordId }),
 })
 
-// LAW-MISSING: the asset accounts that may leave (classes 20 to 23 and 266 Autres formes de participation), PCG art. 1121-1 list of accounts; 261 comes from Pcg_1121_1.compteDuRole (lib/mcp/law-copy.ts)
+// PRODUCT: the asset accounts that may leave (classes 20 to 23 and 266 Autres formes de participation), PCG art. 1121-1 list of accounts; 261 comes from Pcg_1121_1.compteDuRole (lib/mcp/law-copy.ts)
 const recordDisposalTool = fullControlTool({
   name: 'record_fixed_asset_disposal',
   title: "Enregistrer la sortie d'une immobilisation",

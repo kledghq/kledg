@@ -218,11 +218,11 @@ function recordsOf(form: 'SARL' | 'EURL' | 'SA', asOf: string): Pick<ApprovalReg
   const d = date(asOf)
   const held =
     form === 'SARL' ? textInForce(Ccom_r223_24, asOf) && textInForce(Ccom_r221_3, asOf) : form === 'EURL' ? textInForce(Ccom_r223_26, asOf) : textInForce(Ccom_r225_106, asOf) && textInForce(Ccom_r225_95, asOf)
+  // R221-3, R223-24, R223-26 and R225-106 from 2019, R225-95 from 2018-03-03: before, a notice instead of the register
   if (!held) {
-    // LAW-MISSING: the register and the attendance sheet before the versions @kledg/law holds (R221-3 and R223-26 from 2020, R225-106 from 2019-11-04, R225-95 from 2018-03-03), C. com. R223-24, R221-3, R223-26, R225-106, R225-95
-    if (form === 'SARL') return { registerText: 'Registre des procès-verbaux des décisions des associés, coté et paraphé, tenu au siège.', attendanceSheet: 'meeting_only' }
-    if (form === 'EURL') return { registerText: "Registre des décisions de l'associé unique, coté et paraphé, tenu au siège.", attendanceSheet: 'none' }
-    return { registerText: 'Registre spécial des procès-verbaux des assemblées, tenu au siège.', attendanceSheet: 'required' }
+    const articles = form === 'SARL' ? 'des articles R. 221-3 et R. 223-24 du Code de commerce' : form === 'EURL' ? "de l'article R. 223-26 du Code de commerce" : 'des articles R. 225-95 et R. 225-106 du Code de commerce'
+    // PRODUCT: the attendance sheet of each form when the articles are not held (an assembly of a SARL, none for an EURL, the sheet of an SA)
+    return { registerText: `Kledg ne connaît pas la rédaction ${articles} en vigueur le ${asOf}\u00a0: vérifiez la tenue du registre.`, attendanceSheet: form === 'SARL' ? 'meeting_only' : form === 'EURL' ? 'none' : 'required' }
   }
   if (form === 'EURL') {
     const numbered = Ccom_r223_26.registre({ dateAppreciationIn: d }).coteEtParaphe ? ', coté et paraphé' : ''
@@ -443,16 +443,11 @@ const regimes = (asOf: string, closing: string): Record<ApprovalForm, () => Omit
       sole: false,
       officerTitle: { singular: 'gérant', plural: 'cogérants' },
       holderWord: SARL_HOLDERS,
-      // LAW-MISSING: the deciding body and the majority of a société civile (C. civ. 1852, 1853), no module says it
+      // LABELS: the deciding body of a société civile (C. civ. 1852); the majority is the one of the statuts, unanimity when they fix none (Civil_1852.decisionCollective)
       decidingBody: "l'assemblée des associés",
       decisionModes: collectiveModes('SCI', asOf),
       majority: 'statutes',
-      // LAW-MISSING: SCI convocation by registered letter fifteen days before with the agenda, décret n° 78-704 art. 40 and 41
-      convocation: {
-        minDays: 15,
-        how: "Lettre recommandée au moins quinze jours avant l'assemblée, avec l'ordre du jour ; le texte des résolutions et les documents sont adressés dans le même délai.",
-        sources: [SOURCES.D78_704],
-      },
+      convocation: convocationOf('SCI', asOf),
       register: { text: 'Registre des procès-verbaux des décisions des associés.', sources: [SOURCES.D78_704] },
       managementReport: civilManagementReport(asOf),
       // A société civile files no accounts: Ccom_l232_23.depotSelonLaForme names no article for it (L232-21 to L232-23 cover the commercial forms only)
