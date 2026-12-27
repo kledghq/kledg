@@ -22,13 +22,13 @@
  * - legal person established in France: nothing withheld (the dividend
  *   enters its own result).
  *
- * The 2777 adds up the payments of a month (Rcm2777_2026_declaration, Cgi_1671_c),
+ * The 2777 adds up the payments of a month (Rcm2777_declaration, Cgi_1671_c),
  * the retenue of non-residents on the lines of cadre 7 (HE, HK at the rate
  * of art. 187, 1; HF, HA at the 75 % of art. 187, 2; a conventional line
  * for any other rate entered);
  * it is filed and paid by the company (Kledg prepares it, never sends it).
  * The IFU lists, per beneficiary, what was paid and withheld in the year
- * (ifuObligationOf, Ifu2561_2026_feuillet; CGI art. 242 ter).
+ * (ifuObligationOf, Ifu2561_feuillet; CGI art. 242 ter).
  */
 
 import * as Cgi_158 from '@kledg/law/Cgi_158'
@@ -37,17 +37,20 @@ import { date, isoDate, UNIT, cents, decimal, money, textInForce } from '@kledg/
 import * as Cgi119Bis from '@kledg/law/Cgi_119_bis'
 import * as Cgi1671C from '@kledg/law/Cgi_1671_c'
 import * as Cgi187 from '@kledg/law/Cgi_187'
-import * as Ifu2561_2026 from '@kledg/law/Ifu2561_2026_feuillet'
-import * as Rcm2777_2026 from '@kledg/law/Rcm2777_2026_declaration'
+import * as Ifu2561 from '@kledg/law/Ifu2561_feuillet'
+import * as Ifu2561Types from '@kledg/law/Ifu2561_feuillet_types'
+import * as Rcm2777 from '@kledg/law/Rcm2777_declaration'
+import * as Rcm2777Types from '@kledg/law/Rcm2777_declaration_types'
+import { millesimeIn } from '@/lib/law/millesime'
 import { percentOf4 } from '@/lib/law/numbers'
 import { textSource, textSources, type TextSource } from '@/lib/law/text-source'
-import { dividendSocialLeviesOf, dividendWithholdingOf, FORM_2561_SOURCES, FORM_2777_SOURCES, ifuObligationOf } from './law'
+import { dividendSocialLeviesOf, dividendWithholdingOf, form2561Sources, form2777Sources, holds2561, holds2777, ifuObligationOf } from './law'
 import { millesimeWarning, nearestHeldMillesime } from '@/lib/forms/millesime'
 import { LawNotHeldError } from '@/lib/corporate-tax/rules'
 import { form2777LineLabels, ifuZoneLabels, TREATY_FORMS, type Form2777LineCode, type IfuZone } from './law-missing'
 
 /** A line at a rate of the 2777-SD (cadres 6 and 7). */
-type Form2777RateLine = keyof typeof Rcm2777_2026.LigneATaux
+type Form2777RateLine = keyof typeof Rcm2777Types.LigneATaux
 
 export const BENEFICIARY_KINDS = ['natural', 'legal'] as const
 export type BeneficiaryKind = (typeof BENEFICIARY_KINDS)[number]
@@ -291,7 +294,7 @@ function formMillesime(wanted: number, held: (millesime: number) => boolean, for
 }
 
 export interface Form2777Line {
-  /** Code of the line on the form (Rcm2777_2026_declaration.declaration of @kledg/law); `conventional` for a line of cadre 7 at a conventional rate, printed without a code. */
+  /** Code of the line on the form (Rcm2777_declaration.declaration of @kledg/law); `conventional` for a line of cadre 7 at a conventional rate, printed without a code. */
   code: Form2777LineCode
   label: string
   /** Base, whole euros in cents (the form is in euros). */
@@ -333,7 +336,7 @@ function cadre7Line(p: RecordedPayment, kind: BeneficiaryKind): { line: Form2777
 }
 
 /**
- * The 2777-SD of the payments of `month` (Rcm2777_2026_declaration.declaration of @kledg/law: the
+ * The 2777-SD of the payments of `month` (Rcm2777_declaration.declaration of @kledg/law: the
  * payments to natural persons domiciled in France, and the bases of the
  * retenue of non-residents on cadre 7, each base and amount rounded to the
  * euro; due the 15th of the next month, Cgi_1671_c.versement, Cgi_1678_quater.versement). Lines with
@@ -378,19 +381,19 @@ export function form2777Of(month: string, payments: readonly RecordedPayment[], 
     bases: [...bases].map(([line, baseCents]) => ({ line, baseCents })),
     conventionalWithholdings: [...conventional.values()],
   }
-  const chosen = formMillesime(Number(due.dueDate.slice(0, 4)), (m) => m in FORM_2777_SOURCES, '2777-SD')
+  const chosen = formMillesime(Number(due.dueDate.slice(0, 4)), holds2777, '2777-SD')
   if (!chosen) throw new LawNotHeldError('les lignes de la 2777-SD', due.dueDate)
-  // The millésime 2026 is the one held (FORM_2777_SOURCES)
-  const r = Rcm2777_2026.declaration({
+  const r = Rcm2777.declaration({
+    millesimeIn: millesimeIn(Rcm2777, chosen.millesime, '2777-SD'),
     moisDeclareIn: date(more.month),
-    ligneServieIn: Rcm2777_2026.Declaration2777.Mensuelle(UNIT),
+    ligneServieIn: Rcm2777Types.Declaration2777.Mensuelle(UNIT),
     paiementsIn: lawPayments.map((p, i) => ({
-      nature: Rcm2777_2026.NatureDuPaiement.RevenusDistribues(UNIT),
+      nature: Rcm2777Types.NatureDuPaiement.RevenusDistribues(UNIT),
       datePaiement: date(p.paidOn),
       basePrelevement: money(p.withholdingBaseCents, `payments[${i}].withholdingBaseCents`),
       baseContributions: money(p.socialLeviesBaseCents, `payments[${i}].socialLeviesBaseCents`),
     })),
-    basesIn: more.bases.map((b, i) => ({ ligne: Rcm2777_2026.LigneATaux[b.line](UNIT), base: money(b.baseCents, `bases[${i}].baseCents`) })),
+    basesIn: more.bases.map((b, i) => ({ ligne: Rcm2777Types.LigneATaux[b.line](UNIT), base: money(b.baseCents, `bases[${i}].baseCents`) })),
     cadre5In: [],
     retenuesConventionnellesIn: more.conventionalWithholdings.map((w, i) => ({ personnePhysique: w.naturalPerson, taux: decimal(`${w.rateBasisPoints}/10000`), base: money(w.baseCents, `conventionalWithholdings[${i}].baseCents`) })),
     montantHlIn: money(0),
@@ -411,7 +414,7 @@ export function form2777Of(month: string, payments: readonly RecordedPayment[], 
     verseAbcIn: money(0),
     verseAbdIn: money(0),
     creditTcIn: money(0),
-    demandeIn: Rcm2777_2026.DemandeSurCredit.AucuneDemande(UNIT),
+    demandeIn: Rcm2777Types.DemandeSurCredit.AucuneDemande(UNIT),
   })
   const form = {
     AB: { baseCents: cents(r.baseAb), amountCents: cents(r.ligneAb) },
@@ -448,7 +451,7 @@ export function form2777Of(month: string, payments: readonly RecordedPayment[], 
       nonResidentCents,
     },
     paymentIds: withheld.map((p) => p.id),
-    sources: [...due.sources, ...FORM_2777_SOURCES[chosen.millesime]],
+    sources: [...due.sources, ...form2777Sources(chosen.millesime)],
   }
 }
 
@@ -459,7 +462,7 @@ export function form2777Months(payments: readonly RecordedPayment[], kinds: Bene
 }
 
 export interface IfuBox {
-  /** Zone of the IFU (Ifu2561_2026_feuillet.feuillet of @kledg/law). */
+  /** Zone of the IFU (Ifu2561_feuillet.feuillet of @kledg/law). */
   zone: IfuZone
   /** Box of the 2042 it prefills; null for the zones of a non-resident (BN, BP). */
   box: string | null
@@ -503,7 +506,7 @@ export interface Ifu {
  * whose seat is in France and that were regularly decided are eligible to
  * the 40 % abatement (CGI art. 158, 3, 2°, Cgi_158.eligibiliteAbattement);
  * `corporateTax` says the company is at the IS. The zones of a natural
- * person domiciled in France come from Ifu2561_2026_feuillet. Null when nothing was paid
+ * person domiciled in France come from Ifu2561_feuillet. Null when nothing was paid
  * in the year, or when @kledg/law holds no rule of the IFU for it.
  */
 export function ifuOf(year: number, payments: readonly RecordedPayment[], beneficiaries: ReadonlyMap<string, DividendBeneficiary>, corporateTax: boolean): Ifu | null {
@@ -532,21 +535,22 @@ export function ifuOf(year: number, payments: readonly RecordedPayment[], benefi
     }
     records.set(identity, record)
   }
-  const chosen = formMillesime(year + 1, (m) => m in FORM_2561_SOURCES, '2561')
+  const chosen = formMillesime(year + 1, holds2561, '2561')
   const zones = ifuZoneLabels()
   for (const record of records.values()) {
     if (!chosen) continue
     if (!record.resident) {
-      // A beneficiary not domiciled in France: the gross in BN and the retenue operated (social levies excluded, 0 when exempted) in BP (the millésime 2026 held, FORM_2561_SOURCES)
-      const law = Ifu2561_2026.zonesDuNonResident({ paiementsIn: record.payments.map((p, i) => ({ montantBrut: money(p.grossCents, `payments[${i}].grossCents`), retenue: money(p.incomeTaxCents, `payments[${i}].incomeTaxCents`) })) })
+      // A beneficiary not domiciled in France: the gross in BN and the retenue operated (social levies excluded, 0 when exempted) in BP (the millésime chosen)
+      const law = Ifu2561.zonesDuNonResident({ millesimeIn: millesimeIn(Ifu2561, chosen.millesime, '2561'), paiementsIn: record.payments.map((p, i) => ({ montantBrut: money(p.grossCents, `payments[${i}].grossCents`), retenue: money(p.incomeTaxCents, `payments[${i}].incomeTaxCents`) })) })
       const amounts = { BN: cents(law.bn), BP: cents(law.bp) }
       record.boxes = (['BN', 'BP'] as const).map((zone) => ({ zone, box: zones[zone].box, label: zones[zone].label, amountCents: amounts[zone] })).filter((b) => b.zone === 'BN' || b.amountCents > 0)
       continue
     }
     if (record.kind !== 'natural') continue
-    const N = Ifu2561_2026.NatureDuRevenu
-    const L = Ifu2561_2026.PrelevementsSociaux
-    const law = Ifu2561_2026.zonesDuBeneficiaire({
+    const N = Ifu2561Types.NatureDuRevenu
+    const L = Ifu2561Types.PrelevementsSociaux
+    const law = Ifu2561.zonesDuBeneficiaire({
+      millesimeIn: millesimeIn(Ifu2561, chosen.millesime, '2561'),
       paiementsIn: record.payments.map((p, i) => ({
         nature: (eligible ? N.RevenusDistribuesEligibles : N.RevenusDistribuesNonEligibles)(UNIT),
         montantBrut: money(p.grossCents, `payments[${i}].grossCents`),
@@ -557,7 +561,7 @@ export function ifuOf(year: number, payments: readonly RecordedPayment[], benefi
     const amounts: Record<IfuZone, number> = { AY: cents(law.ay), AZ: cents(law.az), AR: cents(law.ar), AD: cents(law.ad), DQ: cents(law.dq), BX: cents(law.bx), BN: 0, BP: 0 }
     record.boxes = (Object.keys(amounts) as IfuZone[]).map((zone) => ({ zone, box: zones[zone].box, label: zones[zone].label, amountCents: amounts[zone] })).filter((b) => b.amountCents > 0)
   }
-  const formSources = chosen ? FORM_2561_SOURCES[chosen.millesime] : []
+  const formSources = chosen ? form2561Sources(chosen.millesime) : []
   return {
     year,
     dueDate: obligation.deadline,

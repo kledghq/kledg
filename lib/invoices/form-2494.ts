@@ -5,7 +5,7 @@
  * (artistic performances) and 182 B (fees, royalties, services used in
  * France, sports performances), page 1 the recapitulation, the due date
  * and the surcharge of a payment by cheque. The arithmetic of the form comes
- * from Ras2494_2026_declaration of @kledg/law, each page 4 line from the
+ * from Ras2494_declaration of @kledg/law, each page 4 line from the
  * withholding of Cgi_182_b or Cgi_182_a_bis (purchaseWithholdingOf,
  * non-resident-withholding.ts), each page 3 line from the tariff of
  * Cgi_182_a on the base of the payslip. Pure: form-2494.service.ts loads the quarter.
@@ -26,7 +26,9 @@
 
 import * as Cgi_182_a from '@kledg/law/Cgi_182_a'
 import * as Cgi_83 from '@kledg/law/Cgi_83'
-import * as Ras2494_2026 from '@kledg/law/Ras2494_2026_declaration'
+import * as Ras2494 from '@kledg/law/Ras2494_declaration'
+import * as Ras2494Types from '@kledg/law/Ras2494_declaration_types'
+import { formulaireOf, holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { UNIT, cents, date, decimal, integer, isoDate, money } from '@kledg/law/valeurs'
 import { percentOf4 } from '@/lib/law/numbers'
 import { textSource, type TextSource } from '@/lib/law/text-source'
@@ -92,7 +94,7 @@ export interface Form2494Quarter {
   quarter: Quarter
   start: string
   end: string
-  /** Ras2494_2026_declaration of @kledg/law; null when nothing was withheld in the quarter. */
+  /** Ras2494_declaration of @kledg/law; null when nothing was withheld in the quarter. */
   form: (Form2494 & { millesime: number; sources: TextSource[] }) | null
   /** The millésime of the year is not held: the return is not filled. */
   notHeld: { millesime: number } | null
@@ -139,7 +141,7 @@ export interface Form2494Page4Line {
   column7Cents: number
 }
 
-/** The 2494-SD as Ras2494_2026_declaration computes it. */
+/** The 2494-SD as Ras2494_declaration computes it. */
 export interface Form2494 {
   page3: Form2494Page3Line[]
   page4: Form2494Page4Line[]
@@ -153,12 +155,13 @@ export interface Form2494 {
   chequeSurchargeCents: number
 }
 
-// LAW-IN-KLEDG: the millésimes of the 2494-SD held (2026, Ras2494_2026_declaration), with the form (from its `formulaire`)
-const FORM_2494_SOURCES: Record<number, TextSource[]> = {
-  2026: [{ label: `Formulaire ${Ras2494_2026.formulaire.form} (cerfa n° ${Ras2494_2026.formulaire.cerfa}), 03-2026`, url: Ras2494_2026.formulaire.url }],
+/** The 2494-SD of the millésime (`formulaires` of Ras2494_declaration), null when @kledg/law does not hold it (`millesimesDisponibles`). */
+function form2494Sources(millesime: number): TextSource[] | null {
+  const form = holdsMillesime(Ras2494, millesime) ? formulaireOf(Ras2494.formulaires, millesime) : null
+  return form ? [{ label: `Formulaire ${form.form} (cerfa n° ${form.cerfa}), millésime ${form.millesime}`, url: form.url }] : null
 }
 
-const page3Of = (c: Ras2494_2026.ColonnesDeLaPage3): Form2494Page3Line => ({
+const page3Of = (c: Ras2494Types.ColonnesDeLaPage3): Form2494Page3Line => ({
   column3Cents: cents(c.colonne3),
   column4Cents: cents(c.colonne4),
   column6Cents: cents(c.colonne6),
@@ -168,7 +171,7 @@ const page3Of = (c: Ras2494_2026.ColonnesDeLaPage3): Form2494Page3Line => ({
   column10Cents: cents(c.colonne10),
   column11Cents: cents(c.colonne11),
 })
-const page4Of = (c: Ras2494_2026.ColonnesDeLaPage4): Form2494Page4Line => ({
+const page4Of = (c: Ras2494Types.ColonnesDeLaPage4): Form2494Page4Line => ({
   column3Cents: cents(c.colonne3),
   column4Cents: cents(c.colonne4),
   column5Percent: percentOf4(c.colonne5),
@@ -176,11 +179,12 @@ const page4Of = (c: Ras2494_2026.ColonnesDeLaPage4): Form2494Page4Line => ({
   column7Cents: cents(c.colonne7),
 })
 
-/** The 2494-SD of a quarter of `year` (millésime 2026, the one held), null when the millésime is not held. */
+/** The 2494-SD of a quarter of `year` (the millésime of the year), null when the millésime is not held. */
 function form2494Of(input: { year: number; quarter: Quarter; lines: Form2494Line[]; salaryLines: Form2494SalaryLine[]; paidByCheque?: boolean }): (Form2494 & { millesime: number; sources: TextSource[] }) | null {
-  const sources = FORM_2494_SOURCES[input.year]
+  const sources = form2494Sources(input.year)
   if (!sources) return null
-  const r = Ras2494_2026.declaration({
+  const r = Ras2494.declaration({
+    millesimeIn: millesimeIn(Ras2494, input.year, '2494-SD'),
     anneeIn: integer(input.year, 'year'),
     trimestreIn: integer(input.quarter, 'quarter'),
     lignesPage3In: input.salaryLines.map((l, i) => ({
@@ -196,7 +200,7 @@ function form2494Of(input: { year: number; quarter: Quarter; lines: Form2494Line
       base: money(l.basisCents, `lines[${i}].basisCents`),
       taux: decimal(`${Math.round(l.ratePercent * 1_000_000)}/100000000`),
       retenue: money(l.withholdingCents, `lines[${i}].withholdingCents`),
-      colonne: (l.column === 'artisticOrSports' ? Ras2494_2026.ColonneDeLaRetenue.PrestationsArtistiquesOuSportives : Ras2494_2026.ColonneDeLaRetenue.AutresRevenus)(UNIT),
+      colonne: (l.column === 'artisticOrSports' ? Ras2494Types.ColonneDeLaRetenue.PrestationsArtistiquesOuSportives : Ras2494Types.ColonneDeLaRetenue.AutresRevenus)(UNIT),
     })),
     payeParChequeIn: input.paidByCheque ?? false,
   })
