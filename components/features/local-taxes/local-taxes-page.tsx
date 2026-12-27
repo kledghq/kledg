@@ -613,7 +613,6 @@ function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; v
       <CardHeader>
         <CardTitle>{title}</CardTitle>
         <CardDescription>
-          {/* LAW-MISSING: turnover above which the maximum CVAE rate applies (50 M€), CGI art. 1586 quater, I, b (cvaeRate gives the rate rounded to the hundredth, which reaches the maximum below that turnover) */}
           Taux maximal de {cvae.maxRate} en {year}.{law?.abolishedFrom ? ` La CVAE est supprimée à partir de ${law.abolishedFrom}.` : ''} Déclaration 1330-CVAE au-delà de{' '}
           {law ? formatEuros(law.liabilityThresholdCents) : 'du seuil légal'} de chiffre d’affaires{cvae.zeroRateBelowCents === null ? '' : `, CVAE due au-delà de ${frEuros(cvae.zeroRateBelowCents)}\u00a0€`}.
         </CardDescription>
