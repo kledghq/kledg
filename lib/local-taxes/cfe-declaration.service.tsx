@@ -55,8 +55,8 @@ import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { calendarDayOf, formatIsoDateFr, todayUtc } from '@/lib/utils/date'
 import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 import { employeesOfYear1447 } from './cfe-employees'
-import { cfeDeclarationEvents, communeOf, establishmentsOn, type CfeDeclarationEvent, type CfePremises } from './establishments'
-import { BOI_CFE_DECLA, BOI_CFE_MINIMUM, cfeBaseKind, cfeDeclarationFields } from './law-missing'
+import { cfeBaseKind, cfeDeclarationEvents, communeOf, establishmentsOn, type CfeDeclarationEvent, type CfePremises } from './establishments'
+import { BOI_CFE_DECLA, BOI_CFE_MINIMUM, cfeDeclarationFields } from './law-missing'
 import { loadCfePremises } from './load-cfe-facts.service'
 import { loadLocalTaxes } from './load-local-taxes.service'
 import { LOCAL_TAX_SOURCES } from './sources'
@@ -197,6 +197,8 @@ const OCCUPATION_1447C = {
   sublease: Cfe1447c_declaration_types.Occupation.SousLocataire,
   domiciliation: Cfe1447c_declaration_types.Occupation.DomiciliationCommerciale,
   free: Cfe1447c_declaration_types.Occupation.DomiciliationGratuite,
+  // LABELS: premises lent for free have no box of their own on the 1447-C-SD: line 20, "à titre gratuit"
+  lent: Cfe1447c_declaration_types.Occupation.DomiciliationGratuite,
 } satisfies Record<CfePremises['occupancy'], unknown>
 const OCCUPATION_1447M = {
   owned: Cfe1447m_declaration_types.Occupation.Proprietaire,
@@ -204,6 +206,8 @@ const OCCUPATION_1447M = {
   sublease: Cfe1447m_declaration_types.Occupation.SousLocataire,
   domiciliation: Cfe1447m_declaration_types.Occupation.Domiciliation,
   free: Cfe1447m_declaration_types.Occupation.Domiciliation,
+  // LABELS: premises lent for free have no box of their own on the 1447-M-SD: line 23, "en domiciliation commerciale ou à titre gratuit"
+  lent: Cfe1447m_declaration_types.Occupation.Domiciliation,
 } satisfies Record<CfePremises['occupancy'], unknown>
 
 /** Lines 6 and 8 to 15 of cadre C as the modules take them (the parking places, the SCM area, the furnished letting and the reduction are not Kledg's). */
@@ -440,9 +444,9 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
   if (premises.length === 0) missing.push('Aucun local enregistré : ajoutez le bureau loué ou la domiciliation sur la page Locaux.')
   for (const e of establishments) {
     for (const p of e.premises) {
-      if (cfeBaseKind(p.occupancy) === 'rental-value' && p.surfaceM2 === null) missing.push(`Surface de ${p.label}`)
-      if (cfeBaseKind(p.occupancy) === 'rental-value' && !p.localId) missing.push(`Identifiant du local de ${p.label} (sur l’avis de taxe foncière du propriétaire ou le bail)`)
-      if (cfeBaseKind(p.occupancy) === 'rental-value' && !p.areaByUse) missing.push(`Répartition de la surface de ${p.label} par usage (cadre C, lignes 8 à 15)`)
+      if (cfeBaseKind(p.occupancy, `${year}-12-31`) === 'rental-value' && p.surfaceM2 === null) missing.push(`Surface de ${p.label}`)
+      if (cfeBaseKind(p.occupancy, `${year}-12-31`) === 'rental-value' && !p.localId) missing.push(`Identifiant du local de ${p.label} (sur l’avis de taxe foncière du propriétaire ou le bail)`)
+      if (cfeBaseKind(p.occupancy, `${year}-12-31`) === 'rental-value' && !p.areaByUse) missing.push(`Répartition de la surface de ${p.label} par usage (cadre C, lignes 8 à 15)`)
     }
   }
   if (!company.siren) missing.push('SIREN de la société')
@@ -476,9 +480,9 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
         occupancy: OCCUPANCY_LABELS[p.occupancy],
         startOn: p.startOn,
         endOn: p.endOn,
-        surface: p.surfaceM2 ? `${p.surfaceM2} m²` : cfeBaseKind(p.occupancy) === 'rental-value' ? 'à renseigner' : 'sans objet',
-        areaByUse: p.areaByUse ? areaByUseText(p.areaByUse) : cfeBaseKind(p.occupancy) === 'rental-value' ? 'à renseigner' : 'sans objet',
-        localId: p.localId ?? (cfeBaseKind(p.occupancy) === 'rental-value' ? 'à renseigner' : 'sans objet'),
+        surface: p.surfaceM2 ? `${p.surfaceM2} m²` : cfeBaseKind(p.occupancy, `${year}-12-31`) === 'rental-value' ? 'à renseigner' : 'sans objet',
+        areaByUse: p.areaByUse ? areaByUseText(p.areaByUse) : cfeBaseKind(p.occupancy, `${year}-12-31`) === 'rental-value' ? 'à renseigner' : 'sans objet',
+        localId: p.localId ?? (cfeBaseKind(p.occupancy, `${year}-12-31`) === 'rental-value' ? 'à renseigner' : 'sans objet'),
       })),
     })),
     turnover: {

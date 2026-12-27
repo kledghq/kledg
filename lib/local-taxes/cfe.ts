@@ -26,11 +26,13 @@
  */
 
 import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
-import { UNIT, cents, date, decimalOf, int, integer, isoDate, money, textInForce } from '@kledg/law/valeurs'
+import { UNIT, absent, cents, date, decimalOf, int, integer, isoDate, money, present, textInForce } from '@kledg/law/valeurs'
+import * as Cgi_1467_a from '@kledg/law/Cgi_1467_a'
 import * as Cgi_1478 from '@kledg/law/Cgi_1478'
 import * as Cgi_1647_d from '@kledg/law/Cgi_1647_d'
 import * as Cgi_1679_quinquies from '@kledg/law/Cgi_1679_quinquies'
 import { textSource } from '@/lib/law/text-source'
+import { heldScope } from '@/lib/law/held'
 import { listed } from '@/lib/accounting/pcg-labels'
 
 // PCG art. 1214-44 and the list of accounts: the CET (CFE) is charged to 63511, credited to 447.
@@ -53,6 +55,19 @@ export type CfeYearSituation =
 function yearSituationLaw(year: number, foundationYear: number) {
   const yearStart = `${year}-01-01`
   return textInForce(Cgi_1478, yearStart) ? Cgi_1478.situationAnnee({ dateAppreciationIn: date(yearStart), anneeCreationIn: integer(foundationYear, 'creationYear') }) : null
+}
+
+/**
+ * The year whose turnover places a company in a band of the minimum base for the CFE of `year` (CGI art. 1467 A,
+ * `Cgi_1467_a.periodeDeReference`): the year N-2, or the first year of activity (the year of the creation) for the two
+ * years after it (art. 1478, II). Throws LawNotHeldError before the first version held (2011).
+ */
+export function cfeReferenceYear(input: { year: number; creationYear: number | null }): number {
+  const day = `${input.year}-01-01`
+  const r = heldScope(Cgi_1467_a, 'la période de référence de la CFE (CGI, art. 1467 A)', day, () =>
+    Cgi_1467_a.periodeDeReference({ dateAppreciationIn: date(day), anneeCreationIn: input.creationYear === null ? absent : present(integer(input.creationYear, 'creationYear')) }),
+  )
+  return int(r.anneeDeReference)
 }
 
 /** The situation of `year` for a company founded in `foundationYear` (CGI art. 1478, II, @kledg/law `Cgi_1478.situationAnnee`); 'unknown' without the foundation year or a rule for the year. */

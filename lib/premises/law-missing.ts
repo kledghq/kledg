@@ -20,7 +20,7 @@ export const BOI_TDFC_DECLOYER: TextSource = { label: 'BOI-BIC-DECLA-30-60-30-10
 export const BOI_DECLOYER_EXTENSION: TextSource = { label: 'BOI-BIC-DECLA-30-20-10, § 230 (délai supplémentaire de 15 jours applicable à la DECLOYER)', url: 'https://bofip.impots.gouv.fr/bofip/2833-PGP.html/identifiant=BOI-BIC-DECLA-30-20-10-20260819' }
 
 /** How the company occupies the premises. */
-export const OCCUPANCIES = ['lease', 'sublease', 'domiciliation', 'owned', 'free'] as const
+export const OCCUPANCIES = ['lease', 'sublease', 'domiciliation', 'owned', 'free', 'lent'] as const
 export type Occupancy = (typeof OCCUPANCIES)[number]
 
 export const OCCUPANCY_LABELS: Record<Occupancy, string> = {
@@ -28,7 +28,8 @@ export const OCCUPANCY_LABELS: Record<Occupancy, string> = {
   sublease: 'Sous-locataire',
   domiciliation: 'Domiciliation (contrat de domiciliation)',
   owned: 'Propriétaire',
-  free: 'Occupation gratuite (domicile du dirigeant, mise à disposition)',
+  free: 'Domiciliation gratuite (domicile du dirigeant, société hébergeante)',
+  lent: 'Local mis à disposition gratuitement',
 }
 
 /**
