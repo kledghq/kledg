@@ -20,6 +20,7 @@ import { describe, expect, it } from 'vitest'
 import { computeDeadlines, type DeadlineInput } from '@/lib/deadlines/engine'
 import { DEFAULT_DEADLINE_SETTINGS } from '@/lib/deadlines/settings'
 import { form2777EntryLines, paymentEntryLines } from '../entry-lines'
+import { eligibleToDividendAllowance } from '../law'
 import { withholdingAccounts } from '../law-missing'
 import { form2777DueDateOf, form2777Months, form2777Of, ifuDueDateOf, ifuOf, nonResidentRateBp, paymentDeadlineOf, remainingByBeneficiary, withholdingOn, type DividendBeneficiary, type RecordedPayment } from '../rules'
 import { DistributionBodySchema, parseBeneficiaries } from '../schemas'
@@ -322,5 +323,20 @@ describe('deadlines of the calendar', () => {
     ])
     expect(list[1].note).toContain('Reste à payer')
     expect(list[1].ruleId).toBe('dividendes-paiement')
+  })
+})
+
+describe('the 40 % allowance (CGI art. 158, 3, 2°, Cgi_158.beneficiaireDeLAbattement)', () => {
+  it('opens it to a natural person domiciled in France, not to a legal person', () => {
+    expect(eligibleToDividendAllowance({ kind: 'natural', resident: true }, '2026-06-30')).toBe(true)
+    expect(eligibleToDividendAllowance({ kind: 'legal', resident: true }, '2026-06-30')).toBe(false)
+  })
+
+  it('keeps Kledg reading for a non-resident natural person while the owner decides (GAPS: the module opens it, art. 187 withholding per BOI-RPPM-RCM-30-30)', () => {
+    expect(eligibleToDividendAllowance({ kind: 'natural', resident: false }, '2026-06-30')).toBe(false)
+  })
+
+  it('throws LawNotHeldError before the first version of art. 158 held', () => {
+    expect(() => eligibleToDividendAllowance({ kind: 'natural', resident: true }, '2018-06-30')).toThrow(LawNotHeldError)
   })
 })

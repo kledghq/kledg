@@ -22,7 +22,7 @@ import * as Pcg_1214_45 from '@kledg/law/Pcg_1214_45'
 import * as Loi_2025_127_48 from '@kledg/law/Loi_2025_127_48'
 import { cents as centsOf, date, integer, money, textInForce } from '@kledg/law/valeurs'
 import * as Cgi_302_septies_a_bis from '@kledg/law/Cgi_302_septies_a_bis'
-import { eligibleToDividendAllowance } from '@/lib/corporate-tax/law-missing'
+import { eligibleToDividendAllowance } from '@/lib/dividends/law'
 import { parseBeneficiaries } from '@/lib/dividends/schemas'
 import { prisma } from '@/lib/prisma'
 import { ownedFiscalYear } from '@/lib/accounting/manage-fiscal-years.service'
@@ -421,7 +421,7 @@ async function loadDistributionsPaid(companyId: string, start: Date, end: Date):
   const payments = await prisma.dividendPayment.findMany({
     where: { companyId, paidOn: { gte: start, lte: end } },
     take: 1_000,
-    select: { beneficiaryId: true, gross: true, distribution: { select: { beneficiaries: true } } },
+    select: { beneficiaryId: true, gross: true, paidOn: true, distribution: { select: { beneficiaries: true } } },
   })
   if (payments.length === 0) return null
   let grossCents = 0
@@ -430,7 +430,7 @@ async function loadDistributionsPaid(companyId: string, start: Date, end: Date):
     const cents = parseCents(p.gross) ?? 0
     grossCents += cents
     const beneficiary = parseBeneficiaries(p.distribution.beneficiaries).find((b) => b.id === p.beneficiaryId)
-    if (beneficiary && eligibleToDividendAllowance(beneficiary)) eligibleCents += cents
+    if (beneficiary && eligibleToDividendAllowance(beneficiary, day(p.paidOn))) eligibleCents += cents
   }
   return { grossCents, eligibleCents }
 }
