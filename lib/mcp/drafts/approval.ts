@@ -60,6 +60,14 @@ const EQUITY_BELOW_HALF = [
   held(Ccom_l223_42, 'C. com. L223-42') === 'Ccoml22342_2023_03_11' ? 'C. com. L223-42, C. com. R223-37' : 'C. com. L223-42',
   held(Ccom_l225_248, 'C. com. L225-248') === 'Ccoml225248_2023_03_11' ? 'C. com. L225-248, C. com. R225-166-1' : 'C. com. L225-248',
 ].join('; ')
+// Whether sauvegarde or redressement sets the equity articles aside (last alinéa, `capitauxPropres`): an equity below half
+// the capital the articles apply to without it, and not with it; the copy of safeguardProceedings states it only then
+const setAsideBySafeguard = (capitauxPropres: typeof Ccom_l223_42.capitauxPropres | typeof Ccom_l225_248.capitauxPropres) => {
+  const read = (safeguard: boolean) =>
+    capitauxPropres({ dateAppreciationIn: date(LAW_DAY), capitauxPropresIn: money(1), capitalSocialIn: money(1_000_000), clotureExerciceConstatationIn: date(LAW_DAY), enSauvegardeOuRedressementIn: safeguard })
+  return read(false).articleApplicable && !read(true).articleApplicable
+}
+if (!setAsideBySafeguard(Ccom_l223_42.capitauxPropres) || !setAsideBySafeguard(Ccom_l225_248.capitauxPropres)) throw new Error(`C. com. L223-42, L225-248\u00a0: la sauvegarde n'écarte plus les règles des capitaux propres au ${LAW_DAY}`)
 held(Ccom_l223_30, 'C. com. L223-30')
 const SARL_AMENDMENT = 'C. com. L223-30'
 
