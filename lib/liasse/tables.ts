@@ -23,10 +23,15 @@
  */
 
 import type { Document } from '@kledg/law/Cgian3_38'
-import { formulaire as form2065 } from '@kledg/law/F2065_2026_2065'
-import { formulaire as form2033 } from '@kledg/law/F2033_2026_2033_a'
-import { formulaire as form2050 } from '@kledg/law/F2050_2026_2050'
+import { formulaires as form2065ByMillesime } from '@kledg/law/F2065_2065'
+import { formulaires as form2033ByMillesime } from '@kledg/law/F2033_2033_a'
+import { formulaires as form2050ByMillesime } from '@kledg/law/F2050_2050'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
+
+/** The forms cited, of the millésime of each (`formulaires` of the form-level modules). */
+const form2065 = form2065ByMillesime[2026]
+const form2033 = form2033ByMillesime[2026]
+const form2050 = form2050ByMillesime[2026]
 
 /** A document of CGI ann. III art. 38, as the Catala names it (Cgian3_38.Document). */
 export type ReturnDocument = Document['tag']

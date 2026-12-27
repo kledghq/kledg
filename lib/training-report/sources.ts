@@ -7,7 +7,10 @@
  * 31 May is an announcement of the administration, not a text. Pure data.
  */
 
-import { formulaire as bpfFormulaire } from '@kledg/law/Bpf_2026_cadre_c'
+import { formulaires as bpfFormulaireByMillesime } from '@kledg/law/Bpf_cadre_c'
+
+/** The forms cited, of the millésime of each (`formulaires` of the form-level modules). */
+const bpfFormulaire = bpfFormulaireByMillesime[2026]
 
 export interface TrainingReportSource {
   label: string

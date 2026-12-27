@@ -5,10 +5,16 @@
  * Pure data, usable on both sides.
  */
 
-import { formulaire as form2033B } from '@kledg/law/F2033_2026_2033_b'
-import { formulaire as form2058A } from '@kledg/law/F2050_2026_2058_a'
-import { formulaire as form2571 } from '@kledg/law/Acompte2571_2026_releve'
-import { formulaire as form2572 } from '@kledg/law/Solde2572_2026_releve'
+import { formulaires as form2033BByMillesime } from '@kledg/law/F2033_2033_b'
+import { formulaires as form2058AByMillesime } from '@kledg/law/F2050_2058_a'
+import { formulaires as form2571ByMillesime } from '@kledg/law/Acompte2571_releve'
+import { formulaires as form2572ByMillesime } from '@kledg/law/Solde2572_releve'
+
+/** The forms cited, of the millésime of each (`formulaires` of the form-level modules). */
+const form2033B = form2033BByMillesime[2026]
+const form2058A = form2058AByMillesime[2026]
+const form2571 = form2571ByMillesime[2026]
+const form2572 = form2572ByMillesime[2026]
 
 export interface CorporateTaxSource {
   label: string
