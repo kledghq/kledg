@@ -13,6 +13,7 @@
  * contract in Kledg (a payroll run elsewhere) leave the headcount unknown.
  */
 
+import { roleAccountOn } from '@/lib/accounting/pcg-labels'
 import * as Securite_sociale_r130_1 from '@kledg/law/Securite_sociale_r130_1'
 import { date, integer, textInForce } from '@kledg/law/valeurs'
 import { quantity, quantityOf } from '@/lib/law/numbers'
@@ -67,13 +68,14 @@ export function averageHeadcount(fiscalYear: { startDate: string; endDate: strin
 }
 
 /**
- * Salaries are booked in the year (a debit balance on the gross salaries,
- * 641): with no contract in Kledg, a payroll run elsewhere, and the
- * headcount is not known.
+ * Salaries are booked in the year (a balance on the account of the role
+ * RemunerationsDuPersonnel of the list in force at the closing `asOf`, 641,
+ * `compteDuRole` of PCG art. 1121-1 or 932-1): with no contract in Kledg, a
+ * payroll run elsewhere, and the headcount is not known.
  */
-// LAW-MISSING: account of the gross salaries (641, PCG art. 932-1) read to tell a payroll run outside Kledg, PCG account list
-export function salariesBookedIn(accounts: ReadonlyArray<{ code: string; debitCents: number; creditCents: number }>): boolean {
-  return accounts.some((a) => a.code.startsWith('641') && a.debitCents - a.creditCents !== 0)
+export function salariesBookedIn(accounts: ReadonlyArray<{ code: string; debitCents: number; creditCents: number }>, asOf: string): boolean {
+  const salaries = roleAccountOn('RemunerationsDuPersonnel', asOf)?.number
+  return !!salaries && accounts.some((a) => a.code.startsWith(salaries) && a.debitCents - a.creditCents !== 0)
 }
 
 /**

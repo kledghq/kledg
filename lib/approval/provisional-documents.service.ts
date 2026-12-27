@@ -48,7 +48,7 @@ export async function loadProvisionalDocumentDeadlines(companyId: string, today:
       if (error instanceof ValidationError) return null
       throw error
     }
-    return { turnoverCents, employees: employeesOn(end, { startDate: day(fy.startDate), endDate: end }, spans, salariesBookedIn(rows)) }
+    return { turnoverCents, employees: employeesOn(end, { startDate: day(fy.startDate), endDate: end }, spans, salariesBookedIn(rows, end)) }
   }
   const out: ProvisionalDocumentDeadline[] = []
   for (const [i, fy] of ended.slice(0, 2).entries()) {
