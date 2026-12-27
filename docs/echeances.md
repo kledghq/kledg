@@ -83,15 +83,20 @@ Règles (`lib/declarations/mark-declaration.service.ts`) :
 
 ### Dépôt en ligne et télérèglement
 
-Une société à l'IS dépose ses déclarations professionnelles en ligne (CGI
-art. 1649 quater B quater) et paie l'IS, la TVA, la CFE et la CVAE par
-télérèglement ou prélèvement (CGI art. 1681 septies, 1695 quater).
-`electronicMeansOf` (`lib/declarations/electronic-means.ts`) dit pour chaque
-échéance ce qui est attendu ; un dépôt ou un paiement enregistré « autre »
-affiche la majoration de 0,2 % des droits, 60 € au moins (CGI art. 1738, 1 ;
-`electronicFilingSurcharge` de `@kledg/law`). Les échéances déposées au
-greffe ne sont pas concernées. Les listes d'échéances concernées sont
-gardées dans `lib/declarations/law-missing.ts` en attendant `@kledg/law`.
+Une société à l'IS dépose ses déclarations professionnelles en ligne et paie
+ses impôts par télérèglement ou prélèvement. `electronicMeansOf`
+(`lib/declarations/electronic-means.ts`) dit pour chaque échéance ce qui est
+attendu, d'après l'article de `@kledg/law` qui l'impose le jour de
+l'échéance : CGI art. 1649 quater B quater (IS et ses annexes, dont la 2067
+et la DECLOYER, CVAE, taxe sur les salaires, 2777), la TVA par CGI art. 1649
+quater B quater jusqu'en 2026 puis CIBS art. D161-10, la DAS2 (CGI art. 89
+A), l'IFU (CGI art. 242 ter) ; pour le paiement, CGI art. 1681 septies (IS,
+CVAE, CFE, taxe sur les salaires, prélèvements), 1681 sexies (CFE par
+prélèvement) et la TVA par CGI art. 1695 quater puis CIBS art. D171-2. Aucun
+texte n'impose le dépôt en ligne de la 2062. Un dépôt ou un paiement
+enregistré « autre » affiche la majoration de 0,2 % des droits, 60 € au moins
+(CGI art. 1738, 1 ; `Cgi_1738.majorationTeleprocedure`). Les échéances
+déposées au greffe ne sont pas concernées.
 
 ### Jamais deux fois la même information
 
