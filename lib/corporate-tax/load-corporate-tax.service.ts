@@ -1431,7 +1431,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     charge,
     filing,
     notFromTheBooks: notFromTheBooks(fy.endDate),
-    sources: sourcesFor(regime),
+    sources: sourcesFor(regime, fy.endDate),
   }
   return { view, fiscalYear: fy, nextFiscalYear: nextFy }
 }

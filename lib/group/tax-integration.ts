@@ -64,20 +64,24 @@ import * as Cgi_223_i from '@kledg/law/Cgi_223_i'
 import { cents, date, decimalOf, integer, money, textInForce } from '@kledg/law/valeurs'
 import { inForce, roundToEuro, socialContributionOf } from '@/lib/corporate-tax/rules'
 import { formatCentsFr } from '@/lib/utils/money'
+import * as Cgi_235_ter_zc from '@kledg/law/Cgi_235_ter_zc'
+import * as Cgian3_46_quater_0_zf from '@kledg/law/Cgian3_46_quater_0_zf'
+import { cite, lawText, type Citation } from '@/lib/law/text-source'
+import { LEGIFRANCE } from '@/lib/law/unheld-texts'
 
 const INTEGRATION_SOURCES = {
-  cgi223A: { label: 'CGI, art. 223 A (société mère, seuil de détention, exercices, durée de l’option)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048834056' },
-  cgiAnn3: { label: 'CGI, annexe III, art. 46 quater-0 ZF (détention indirecte\u00a0: produit des taux successifs, une société détenue au seuil au moins étant tenue pour détenue en totalité)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031391602' },
-  cgi223: { label: 'CGI, art. 223 A à 223 U (régime des groupes de sociétés\u00a0: résultat d’ensemble, art. 223 B\u00a0; déficits, art. 223 C et 223 I\u00a0; cessions entre sociétés du groupe, art. 223 F)', url: 'https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069577/LEGISCTA000006162535/' },
-  cgi216: { label: 'CGI, art. 216, I, 1° (quote-part de frais et charges réduite pour les dividendes entre sociétés membres d’un groupe depuis plus d’un exercice)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048831340' },
-  cgi209: { label: 'CGI, art. 209, I (imputation des déficits et sa limite)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048847486' },
-  cgi219: { label: 'CGI, art. 219, I, b (taux réduit des PME\u00a0: chiffre d’affaires du groupe, conditions appréciées chez la société mère)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542939' },
-  cgi235terZC: { label: 'CGI, art. 235 ter ZC (contribution sociale, due par la société mère pour le groupe)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031011715' },
+  cgi223A: lawText('CGI, art. 223 A (société mère, seuil de détention, exercices, durée de l’option)', Cgi_223_a),
+  cgiAnn3: lawText('CGI, annexe III, art. 46 quater-0 ZF (détention indirecte\u00a0: produit des taux successifs, une société détenue au seuil au moins étant tenue pour détenue en totalité)', Cgian3_46_quater_0_zf),
+  cgi223: { label: 'CGI, art. 223 A à 223 U (régime des groupes de sociétés\u00a0: résultat d’ensemble, art. 223 B\u00a0; déficits, art. 223 C et 223 I\u00a0; cessions entre sociétés du groupe, art. 223 F)', url: LEGIFRANCE.cgiGroupSection },
+  cgi216: lawText('CGI, art. 216, I, 1° (quote-part de frais et charges réduite pour les dividendes entre sociétés membres d’un groupe depuis plus d’un exercice)', Cgi_216),
+  cgi209: lawText('CGI, art. 209, I (imputation des déficits et sa limite)', Cgi_209),
+  cgi219: lawText('CGI, art. 219, I, b (taux réduit des PME\u00a0: chiffre d’affaires du groupe, conditions appréciées chez la société mère)', Cgi_219),
+  cgi235terZC: lawText('CGI, art. 235 ter ZC (contribution sociale, due par la société mère pour le groupe)', Cgi_235_ter_zc),
   bofipDetention: { label: 'BOI-IS-GPE-10-20-10 (seuil de détention, directe ou indirecte par des sociétés du groupe)', url: 'https://bofip.impots.gouv.fr/bofip/5049-PGP.html/identifiant=BOI-IS-GPE-10-20-10-20210324' },
   bofipExercices: { label: 'BOI-IS-GPE-10-30 (formation du groupe, exercices de douze mois aux mêmes dates)', url: 'https://bofip.impots.gouv.fr/bofip/10058-PGP.html/identifiant=BOI-IS-GPE-10-30-50-20200415' },
   bofipDividendes: { label: 'BOI-IS-GPE-20-20-20-20 (quote-part de frais et charges des dividendes entre sociétés du groupe)', url: 'https://bofip.impots.gouv.fr/bofip/8531-PGP.html/identifiant=BOI-IS-GPE-20-20-20-20-20161005' },
   ce2025: { label: 'Conseil d’État, 13 mars 2025, n° 481538 (chiffre d’affaires du groupe pour le taux réduit)', url: 'https://www.impots.gouv.fr/actualite/taux-reduit-dimpot-sur-les-societes-le-critere-du-chiffre-daffaires-revu-pour-les' },
-} as const
+} as const satisfies Record<string, Citation>
 
 export type IntegrationSourceKey = keyof typeof INTEGRATION_SOURCES
 
@@ -282,7 +286,7 @@ const reachesThreshold = (a: Ratio, thresholdBp: number): boolean => a.n * BigIn
  * indirect holding is the product of the successive rates, but "la société
  * qui détient 95 % au moins du capital d'une autre société est considérée
  * comme détenant ce capital en totalité" (CGI, annexe III, art. 46
- * quater-0 ZF, https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031391602):
+ * quater-0 ZF, `Cgian3_46_quater_0_zf`):
  * a member, held at 95 % at least, counts as held in full, so its own
  * holdings count for their whole rate. 99,86 % x 95,13 % is read as
  * 100 % x 95,13 % = 95,13 %: a member. The rule does not serve to judge
@@ -639,6 +643,9 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
     savingCents: possible && group ? separateTotalCents - group.totalCents : 0,
     warnings,
     notice: INTEGRATION_NOTICE,
-    sources: [...used].map((id) => ({ id, ...INTEGRATION_SOURCES[id], label: sourceLabel(id, asOf) })),
+    sources: [...used].flatMap((id) => {
+      const source = cite(INTEGRATION_SOURCES[id], asOf)
+      return source ? [{ id, url: source.url, label: sourceLabel(id, asOf) }] : []
+    }),
   }
 }

@@ -33,7 +33,7 @@ import { contributionContext, fiscalYearMonths, PRODUCT_DEFAULTS, TNS_TRAINING_K
 import type { RemunerationInputs } from '../schemas'
 import { simulate, simulateScenario } from '../simulate'
 import { employeePay, tnsContributions } from '../social-contributions'
-import { REMUNERATION_SOURCES } from '../sources'
+import { REMUNERATION_SOURCES, sourcesFor } from '../sources'
 
 const k = (euros: number) => Math.round(euros * 100)
 const AS_OF = '2026-12-01'
@@ -207,21 +207,16 @@ describe('rates and rounding (GAPS 49, GAPS 137)', () => {
 })
 
 describe('article links (GAPS 50)', () => {
-  it('links each article to the version the law cites', () => {
-    const url = (module: Versioned<string>) => [textInForce(module, AS_OF)?.text?.url]
-    expect(url(Cgi_197)).toContain(REMUNERATION_SOURCES.cgi197.url)
-    expect(url(Cgi_154_quinquies)).toContain(REMUNERATION_SOURCES.cgi154quinquies.url)
-    expect(url(Cgi_223_sexies)).toContain(REMUNERATION_SOURCES.cgi223sexies.url)
-    expect(url(Travail_l6331_48)).toContain(REMUNERATION_SOURCES.ctravL6331_48.url)
-    expect(url(Securite_sociale_d633_2)).toContain(REMUNERATION_SOURCES.cssD633_2.url)
-    expect(url(Construction_et_de_l_habitation_l813_5)).toContain(REMUNERATION_SOURCES.cchL813_5.url)
-    expect(url(Securite_sociale_l137_15)).toContain(REMUNERATION_SOURCES.cssL137_15.url)
-    expect(url(General_des_collectivites_territoriales_l2333_64)).toContain(REMUNERATION_SOURCES.cgctL2333_64.url)
-    expect(url(Securite_sociale_r242_2)).toContain(REMUNERATION_SOURCES.cssR242_2.url)
+  it('cites the articles the law holds through their module, in the version in force on the last day of the year', () => {
+    const cited = sourcesFor('assimile', { year: 2026, dividendsCents: 0 }).concat(sourcesFor('tns', { year: 2026, dividendsCents: 0 }))
+    const url = (module: Versioned<string>) => textInForce(module, '2026-12-31')?.text?.url
+    for (const module of [Cgi_197, Cgi_154_quinquies, Cgi_223_sexies, Travail_l6331_48, Securite_sociale_d633_2, Construction_et_de_l_habitation_l813_5, Securite_sociale_l137_15, General_des_collectivites_territoriales_l2333_64, Securite_sociale_r242_2]) {
+      expect(cited.map((s) => s.url)).toContain(url(module))
+    }
   })
 
   it('links every article of a code to its own page, none to a whole code', () => {
-    for (const source of Object.values(REMUNERATION_SOURCES)) {
+    for (const source of sourcesFor('assimile', { year: 2026, dividendsCents: 0 }).concat(sourcesFor('tns', { year: 2026, dividendsCents: 0 }))) {
       expect(source.url).not.toContain('/codes/texte_lc/')
       if (/^(CGI|CSS|CGCT|Code)/.test(source.label) && source.url.includes('legifrance')) expect(source.url).toMatch(/\/codes\/article_lc\/LEGIARTI\d{12}$/)
     }

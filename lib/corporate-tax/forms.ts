@@ -20,6 +20,7 @@ import { releve2571Rates } from './acomptes'
 import { applyRate, carryBackCap, corporateTaxRates, inForce, largeCompanyTurnoverCents, LawNotHeldError, mulDivRound, nonProfitAcompteTurnoverCents, parentSubsidiaryNonProfitThresholds, parentSubsidiaryThresholdBp, roundTaxToEuro } from './rules'
 import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
+import { citeAll } from '@/lib/law/text-source'
 
 export const FORM_TITLES: Record<CorporateTaxRegime, string> = {
   simplified: 'Déclaration 2065-SD et tableau 2033-B-SD (régime simplifié)',
@@ -62,9 +63,10 @@ export function notFromTheBooks(asOf: string): string[] {
   ]
 }
 
-export function sourcesFor(regime: CorporateTaxRegime): CorporateTaxSource[] {
+/** The sources of the worksheet of an exercice closed on `asOf`, the articles in their version in force that day. */
+export function sourcesFor(regime: CorporateTaxRegime, asOf: string): CorporateTaxSource[] {
   const s = CORPORATE_TAX_SOURCES
-  return [
+  return citeAll(asOf, [
     regime === 'simplified' ? s.form2033 : s.form2050,
     s.form2065,
     regime === 'simplified' ? s.notice2033 : s.notice2032,
@@ -91,7 +93,7 @@ export function sourcesFor(regime: CorporateTaxRegime): CorporateTaxSource[] {
     s.cgi1668D,
     s.bofipAcomptes,
     s.bofipNewCompanies,
-  ]
+  ])
 }
 
 /** A box of form 2039-SD outside the columns (lines 15 to 20), whole euros. */
@@ -157,7 +159,7 @@ export interface CarryBackForm {
  * held by Kledg: 0. Null without the option or when the previous profit is
  * not known.
  * Sources: form and notice 2039-SD 2027; CGI art. 220 quinquies, I
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053560738);
+ * (`Cgi_220_quinquies`);
  * BOI-IS-DEF-20-10 § 180.
  */
 export function carryBackForm2039(

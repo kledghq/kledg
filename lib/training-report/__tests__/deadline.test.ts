@@ -13,6 +13,7 @@ import * as Travail_r6352_23 from '@kledg/law/Travail_r6352_23'
 import { textInForce } from '@kledg/law/valeurs'
 import { bpfDeadlineOf } from '../deadline'
 import { TRAINING_REPORT_SOURCES } from '../sources'
+import { cite } from '@/lib/law/text-source'
 import { RULES } from '@/lib/deadlines/rules'
 
 describe('bpfDeadlineOf', () => {
@@ -38,7 +39,7 @@ describe('sources of the deadline', () => {
 
   it('cite R6352-23 in the version in force, the same as the Catala rule', () => {
     expect(textInForce(Travail_r6352_23, '2026-12-13')?.text?.url).toBe(article)
-    expect(TRAINING_REPORT_SOURCES.r6352_23.url).toBe(article)
+    expect(cite(TRAINING_REPORT_SOURCES.r6352_23, '2026-12-13')?.url).toBe(article)
     expect(RULES.bpf.sources).toEqual([{ label: 'Code du travail, art. R6352-23 (bilan pédagogique et financier adressé avant le 30 avril)', url: article }])
   })
 

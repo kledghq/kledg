@@ -38,6 +38,10 @@ import * as A3310_2026_taxes from '@kledg/law/A3310_2026_taxes'
 import * as Avis3514_2015_avis from '@kledg/law/Avis3514_2015_avis'
 import * as Demande3519_2017_demande from '@kledg/law/Demande3519_2017_demande'
 import type { VatForm } from './periods'
+import * as Cgi_287 from '@kledg/law/Cgi_287'
+import * as Cgi_293_b from '@kledg/law/Cgi_293_b'
+import * as Cgian2_242_0_c from '@kledg/law/Cgian2_242_0_c'
+import { lawText, type Citation, type TextSource } from '@/lib/law/text-source'
 
 /**
  * The millésime of the forms these lines and box codes are read from: the
@@ -63,10 +67,8 @@ function codesOf<E extends { tag: string }>(lines: Record<string, (v: typeof UNI
   }))
 }
 
-export interface VatSource {
-  label: string
-  url: string
-}
+/** A source of the worksheet; an article @kledg/law holds is cited through its module (lawText), read on the last day of the period. */
+export type VatSource = TextSource
 
 export const VAT_SOURCES = {
   ca3Form: { label: `Formulaire ${Ca3_2026_cadre_a.formulaire.form} (cerfa n° ${Ca3_2026_cadre_a.formulaire.cerfa})`, url: Ca3_2026_cadre_a.formulaire.url },
@@ -85,18 +87,15 @@ export const VAT_SOURCES = {
     label: 'BOI-TVA-DECLA-20-20-30-10 (régime simplifié)',
     url: 'https://bofip.impots.gouv.fr/bofip/2418-PGP.html/identifiant=BOI-TVA-DECLA-20-20-30-10-20230118',
   },
-  cgiAnn2Art2420C: {
-    label: 'CGI, annexe II, art. 242-0 C (montant minimal d’une demande de remboursement de crédit de TVA)',
-    url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000030066036',
-  },
-  cgi287: { label: 'CGI, art. 287', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048826856' },
-  cgi293B: { label: 'CGI, art. 293 B (franchise en base)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000052488142' },
+  cgiAnn2Art2420C: lawText('CGI, annexe II, art. 242-0 C (montant minimal d’une demande de remboursement de crédit de TVA)', Cgian2_242_0_c),
+  cgi287: lawText('CGI, art. 287', Cgi_287),
+  cgi293B: lawText('CGI, art. 293 B (franchise en base)', Cgi_293_b),
   bofipFranchise: {
     label: 'BOI-TVA-DECLA-40 (franchise en base)',
     url: 'https://bofip.impots.gouv.fr/bofip/218-PGP.html/identifiant=BOI-TVA-DECLA-40-20170705',
   },
   pcg944: { label: 'PCG, art. 1214-44 (comptes de taxes sur le chiffre d’affaires)', url: 'https://www.anc.gouv.fr/normes-comptables-francaises/reglements-de-lanc' },
-} as const satisfies Record<string, VatSource>
+} as const satisfies Record<string, Citation>
 
 /**
  * The forms of the documents that go with a return (annexes.ts, imports.ts),
