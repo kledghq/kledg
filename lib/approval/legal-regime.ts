@@ -38,6 +38,7 @@ import * as Ccom_l223_27 from '@kledg/law/Ccom_l223_27'
 import * as Ccom_l223_31 from '@kledg/law/Ccom_l223_31'
 import * as Ccom_l227_1 from '@kledg/law/Ccom_l227_1'
 import * as Ccom_l227_9 from '@kledg/law/Ccom_l227_9'
+import * as Ccom_l232_10 from '@kledg/law/Ccom_l232_10'
 import * as Ccom_l232_23 from '@kledg/law/Ccom_l232_23'
 import * as Ccom_r221_3 from '@kledg/law/Ccom_r221_3'
 import * as Ccom_r223_18 from '@kledg/law/Ccom_r223_18'
@@ -51,7 +52,7 @@ import * as Civil_1853 from '@kledg/law/Civil_1853'
 import * as Civil_1856 from '@kledg/law/Civil_1856'
 import * as Decret_78_704_40 from '@kledg/law/Decret_78_704_40'
 import * as Decret_78_704_41 from '@kledg/law/Decret_78_704_41'
-import { date, integer, isoDate, textInForce } from '@kledg/law/valeurs'
+import { date, integer, isoDate, textInForce, UNIT } from '@kledg/law/valeurs'
 import { APPROVAL_FORME, type ApprovalDeadlineForm } from './approval-deadline'
 import { SOURCES, type LegalSource } from './sources'
 
@@ -88,7 +89,7 @@ export interface ApprovalRegime {
   managementReport: 'always' | 'unless_small'
   /**
    * Filed with the greffe after approval (L232-22, L232-23); never for a
-   * société civile. The deadline, and whether filing is due on the day,
+   * société civile (no article, `AucunArticle`). The deadline, and whether filing is due on the day,
    * come from @kledg/law (Ccom_l232_23.depotSelonLaForme, lib/deadlines/engine.ts); this
    * flag tells the screen which documents to show.
    */
@@ -104,21 +105,27 @@ export interface ApprovalRegime {
 }
 
 /**
- * Whether the approved accounts are filed with the greffe, read on the
- * approval day (the deadline itself is computed from that day,
- * lib/deadlines/engine.ts). A société civile is under none of these
- * articles (SCI below).
+ * Whether the approved accounts of the form are filed with the greffe, read
+ * on the approval day (the deadline itself is computed from that day,
+ * lib/deadlines/engine.ts), from `Ccom_l232_23.depotSelonLaForme`: L232-21
+ * (SNC), L232-22 (SARL), L232-23 (sociétés par actions). Two different
+ * answers make it false or an error:
+ * - the law names no article for the form (`AucunArticle`, a société
+ *   civile: no text makes it file its accounts): no duty, false;
+ * - the law names an article but holds no version of it on the day
+ *   (`applicable` false): Kledg does not know the rule, it throws.
  */
-/** The accounts of the form are filed (`Ccom_l232_23.depotSelonLaForme`: L232-22 SARL, L232-23 sociétés par actions); throws on a day @kledg/law holds no version of the article. */
-function filingRequired(form: ApprovalDeadlineForm, asOf: string): boolean {
+function filingRequired(form: ApprovalDeadlineForm | 'SCI', asOf: string): boolean {
   const r = Ccom_l232_23.depotSelonLaForme({
     dateAppreciationIn: date(asOf),
-    formeIn: APPROVAL_FORME[form](),
+    formeIn: form === 'SCI' ? Ccom_l232_10.FormeSociale.SocieteCivile(UNIT) : APPROVAL_FORME[form](),
     associesTousAResponsabiliteLimiteeIn: false,
     depotElectroniqueIn: false,
     titresAdmisAuxNegociationsIn: false,
     soumiseAuxInformationsDeDurabiliteIn: false,
   })
+  // No article covers the form: the law imposes no filing
+  if (r.article.tag === 'AucunArticle') return false
   if (!r.applicable) throw new Error(`Kledg ne connaît pas la règle de dépôt des comptes (C. com. art. L232-22 et L232-23) en vigueur le ${asOf}.`)
   return r.depotObligatoire
 }
@@ -448,8 +455,8 @@ const regimes = (asOf: string, closing: string): Record<ApprovalForm, () => Omit
       },
       register: { text: 'Registre des procès-verbaux des décisions des associés.', sources: [SOURCES.D78_704] },
       managementReport: civilManagementReport(asOf),
-      // A société civile files no accounts: L232-21 to L232-23 name the commercial forms only
-      filing: { required: false, sources: [] },
+      // A société civile files no accounts: Ccom_l232_23.depotSelonLaForme names no article for it (L232-21 to L232-23 cover the commercial forms only)
+      filing: { required: filingRequired('SCI', asOf), sources: [] },
       filingWorthApproval: null,
       attendanceSheet: 'meeting_only',
       regulatedAgreements: null,
