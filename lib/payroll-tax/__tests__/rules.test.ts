@@ -100,14 +100,14 @@ describe('liability and rapport (art. 231, 1; BOI-TPS-TS-20-30)', () => {
   })
 
   it('truncates the rapport to the whole percent (§80) and smooths it between 10 and 20 % (§220)', () => {
-    expect(appliedRatio(827, 1_000)).toEqual({ exactBasisPoints: 8_270, truncatedPercent: 82, appliedPercent: 82 })
-    expect(appliedRatio(137, 1_000)?.appliedPercent).toBe(6)
-    expect(appliedRatio(110, 1_000)?.appliedPercent).toBe(2)
-    expect(appliedRatio(200, 1_000)?.appliedPercent).toBe(20)
-    expect(appliedRatio(105, 1_000)?.appliedPercent).toBe(0)
-    expect(appliedRatio(50, 1_000)?.appliedPercent).toBe(0)
-    expect(appliedRatio(1_000, 1_000)?.appliedPercent).toBe(100)
-    expect(appliedRatio(1, 0)).toBeNull()
+    expect(appliedRatio(827, 1_000, '2026-12-31')).toEqual({ exactBasisPoints: 8_270, truncatedPercent: 82, appliedPercent: 82 })
+    expect(appliedRatio(137, 1_000, '2026-12-31')?.appliedPercent).toBe(6)
+    expect(appliedRatio(110, 1_000, '2026-12-31')?.appliedPercent).toBe(2)
+    expect(appliedRatio(200, 1_000, '2026-12-31')?.appliedPercent).toBe(20)
+    expect(appliedRatio(105, 1_000, '2026-12-31')?.appliedPercent).toBe(0)
+    expect(appliedRatio(50, 1_000, '2026-12-31')?.appliedPercent).toBe(0)
+    expect(appliedRatio(1_000, 1_000, '2026-12-31')?.appliedPercent).toBe(100)
+    expect(appliedRatio(1, 0, '2026-12-31')).toBeNull()
   })
 })
 
@@ -291,10 +291,10 @@ describe('member of a VAT group (GAPS 65; CGI art. 231 A)', () => {
 describe('member of a VAT group liable on its own rapport (GAPS 65; CGI art. 231, 256 C, III, 7)', () => {
   it('applies its own rapport below 10 %, without the table of 10 % to 20 %', () => {
     // 6,4 % of receipts without a right to deduct: not liable alone, so 0 by the table, but 6 % for a member.
-    const own = appliedRatio(euro(64_000), euro(1_000_000))!
+    const own = appliedRatio(euro(64_000), euro(1_000_000), '2026-12-31')!
     expect(own.appliedPercent).toBe(0)
     expect(vatGroupMemberRatioPercent(own)).toBe(6)
-    expect(vatGroupMemberRatioPercent(appliedRatio(euro(150_000), euro(1_000_000))!)).toBe(15)
+    expect(vatGroupMemberRatioPercent(appliedRatio(euro(150_000), euro(1_000_000), '2026-12-31')!)).toBe(15)
     expect(vatGroupMemberRatioPercent({ truncatedPercent: null })).toBe(0)
   })
 

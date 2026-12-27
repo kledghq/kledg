@@ -42,7 +42,7 @@ export function payAccounts(): { staff: string; exploitant: string } {
 
 /** Thresholds of the 2501 payments (CGI ann. III art. 369, 1) for the payments of `year`. */
 export function paymentFrequencyFigures(year: number) {
-  // LAW-MISSING: a parameter function giving the thresholds of ann. III art. 369, 1 (4 000 € and 10 000 €); Cgian3_369.periodiciteVersements gives them whatever the tax of the year before
+  // Cgian3_369.periodiciteVersements gives the thresholds whatever the tax of the year before
   const asOf = `${year}-01-01`
   if (textInForce(Cgian3_369, asOf) === null) return null
   const r = Cgian3_369.periodiciteVersements({ dateAppreciationIn: date(asOf), taxeAnneePrecedenteIn: money(0) })

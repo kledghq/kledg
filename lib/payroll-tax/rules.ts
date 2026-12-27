@@ -61,6 +61,7 @@
 import * as Ts2502_declaration from '@kledg/law/Ts2502_declaration'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { cents, decimal, money, UNIT, date, integer, textInForce, isoDate, absent, cents as centsOf } from '@kledg/law/valeurs'
+import { held } from '@/lib/law/held'
 import * as Cgi_1679 from '@kledg/law/Cgi_1679'
 import * as Cgi_1679_a from '@kledg/law/Cgi_1679_a'
 import * as Cgi_231 from '@kledg/law/Cgi_231'
@@ -158,13 +159,18 @@ function taxOf(cents: number, rateHundredths: number): number {
   return roundEuro(Number(exact))
 }
 
-/** The rapport in whole percent: truncated (BOI-TPS-TS-20-30 §80), then the smoothing table between 10 and 20 % (§220). */
-export function appliedRatio(nonDeductibleCents: number, totalCents: number): { exactBasisPoints: number; truncatedPercent: number; appliedPercent: number } | null {
+/**
+ * The rapport in whole percent on `asOf` (CGI art. 231, 1, `Cgi_231.rapportAdmis`):
+ * truncated to the unit, then the smoothing table between 10 and 20 %
+ * (BOI-TPS-TS-20-30 §80 and §220, which the module holds).
+ */
+export function appliedRatio(nonDeductibleCents: number, totalCents: number, asOf: string): { exactBasisPoints: number; truncatedPercent: number; appliedPercent: number } | null {
   if (totalCents <= 0) return null
-  const bp = Number((BigInt(Math.min(Math.max(nonDeductibleCents, 0), totalCents)) * BigInt(10_000)) / BigInt(totalCents))
-  const truncated = Math.floor(bp / 100)
-  const applied = truncated < 10 ? 0 : truncated <= 20 ? (truncated - 10) * 2 : truncated
-  return { exactBasisPoints: bp, truncatedPercent: truncated, appliedPercent: applied }
+  const share = Math.min(Math.max(nonDeductibleCents, 0), totalCents)
+  const bp = Number((BigInt(share) * BigInt(10_000)) / BigInt(totalCents))
+  const law = Cgi_231.rapportAdmis({ dateAppreciationIn: date(asOf), rapportIn: decimal(`${share}/${totalCents}`) })
+  held(law, 'l’article 231 du CGI', asOf)
+  return { exactBasisPoints: bp, truncatedPercent: Math.round(percentOf4(law.rapportTronque)), appliedPercent: Math.round(percentOf4(law.partDesRemunerations)) }
 }
 
 /**
