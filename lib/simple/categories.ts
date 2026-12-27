@@ -479,7 +479,7 @@ const DEFS: Def[] = [
   // Services et honoraires
   { id: 'honoraires', label: 'Honoraires (comptable, avocat, conseil)', group: 'Services et honoraires', kind: 'expense', account: '6226', vatRateBp: STANDARD, vatRule: 'standard',
     hint: 'Expert-comptable, avocat, consultant.', keywords: ['honoraires', 'comptable', 'avocat', 'conseil', 'consultant', 'notaire'], source: pcg('6226') },
-  // LAW-MISSING: VAT on the émoluments of the greffiers des tribunaux de commerce and on legal notices (services at the normal rate, CGI art. 256 and 278), none on the redevances of the INPI (CGI art. 256 B)
+  // PRODUCT: one category for the greffe, the legal notices and the INPI, whose VAT is read on the receipt: the émoluments of the greffiers and the legal notices are services at the normal rate (CGI art. 256 and 278), the redevances of the INPI bear none (CGI art. 256 B)
   // Greffe émoluments bear VAT, INPI redevances do not: the VAT shown on the receipt is deducted, none when it shows none (GAPS 151)
   { id: 'formalites', label: 'Formalités et frais juridiques', group: 'Services et honoraires', kind: 'expense', account: '6227', vatRateBp: 0, vatRule: 'detected',
     detectedNoneNote: 'Aucune TVA lue sur le justificatif (redevances de l’INPI, droits sans TVA)',
