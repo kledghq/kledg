@@ -1330,7 +1330,9 @@ describe('trade with other member states', () => {
     expect(deadline?.condition).toContain('porte sur toute l’activité')
     expect(deadline?.note).toContain('acquéreur continue la société')
     const notContinued = byId(run({ businessTransfers: [{ day: '2026-06-30', beneficiaryContinues: false }] }), 'tva-cessation:2026-06-30')
-    expect(notContinued?.note).toContain('ne calcule pas celle des stocks')
+    // Goods held at the cessation: a deemed supply taxed on their purchase value (Ordonnance_2025_1247_49.taxeDetentionALaCessation), not a VAT reversal
+    expect(notContinued?.note).toContain('livraison à soi-même, taxée sur leur prix d’achat (CGI, art. 257, II, 1, 4° et 266)')
+    expect(notContinued?.note).not.toContain('reversez')
     // A cessation recorded wins over the transfer
     const recorded = run({ company: { ...SAS, vatActivityEndedOn: '2026-09-15' }, businessTransfers: [{ day: '2026-06-30', beneficiaryContinues: true }] })
     expect(byId(recorded, 'tva-cessation:2026-06-30')).toBeUndefined()
