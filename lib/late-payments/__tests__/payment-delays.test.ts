@@ -1,6 +1,6 @@
 /**
  * The tables of the payment delays of the management report (C. com.
- * L441-14, D441-6, I; model of A441-2, annexes 4-1 and 4-2): invoices
+ * L441-14, D441-6, I; model of A441-2, annexe 4-1): invoices
  * unpaid at the closing by band of delay, their number, amount and share of
  * the purchases or turnover of the exercice. Fictitious figures.
  */

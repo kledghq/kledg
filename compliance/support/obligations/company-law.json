@@ -660,15 +660,17 @@
       "issue": "large-companies",
       "frequency": "each exercice",
       "kledg": {
-        "status": "partial",
+        "status": "supported",
         "where": [
           "lib/late-payments/payment-delays.ts",
           "lib/approval/pack.ts"
         ],
-        "note": "Both D441-6 I tables are built from the posted invoices and printed in the management report; paymentDelaysReport decides whether they are due, the presentation and the auditor attestation. The five delay bands stay local: the A441-2 annex models are not held in the law package."
+        "note": "Both D441-6 I tables are built from the posted invoices and printed in the management report; paymentDelaysReport decides whether they are due, the presentation and the auditor attestation. The delay bands of the tables and the band of each invoice come from Ccom_a441_2.tranches and trancheDeRetard (C. com. A441-2, annexe 4-1); only their printed labels stay in Kledg. Presentation II (invoices paid late during the exercice) is an option of D441-6, II that Kledg does not draw; presentation I meets the text (tests lib/late-payments/__tests__/payment-delays.test.ts)."
       },
       "law": [
-        "Ccom_d441_6.rapport"
+        "Ccom_d441_6.rapport",
+        "Ccom_a441_2.tranches",
+        "Ccom_a441_2.trancheDeRetard"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },

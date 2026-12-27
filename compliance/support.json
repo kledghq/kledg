@@ -489,6 +489,7 @@
      "CO-DIVIDENDS",
      "CO-EQUITY-HALF",
      "CO-AUDITOR",
+     "CO-PAYMENT-DELAYS",
      "CO-BENEFICIAL-OWNERS",
      "CO-SHARE-REGISTER",
      "CO-MENTIONS",
@@ -625,9 +626,7 @@
      "VAT-REVERSE-CHARGE-DOMESTIC",
      "VAT-EU-REFUND"
     ],
-    "partial": [
-     "CO-PAYMENT-DELAYS"
-    ],
+    "partial": [],
     "missing": [],
     "out-of-scope": [
      "ACC-ANTI-FRAUD",
@@ -911,6 +910,7 @@
      "CO-DIVIDENDS",
      "CO-EQUITY-HALF",
      "CO-AUDITOR",
+     "CO-PAYMENT-DELAYS",
      "CO-BENEFICIAL-OWNERS",
      "CO-SHARE-REGISTER",
      "CO-MENTIONS",
@@ -1047,9 +1047,7 @@
      "VAT-REVERSE-CHARGE-DOMESTIC",
      "VAT-EU-REFUND"
     ],
-    "partial": [
-     "CO-PAYMENT-DELAYS"
-    ],
+    "partial": [],
     "missing": [],
     "out-of-scope": [
      "ACC-ANTI-FRAUD",
@@ -1337,6 +1335,7 @@
      "CO-DIVIDENDS",
      "CO-EQUITY-HALF",
      "CO-AUDITOR",
+     "CO-PAYMENT-DELAYS",
      "CO-BENEFICIAL-OWNERS",
      "CO-MENTIONS",
      "CO-CAPITAL-PAYUP",
@@ -1473,7 +1472,6 @@
      "VAT-EU-REFUND"
     ],
     "partial": [
-     "CO-PAYMENT-DELAYS",
      "PAY-TNS-DIRECTOR",
      "PAY-TNS-DIVIDENDS"
     ],
@@ -1764,6 +1762,7 @@
      "CO-DIVIDENDS",
      "CO-EQUITY-HALF",
      "CO-AUDITOR",
+     "CO-PAYMENT-DELAYS",
      "CO-BENEFICIAL-OWNERS",
      "CO-MENTIONS",
      "CO-CAPITAL-PAYUP",
@@ -1900,7 +1899,6 @@
      "VAT-EU-REFUND"
     ],
     "partial": [
-     "CO-PAYMENT-DELAYS",
      "PAY-TNS-DIRECTOR",
      "PAY-TNS-DIVIDENDS"
     ],
@@ -2191,6 +2189,7 @@
      "CO-DIVIDENDS",
      "CO-EQUITY-HALF",
      "CO-AUDITOR",
+     "CO-PAYMENT-DELAYS",
      "CO-BENEFICIAL-OWNERS",
      "CO-MENTIONS",
      "CO-CAPITAL-PAYUP",
@@ -2292,7 +2291,6 @@
      "VAT-EU-REFUND"
     ],
     "partial": [
-     "CO-PAYMENT-DELAYS",
      "IR-BNC-BOOKS",
      "IR-FEC-BNC",
      "IR-MICRO-BOOKS",
@@ -2590,6 +2588,7 @@
      "CO-DIVIDENDS",
      "CO-EQUITY-HALF",
      "CO-AUDITOR",
+     "CO-PAYMENT-DELAYS",
      "CO-BENEFICIAL-OWNERS",
      "CO-SHARE-REGISTER",
      "CO-MENTIONS",
@@ -2727,8 +2726,7 @@
      "VAT-EU-REFUND"
     ],
     "partial": [
-     "CO-SA-GOVERNANCE",
-     "CO-PAYMENT-DELAYS"
+     "CO-SA-GOVERNANCE"
     ],
     "missing": [
      "CO-SA-FIVE-YEARS"
@@ -3018,6 +3016,7 @@
      "CO-DIVIDENDS",
      "CO-EQUITY-HALF",
      "CO-AUDITOR",
+     "CO-PAYMENT-DELAYS",
      "CO-BENEFICIAL-OWNERS",
      "CO-MENTIONS",
      "CO-CAPITAL-PAYUP",
@@ -3154,7 +3153,6 @@
      "VAT-EU-REFUND"
     ],
     "partial": [
-     "CO-PAYMENT-DELAYS",
      "PAY-TNS-DIRECTOR",
      "PAY-TNS-DIVIDENDS"
     ],
@@ -3445,6 +3443,7 @@
      "CO-DIVIDENDS",
      "CO-EQUITY-HALF",
      "CO-AUDITOR",
+     "CO-PAYMENT-DELAYS",
      "CO-BENEFICIAL-OWNERS",
      "CO-SHARE-REGISTER",
      "CO-MENTIONS",
@@ -3581,9 +3580,7 @@
      "VAT-REVERSE-CHARGE-DOMESTIC",
      "VAT-EU-REFUND"
     ],
-    "partial": [
-     "CO-PAYMENT-DELAYS"
-    ],
+    "partial": [],
     "missing": [],
     "out-of-scope": [
      "ACC-ANTI-FRAUD",
@@ -4656,6 +4653,7 @@
      "ACC-BANK-ACCOUNT",
      "CO-MANAGEMENT-REPORT",
      "CO-REGISTER",
+     "CO-PAYMENT-DELAYS",
      "CO-BENEFICIAL-OWNERS",
      "CO-MENTIONS",
      "CO-NO-LOANS-TO-DIRECTORS",
@@ -4756,7 +4754,6 @@
      "VAT-EU-REFUND"
     ],
     "partial": [
-     "CO-PAYMENT-DELAYS",
      "IR-BNC-BOOKS",
      "IR-FEC-BNC"
     ],
@@ -5043,6 +5040,7 @@
      "ACC-BANK-ACCOUNT",
      "CO-MANAGEMENT-REPORT",
      "CO-REGISTER",
+     "CO-PAYMENT-DELAYS",
      "CO-BENEFICIAL-OWNERS",
      "CO-MENTIONS",
      "CO-NO-LOANS-TO-DIRECTORS",
@@ -5143,7 +5141,6 @@
      "VAT-EU-REFUND"
     ],
     "partial": [
-     "CO-PAYMENT-DELAYS",
      "IR-BNC-BOOKS",
      "IR-FEC-BNC"
     ],
@@ -5439,6 +5436,7 @@
      "CO-DIVIDENDS",
      "CO-EQUITY-HALF",
      "CO-AUDITOR",
+     "CO-PAYMENT-DELAYS",
      "CO-BENEFICIAL-OWNERS",
      "CO-SHARE-REGISTER",
      "CO-MENTIONS",
@@ -5575,9 +5573,7 @@
      "VAT-REVERSE-CHARGE-DOMESTIC",
      "VAT-EU-REFUND"
     ],
-    "partial": [
-     "CO-PAYMENT-DELAYS"
-    ],
+    "partial": [],
     "missing": [
      "CO-APPROVAL-SCA",
      "CO-SA-FIVE-YEARS",

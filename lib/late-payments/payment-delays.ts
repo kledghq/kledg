@@ -7,8 +7,8 @@
  * them, the presentation (I), the bands, the tax basis and the reference
  * of the delays come from Ccom_d441_6.rapport
  * of @kledg/law (paymentDelaysLaw); the bands
- * themselves are those of the model of the arrêté (A441-2, annexes 4-1
- * and 4-2), which the law does not hold yet.
+ * themselves are those of the model tables of the arrêté (C. com. A441-2,
+ * annexe 4-1), from Ccom_a441_2.tranches and trancheDeRetard.
  *
  * Read from the invoices Kledg holds: posted ones (a draft has no due date
  * the books know), credit notes taken off the year's total, amounts
@@ -16,9 +16,10 @@
  * on a day Kledg does not know: it is counted apart (B of the model). Pure.
  */
 
+import * as Ccom_a441_2 from '@kledg/law/Ccom_a441_2'
 import * as Ccom_d441_6 from '@kledg/law/Ccom_d441_6'
 import * as Ccom_l441_14 from '@kledg/law/Ccom_l441_14'
-import { date } from '@kledg/law/valeurs'
+import { date, int, integer, optional } from '@kledg/law/valeurs'
 import { textSource, type TextSource } from '@/lib/law/text-source'
 
 /** What the law asks of the management report on the payment delays, on the closing day. */
@@ -61,18 +62,28 @@ export function paymentDelaysLaw(closingDay: string, certifiedAccounts: boolean,
 }
 
 /**
- * LAW-MISSING: bands of delay of the model tables, C. com. A441-2, annexes 4-1 and 4-2 (arrêté du 20 mars 2017):
- * 0 jour (indicatif), 1 à 30, 31 à 60, 61 à 90, 91 jours et plus.
+ * The id and the label Kledg prints for each band of the model tables (C. com. A441-2, annexe 4-1);
+ * which bands there are, their order and their days come from Ccom_a441_2.
  */
-export const PAYMENT_DELAY_BANDS = [
-  { id: 'd0', label: '0 jour (indicatif)', from: 0, to: 0 },
-  { id: 'd1', label: '1 à 30 jours', from: 1, to: 30 },
-  { id: 'd31', label: '31 à 60 jours', from: 31, to: 60 },
-  { id: 'd61', label: '61 à 90 jours', from: 61, to: 90 },
-  { id: 'd91', label: '91 jours et plus', from: 91, to: null },
-] as const
+const BAND_LABELS = {
+  ZeroJour: { id: 'd0', label: '0 jour (indicatif)' },
+  De1A30Jours: { id: 'd1', label: '1 à 30 jours' },
+  De31A60Jours: { id: 'd31', label: '31 à 60 jours' },
+  De61A90Jours: { id: 'd61', label: '61 à 90 jours' },
+  De91JoursEtPlus: { id: 'd91', label: '91 jours et plus' },
+} as const satisfies Record<Ccom_a441_2.Tranche['tag'], { id: string; label: string }>
 
-export type PaymentDelayBandId = (typeof PAYMENT_DELAY_BANDS)[number]['id']
+/** The bands of the model tables in force on `day`, in their order, with their first and last day (null for the last band). */
+export function paymentDelayBands(day: string) {
+  const { colonnes } = Ccom_a441_2.tranches({ dateAppreciationIn: date(day) })
+  if (colonnes.length === 0) throw new Error(`No model table of the payment delays on ${day} (C. com. A441-2)`)
+  return colonnes.map((c) => {
+    const last = optional(c.dernierJour)
+    return { ...BAND_LABELS[c.tranche.tag], from: int(c.premierJour), to: last === null ? null : int(last) }
+  })
+}
+
+export type PaymentDelayBandId = (typeof BAND_LABELS)[keyof typeof BAND_LABELS]['id']
 
 export interface DelayInvoice {
   direction: 'SALE' | 'PURCHASE'
@@ -120,9 +131,10 @@ export interface PaymentDelays {
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
 
-function bandOf(daysLate: number): PaymentDelayBandId {
-  const band = PAYMENT_DELAY_BANDS.find((b) => daysLate >= b.from && (b.to === null || daysLate <= b.to))
-  return (band ?? PAYMENT_DELAY_BANDS[PAYMENT_DELAY_BANDS.length - 1]).id
+function bandOf(daysLate: number, closingDate: string): PaymentDelayBandId {
+  const colonne = optional(Ccom_a441_2.trancheDeRetard({ dateAppreciationIn: date(closingDate), retardIn: integer(daysLate, 'daysLate') }).colonne)
+  if (colonne === null) throw new Error(`No model table of the payment delays on ${closingDate} (C. com. A441-2)`)
+  return BAND_LABELS[colonne.tranche.tag].id
 }
 
 const shareBp = (amountCents: number, totalCents: number) => (totalCents > 0 ? Math.round((amountCents * 10_000) / totalCents) : null)
@@ -130,7 +142,8 @@ const shareBp = (amountCents: number, totalCents: number) => (totalCents > 0 ? M
 function tableOf(direction: 'received' | 'issued', invoices: DelayInvoice[], startDate: string, closingDate: string): PaymentDelaysTable {
   const own = invoices.filter((i) => (direction === 'issued' ? i.direction === 'SALE' : i.direction === 'PURCHASE'))
   const yearTotalCents = own.filter((i) => i.issueDate >= startDate && i.issueDate <= closingDate).reduce((s, i) => s + (i.creditNote ? -Math.abs(i.totalInclTaxCents) : i.totalInclTaxCents), 0)
-  const sums = new Map<PaymentDelayBandId, { count: number; amountCents: number }>(PAYMENT_DELAY_BANDS.map((b) => [b.id, { count: 0, amountCents: 0 }]))
+  const bands = paymentDelayBands(closingDate)
+  const sums = new Map<PaymentDelayBandId, { count: number; amountCents: number }>(bands.map((b) => [b.id, { count: 0, amountCents: 0 }]))
   const excluded = { count: 0, amountCents: 0 }
   for (const invoice of own) {
     if (invoice.creditNote || invoice.issueDate > closingDate) continue
@@ -142,11 +155,11 @@ function tableOf(direction: 'received' | 'issued', invoices: DelayInvoice[], sta
       continue
     }
     // Days past the due date at the closing; not due yet: the indicative column of 0 day
-    const sum = sums.get(bandOf(Math.max(daysBetween(invoice.dueDate, closingDate), 0)))!
+    const sum = sums.get(bandOf(Math.max(daysBetween(invoice.dueDate, closingDate), 0), closingDate))!
     sum.count += 1
     sum.amountCents += unpaid
   }
-  const cells: PaymentDelayCell[] = PAYMENT_DELAY_BANDS.map((b) => {
+  const cells: PaymentDelayCell[] = bands.map((b) => {
     const sum = sums.get(b.id)!
     return { band: b.id, label: b.label, count: sum.count, amountCents: sum.amountCents, shareBp: shareBp(sum.amountCents, yearTotalCents) }
   })

@@ -583,7 +583,7 @@ const percentBp = (bp: number | null) => (bp === null ? '' : `${(bp / 100).toFix
 
 /**
  * One table of C. com. D441-6, I in the shape of the model of the arrêté
- * (A441-2, annexes 4-1 and 4-2): the bands of delay in columns, the number
+ * (A441-2, annexe 4-1): the bands of delay in columns, the number
  * of invoices, their amount and its share of the purchases or turnover.
  */
 function paymentDelaysBlock(table: PaymentDelaysTable): Block {
