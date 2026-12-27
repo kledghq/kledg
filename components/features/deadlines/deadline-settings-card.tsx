@@ -163,7 +163,7 @@ function franchiseOptions(today: string): Array<{ value: VatFranchiseActivity; l
   const ceilings = (activity: VatFranchiseActivity) => {
     const general = activity === 'general'
     const nothing = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
-    const at = { dateAppreciationIn: date(today), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: nothing, chiffreAffairesAnneeEnCoursIn: nothing, debutActiviteIn: absent }
+    const at = { dateAppreciationIn: date(today), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: nothing, chiffreAffairesAnneeEnCoursIn: nothing, chiffreAffairesPenultiemeAnneeIn: nothing, activiteOcculteIn: false, outreMerIn: false, debutActiviteIn: absent }
     const r = Ordonnance_2025_1247_49.franchise({ ...at, activiteIn: (general ? Cibs_l233_3.Activite.Generale : Cibs_l233_3.Activite.AvocatAuteurArtisteInterprete)(UNIT) })
     return r.code.tag !== 'AucunCode' ? { main: formatEuros(cents(r.plafondPrincipal.anneeCivilePrecedente)), secondary: formatEuros(cents(r.plafondSecondaire.anneeCivilePrecedente)) } : null
   }

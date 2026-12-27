@@ -18,6 +18,7 @@ import * as Cgi_299 from '@kledg/law/Cgi_299'
 import * as Cgi_299_quater from '@kledg/law/Cgi_299_quater'
 import * as Cgi_299_septies from '@kledg/law/Cgi_299_septies'
 import * as Cibs_a161_28 from '@kledg/law/Cibs_a161_28'
+import * as Cibs_l172_3 from '@kledg/law/Cibs_l172_3'
 import * as Cibs_d161_27 from '@kledg/law/Cibs_d161_27'
 import * as Cibs_l433_45 from '@kledg/law/Cibs_l433_45'
 import * as Cibs_l433_56 from '@kledg/law/Cibs_l433_56'
@@ -39,7 +40,6 @@ import * as Douanes_266_nonies from '@kledg/law/Douanes_266_nonies'
 import * as Douanes_266_undecies from '@kledg/law/Douanes_266_undecies'
 import { UNIT, cents, date, decimal, integer, isoDate, money, optional, textInForce, type CDate, type Decimal, type Option, decimalOf } from '@kledg/law/valeurs'
 import { textSource, textSources, versionSource, type TextSource } from '@/lib/law/text-source'
-import { CIBS_L172_3 } from '@/lib/vat-returns/law-missing'
 
 export type TgapComponent = 'waste-reception' | 'waste-transfer' | 'radioactive-metallic-waste' | 'emissions' | 'lubricants' | 'washing-products' | 'extraction-materials'
 
@@ -280,11 +280,12 @@ export function tgapInstalmentOf(input: { asOf: string; year: number; vatRegime:
 
 /**
  * How the tax on waste due on `asOf` is declared and paid (CIBS, from 1 March 2026): by instalments a decree sets
- * (L433-70, L433-103, L172-3, not held), on the common return of the period of the payer's regime (D161-27) due on
- * the day of A161-28 (`periodEnd`, its last day; `filingDay` 15 to 24 for the monthly or quarterly regime,
+ * (L433-70, L433-103), within the bounds of L172-3 (`Cibs_l172_3.bornesDesAcomptes`: twelve at most, the first from
+ * 1 January of the year before the return), on the common return of the period of the payer's regime (D161-27) due
+ * on the day of A161-28 (`periodEnd`, its last day; `filingDay` 15 to 24 for the monthly or quarterly regime,
  * `exerciceEnd` for the simplified one).
  */
-export function wasteTaxCalendarOf(input: { asOf: string; kind: 'storage' | 'thermal'; regime: CibsWasteRegime; periodEnd: string; exerciceEnd?: string; filingDay?: number }): { paidByInstalments: boolean; instalmentsByRegulation: boolean; period: 'calendar_month' | 'calendar_quarter' | 'calendar_year' | 'exercice'; dueOn: string | null; sources: TextSource[] } | null {
+export function wasteTaxCalendarOf(input: { asOf: string; kind: 'storage' | 'thermal'; regime: CibsWasteRegime; periodEnd: string; exerciceEnd?: string; filingDay?: number }): { paidByInstalments: boolean; instalmentsByRegulation: boolean; maxInstalments: number | null; firstInstalmentFrom: string | null; period: 'calendar_month' | 'calendar_quarter' | 'calendar_year' | 'exercice'; dueOn: string | null; sources: TextSource[] } | null {
   const { asOf } = input
   const d = date(asOf)
   const m = input.kind === 'storage' ? Cibs_l433_70 : Cibs_l433_103
@@ -307,8 +308,18 @@ export function wasteTaxCalendarOf(input: { asOf: string; kind: 'storage' | 'the
     clotureExerciceIn: date(needsExercice ? input.exerciceEnd! : input.periodEnd),
     jourA161_29In: integer(needsDay ? input.filingDay! : 15),
   })
-  const sources = [...textSources(asOf, [[input.kind === 'storage' ? 'CIBS, art. L433-70' : 'CIBS, art. L433-103', m]]), CIBS_L172_3, ...textSources(asOf, [['CIBS, art. D161-27', Cibs_d161_27]])]
   const dueOn = isoOrNull(calendar.echeance)
+  // The bounds of the instalments the decree sets, from the day of the return (the constatation of the tax)
+  const bounds = calendar.parAcomptes && textInForce(Cibs_l172_3, asOf) ? Cibs_l172_3.bornesDesAcomptes({ dateAppreciationIn: d, jourDeReferenceIn: date(dueOn ?? input.periodEnd) }) : null
+  const sources = [...textSources(asOf, [[input.kind === 'storage' ? 'CIBS, art. L433-70' : 'CIBS, art. L433-103', m], ['CIBS, art. L172-3', Cibs_l172_3], ['CIBS, art. D161-27', Cibs_d161_27]])]
   if (textInForce(Cibs_a161_28, asOf)) sources.push(...textSources(asOf, [['CIBS, art. A161-28', Cibs_a161_28]]))
-  return { paidByInstalments: calendar.parAcomptes, instalmentsByRegulation: calendar.parAcomptes, period, dueOn, sources }
+  return {
+    paidByInstalments: calendar.parAcomptes,
+    instalmentsByRegulation: calendar.parAcomptes,
+    maxInstalments: bounds ? Number(bounds.nombreMaximalDAcomptes) : null,
+    firstInstalmentFrom: bounds ? isoDate(bounds.premiereEcheancePossible) : null,
+    period,
+    dueOn,
+    sources,
+  }
 }

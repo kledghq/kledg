@@ -454,7 +454,7 @@ export function tgapYear(input: {
       addSources(sources, law.sources)
       wasteCalendar.push({ kind: w.kind, period: law.period, periodEnd, dueOn: law.dueOn, estimated: regime.estimated ?? false })
       if (law.instalmentsByRegulation && !notices.some((n) => n.startsWith('Taxes sur les déchets : payées par acomptes'))) {
-        notices.push('Taxes sur les déchets : payées par acomptes dont le nombre, les dates et les montants sont fixés par décret (CIBS, art. L172-3), que la loi ne fournit pas.')
+        notices.push(`Taxes sur les déchets : payées par acomptes${law.maxInstalments !== null ? `, ${law.maxInstalments} au plus` : ''}, dont les dates et les montants sont fixés par décret (CIBS, art. L172-3), que la loi ne fournit pas.`)
       }
     }
     wasteCalendar.sort((a, b) => a.periodEnd.localeCompare(b.periodEnd) || a.kind.localeCompare(b.kind))

@@ -94,7 +94,7 @@ function vatOptions(input: { start: string; end: string; today: string }): { opt
     help: simplified.offered ? `${ca3} Obligatoire ${simplifiedThresholdsText(day)}${onOption}.` : ca3,
   })
   const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
-  const { code } = Ordonnance_2025_1247_49.franchise({ dateAppreciationIn: date(day), activiteIn: Cibs_l233_3.Activite.Generale(UNIT), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, debutActiviteIn: absent })
+  const { code } = Ordonnance_2025_1247_49.franchise({ dateAppreciationIn: date(day), activiteIn: Cibs_l233_3.Activite.Generale(UNIT), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, chiffreAffairesPenultiemeAnneeIn: none, activiteOcculteIn: false, outreMerIn: false, debutActiviteIn: absent })
   const article =
     code.tag === 'AucunCode' ? null : code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L233-3, CIBS, art. L233-9, CIBS, art. L233-10, CIBS, art. L233-21' : 'CGI, art. 293 B, I, I bis et II'
   options.push({

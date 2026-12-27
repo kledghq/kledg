@@ -104,7 +104,8 @@ import { reconstitutedImportBaseCents } from './imports'
 import * as Ca3_cadre_a from '@kledg/law/Ca3_cadre_a'
 import * as Ca3_cadre_b from '@kledg/law/Ca3_cadre_b'
 import * as Ca12_cadre_vi from '@kledg/law/Ca12_cadre_vi'
-import { millesimeIn } from '@/lib/law/millesime'
+import * as Ca12_cadre_vii from '@kledg/law/Ca12_cadre_vii'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import * as Cgi_287 from '@kledg/law/Cgi_287'
 import * as Cgi_257 from '@kledg/law/Cgi_257'
 import * as Cgian2_207 from '@kledg/law/Cgian2_207'
@@ -162,7 +163,9 @@ interface VatReturnResult {
    */
   refundableOfRightEuros: number
   overpaymentEuros: number
-  /** A refund is requested and it is under that minimum: the administration may reject it. */
+  /** The credit a request rests on, whole euros: CA12 line 29 (cadre III), CA3 line 25. */
+  periodCreditEuros: number
+  /** A refund is requested and it is under that minimum (on a CA12, not admissible: above the maximum, under the minimum, or of 0 €): the administration may reject it. */
   refundUnderMinimum: boolean
   /** From the books, in cents, before rounding: positive due, negative credit. */
   booksNetCents: number
@@ -275,24 +278,36 @@ export interface VatReturnAdjustments {
  * Whether a refund of `refundEuros` on this return ending on `periodEnd` is
  * under the minimum of a request (CGI ann. II art. 242-0 C,
  * `Cgian2_242_0_c.montantMinimal`, `recevable` for the amount requested). CA12,
- * cadre VII: what Ca12_2026_cadre_vii leaves refundable of right (box c) is
- * refundable; above it, the credit of line 29 under the minimum is not
- * (only the overpayment of line 34 is). Shown, not enforced.
+ * cadre VII: whether the request is admissible (`Ca12_cadre_vii.recevabiliteDeLaDemande`):
+ * at most the maximum refundable of right (box c, no cession, death or entry
+ * into a VAT group), the minimum for what exceeds the overpayment of line
+ * 34, and never of 0 €. Shown, not enforced; the caller asks it only when a
+ * refund is requested.
  */
 export function refundUnderMinimum(
   form: VatForm,
   periodEnd: string | undefined,
-  result: Pick<VatReturnResult, 'refundableOfRightEuros' | 'overpaymentEuros'>,
+  result: Pick<VatReturnResult, 'refundableOfRightEuros' | 'overpaymentEuros' | 'periodCreditEuros'>,
   refundEuros: number,
 ): boolean {
-  // LAW-MISSING: a CA12 request under the minimum combines cadre VII (box c, what Ca12_2026_cadre_vii.demandeDeRemboursement leaves refundable of right) and the minimum of the amount requested (CGI ann. II art. 242-0 C, I, 2, Cgian2_242_0_c.montantMinimal), the overpayment of line 34 being refundable without minimum (3517-S-NOT-SD cadre VII): no function returns whether a request of that amount is admissible
-  if (!periodEnd || refundEuros <= 0) return false
+  if (!periodEnd) return false
+  if (form === 'CA12') {
+    if (!holdsMillesime(Ca12_cadre_vii, VAT_FORMS_MILLESIME)) return false
+    const law = Ca12_cadre_vii.recevabiliteDeLaDemande({
+      millesimeIn: millesimeIn(Ca12_cadre_vii, VAT_FORMS_MILLESIME, '3517-S-SD'),
+      dateAppreciationIn: date(periodEnd),
+      ligne29In: money(Math.max(result.periodCreditEuros, 0) * 100, 'periodCreditEuros'),
+      ligne34In: money(Math.max(result.overpaymentEuros, 0) * 100, 'overpaymentEuros'),
+      remboursementDemandeIn: money(Math.max(refundEuros, 0) * 100, 'refundEuros'),
+      cessionDecesOuEntreeDansUnGroupeIn: false,
+    })
+    return law.applicable && !law.recevable
+  }
+  if (refundEuros <= 0) return false
   const request = refundRequestOf(form, periodEnd)
   if (request === null) return false
   const law = refundMinimum(periodEnd, request, refundEuros * 100)
-  if (!law) return false
-  if (form === 'CA3') return !law.admissible
-  return refundEuros > result.refundableOfRightEuros || (!law.admissible && refundEuros > result.overpaymentEuros)
+  return law ? !law.admissible : false
 }
 
 /**
@@ -846,7 +861,8 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
       refundMinimumEuros: minimum,
       refundableOfRightEuros: group ? 0 : credit,
       overpaymentEuros: 0,
-      refundUnderMinimum: refundUnderMinimum('CA3', input.periodEnd, { refundableOfRightEuros: credit, overpaymentEuros: 0 }, refund),
+      periodCreditEuros: credit,
+      refundUnderMinimum: refundUnderMinimum('CA3', input.periodEnd, { refundableOfRightEuros: credit, overpaymentEuros: 0, periodCreditEuros: credit }, refund),
       booksNetCents: grossCents - deductibleCents,
       vatDueEuros: due,
       totalToPayEuros: toPay,
@@ -975,7 +991,8 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   const l35 = formEuros(law.iii.ligne35)
   const refund = formEuros(law.vi.ligne50)
   const refundableOfRight = formEuros(ofRight.vii.caseC)
-  const underMinimum = refundUnderMinimum('CA12', input.periodEnd, { refundableOfRightEuros: refundableOfRight, overpaymentEuros: l34 }, refund)
+  // A request recorded and not admissible, a line 50 of 0 € included
+  const underMinimum = requestedCents > 0 && refundUnderMinimum('CA12', input.periodEnd, { refundableOfRightEuros: refundableOfRight, overpaymentEuros: l34, periodCreditEuros: l29 }, refund)
   const boxA = formEuros(law.vii.caseA)
   const boxC = formEuros(law.vii.caseC)
   const l51 = formEuros(law.vi.ligne51)
@@ -1080,7 +1097,8 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
       refundMinimumEuros: minimum,
       refundableOfRightEuros: refundableOfRight,
       overpaymentEuros: l34,
-      // The request, or the credit of line 29 it rests on, is under the minimum
+      periodCreditEuros: l29,
+      // The request, or the credit of line 29 it rests on, is under the minimum, or the request is of 0 €
       refundUnderMinimum: underMinimum,
       booksNetCents,
       vatDueEuros: l33,

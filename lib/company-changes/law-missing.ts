@@ -37,7 +37,7 @@ export type FilingDocumentKind = 'president' | 'seat' | 'capital-increase' | 'ca
  * depositary of the funds (L225-146 by L225-144); for a transfer of the seat
  * the right to occupy the premises.
  */
-// LAW-MISSING: list of the documents of an inscription modificative (expected from kledghq/law as "changeFilingDocuments", C. com. R123-105, A123-45 and annexe 1-1): provisional list by kind of change
+// LAW-MISSING: list of the documents of an inscription modificative by kind of change (C. com. A123-45 and annex IV of its annexe 1-1): Ccom_r123_105.depotDesActesModificatifs holds R123-105 (the statuts updated, the filing after the legal notice), the annex is not compiled yet (a filing bug of the law tools blocks it): provisional list
 export function changeFilingDocuments(input: { kind: FilingDocumentKind; repaymentReduction?: boolean }): { documents: string[]; sources: TextSource[] } {
   const common = ['Copie de la décision, certifiée conforme par le président', 'Attestation de parution de l’annonce légale']
   const statutes = 'Statuts mis à jour, certifiés conformes par le président'

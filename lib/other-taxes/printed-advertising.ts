@@ -15,12 +15,15 @@ import * as Cgian2_242_sexies from '@kledg/law/Cgian2_242_sexies'
 import * as Cibs_a161_28 from '@kledg/law/Cibs_a161_28'
 import * as Cibs_d161_27 from '@kledg/law/Cibs_d161_27'
 import * as Cibs_d454_9 from '@kledg/law/Cibs_d454_9'
+import * as Cibs_l454_29 from '@kledg/law/Cibs_l454_29'
+import * as Cibs_l454_34 from '@kledg/law/Cibs_l454_34'
 import * as Cibs_l454_36 from '@kledg/law/Cibs_l454_36'
 import * as Cibs_l454_37 from '@kledg/law/Cibs_l454_37'
-import { UNIT, cents, date, integer, isoDate, money, optional, type CDate, type Option } from '@kledg/law/valeurs'
+import { UNIT, absent, cents, date, integer, isoDate, money, optional, type CDate, type Option } from '@kledg/law/valeurs'
+import { heldScope } from '@/lib/law/held'
 import { textSources, type TextSource } from '@/lib/law/text-source'
 import { printedLine } from '@/lib/vat-returns/forms'
-import { CIBS_L454_29_NOTE, CIBS_L454_34 } from '@/lib/vat-returns/law-missing'
+import { ORDONNANCE_2023_1210_ART_41 } from '@/lib/vat-returns/law-missing'
 
 const isoOf = (d: Option<CDate>): string | null => {
   const v = optional(d)
@@ -64,7 +67,7 @@ export interface PrintedAdvertisingReturn {
   annex: '3310-A' | null
   /** Last day of the period of that return: 31 March of the next year for a CA3, `exerciceEnd` for a CA12 (null when not given). */
   returnPeriodEnd: string | null
-  /** CA12: the day its exercice holds (31 December of the expenses year from 2025; up to 2024, 31 March of the next year); null for a CA3. */
+  /** CA12: the day its exercice holds (the fait générateur of CIBS art. L454-34, 31 December of the expenses year, from 2025; up to 2024, 31 March of the next year); null for a CA3. */
   exerciceHolding: string | null
   /** Line 47, code 4213 of the form filed (millésime of the next year), null when the form is not held. */
   line: string | null
@@ -103,7 +106,9 @@ export function printedAdvertisingReturnOf(input: { expensesYear: number; vatReg
   const known = simplified ? input.exerciceEnd !== undefined : input.filingDay !== undefined
   const dueDate = known ? isoOf(r.echeance) : null
   if (r.texteApplique.tag === 'ArticleD454_9') {
-    return { ...shape, exerciceHolding: simplified ? yearEnd : null, dueDate, sources: [CIBS_L454_34, ...textSources(yearEnd, [['CIBS, art. D454-9', Cibs_d454_9], ['CIBS, art. D161-27', Cibs_d161_27], ['CIBS, art. A161-28', Cibs_a161_28]])] }
+    // The tax falls due on 31 December of the expenses year (CIBS art. L454-34, Cibs_l454_34.faitGenerateur): the CA12 of the exercice holding that day carries it
+    const due = isoDate(heldScope(Cibs_l454_34, 'CIBS, art. L454-34', yearEnd, () => Cibs_l454_34.faitGenerateur({ dateAppreciationIn: date(yearEnd), anneeDesDepensesIn: integer(year, 'expensesYear'), cessationIn: absent }).faitGenerateur))
+    return { ...shape, exerciceHolding: simplified ? due : null, dueDate, sources: textSources(due, [['CIBS, art. L454-34', Cibs_l454_34], ['CIBS, art. D454-9', Cibs_d454_9], ['CIBS, art. D161-27', Cibs_d161_27], ['CIBS, art. A161-28', Cibs_a161_28]]) }
   }
   const march = `${year + 1}-03-31`
   let dueSources: TextSource[] = []
@@ -117,7 +122,8 @@ export function printedAdvertisingReturnOf(input: { expensesYear: number; vatReg
     ...shape,
     exerciceHolding: simplified ? march : null,
     dueDate,
-    sources: [...textSources(yearEnd, [['CGI, art. 302 bis MA', Cgi_302_bis_ma]]), ...(year === 2024 ? [CIBS_L454_29_NOTE] : []), ...dueSources],
+    // The 2024 expenses stay under CGI art. 302 bis MA, V: CIBS art. L454-29 with the note of ordonnance n° 2023-1210, art. 41, 1°
+    sources: [...textSources(yearEnd, [['CGI, art. 302 bis MA', Cgi_302_bis_ma]]), ...(year === 2024 ? [...textSources(yearEnd, [['CIBS, art. L454-29', Cibs_l454_29]]), ORDONNANCE_2023_1210_ART_41] : []), ...dueSources],
   }
 }
 

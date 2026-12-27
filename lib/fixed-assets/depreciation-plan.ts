@@ -426,7 +426,7 @@ function buildTheoreticalPlan(asset: FixedAssetPlanInput): DepreciationPlan {
   return { byMonth, baseAmount, start, method, duration, ...(start.getUTCDate() > 1 && { end }) }
 }
 
-// LAW-MISSING: the versions of CGI ann. II art. 23 before 2002-03-31, CGI ann. II art. 23 (Cgian2_23 holds none)
+// PRODUCT: Kledg computes no declining balance before 2002-03-31, the first version of CGI ann. II art. 23 that Cgian2_23 holds
 const DECLINING_ANNUITY_FIRST_KNOWN_DAY = '2002-03-31'
 
 /** yyyy-mm-dd of the first or last day of a month index (year x 12 + month). */

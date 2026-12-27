@@ -336,8 +336,11 @@ function DoubtfulReceivablesCard({
   const impairment = Pcg_1214_49.compteDeDepreciation({ exceptionnelleIn: false })
   // The base excluding the VAT at the normal rate of the closing day (CGI art. 278; CIBS L213-151 from 2027), through @kledg/law
   const normalBp = normalRateBp(fiscalYear.endDate)
-  const baseNote = (openInclTaxCents: number) =>
-    normalBp !== null ? `Base hors taxe à ${formatBp(normalBp)} : ${formatAmount(receivableBaseExclTaxCents(openInclTaxCents, normalBp) / 100)}. ` : ''
+  // The base excluding the VAT recoverable if the receivable is lost (CGI art. 39, 1, 5°), through @kledg/law
+  const baseNote = (openInclTaxCents: number) => {
+    const base = normalBp !== null ? receivableBaseExclTaxCents(fiscalYear.endDate, openInclTaxCents, normalBp) : null
+    return normalBp !== null && base !== null ? `Base hors taxe à ${formatBp(normalBp)} : ${formatAmount(base / 100)}. ` : ''
+  }
   const draftFor = (item: DoubtfulReceivable): ProvisionDraft => ({
     category: 'RECEIVABLE',
     // Kledg's default subdivision of 49 for customers (lib/provisions/rules.ts)

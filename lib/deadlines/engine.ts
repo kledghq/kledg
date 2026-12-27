@@ -43,6 +43,7 @@ import * as Procedure_civile_641 from '@kledg/law/Procedure_civile_641'
 import * as Pcg_1031_4 from '@kledg/law/Pcg_1031_4'
 import * as Securite_sociale_r133_14 from '@kledg/law/Securite_sociale_r133_14'
 import * as Cgi_287 from '@kledg/law/Cgi_287'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import * as Cgi_289_d from '@kledg/law/Cgi_289_d'
 import * as Cgian2_242_0_r from '@kledg/law/Cgian2_242_0_r'
 import * as Cgian2_242_0_u from '@kledg/law/Cgian2_242_0_u'
@@ -100,7 +101,7 @@ import type { InternationalDeadline } from '@/lib/corporate-tax/international'
 import type { NonProfessionalAssetsDeadline } from '@/lib/corporate-tax/non-professional-assets'
 import type { AnnualPayrollDeadline } from '@/lib/payroll/annual/obligations'
 import type { ProvisionalDocumentDeadline } from '@/lib/approval/provisional-documents.service'
-import { percentCut } from '@/lib/law/numbers'
+import { percentCut, percentRate } from '@/lib/law/numbers'
 import { LawNotHeldError, heldScope } from '@/lib/law/held'
 
 export interface RegimePeriod {
@@ -733,7 +734,7 @@ export type VatRegime = 'normal' | 'simplified' | 'none'
 
 /**
  * Whether a VAT return is due on `day` (@kledg/law Cgi_287.declarationDue, CGI art.
- * 287, 1 and 6, c, from 2025): none when every operation is under the
+ * 287, 1 and 6, c, from 2011): none when every operation is under the
  * franchise en base (Company.vatRegime 'franchise', CGI art. 293 B), none
  * for a company that is not an identified redevable, which an exempt one
  * (isVatExempt) without taxable operations is not; with taxable operations
@@ -746,7 +747,7 @@ function normalizeVat(regime: string | null, exempt: boolean, taxable: boolean, 
   if (law.applicable && textInForce(Cgi_287, day)) {
     if (!law.declarationDue) return 'none'
   } else {
-    // LAW-MISSING: CGI art. 287, 1 and 6, c before 2025 (declarationDue holds the versions from 2025): same reading, no return under the franchise nor for an exempt company without taxable operations
+    // LAW-MISSING: CGI art. 287, 1 and 6, c before 2011 (declarationDue holds the versions from 2011): same reading, no return under the franchise nor for an exempt company without taxable operations
     if (regime === 'franchise') return 'none'
     if (exempt && !taxable) return 'none'
   }
@@ -2432,7 +2433,7 @@ function vatCessationDeadlines(input: DeadlineInput): Candidate[] {
       ruleId: 'tva-cessation' as const,
       legalDate: view.returnDeadline,
       label: `Dernière déclaration de TVA après la cessation du ${formatIsoDateFr(ceasedOn)}`,
-      note: `${view.message}${transfer ? ` ${transferNote(transfer)}` : input.company.vatActivityEndedOn ? '' : ' Date de l’entrée en liquidation, à défaut de date de cessation de l’activité sur la page Informations.'} Kledg ne dépose rien.`,
+      note: `${view.message}${transfer ? ` ${transferNote(transfer, ceasedOn)}` : input.company.vatActivityEndedOn ? '' : ' Date de l’entrée en liquidation, à défaut de date de cessation de l’activité sur la page Informations.'} Kledg ne dépose rien.`,
       ...(regime === null ? { estimated: true, condition: unknownRegimeCondition(ceasedOn) } : {}),
       ...(transfer
         ? { estimated: true, condition: `Si la transmission d’universalité enregistrée avec une cession d’immobilisation le ${formatIsoDateFr(ceasedOn)} porte sur toute l’activité de la société ; renseignez sinon la date de cessation sur la page Informations.` }
@@ -2441,12 +2442,22 @@ function vatCessationDeadlines(input: DeadlineInput): Candidate[] {
   ]
 }
 
-/** What a transfer of a universality dispenses at the cessation (CGI ann. II art. 207, III, 4), from Cibs_l211_108.transmissionActivite, Cgi_257_bis.transmissionUniversalite as the loader read it. */
-function transferNote(transfer: { beneficiaryContinues: boolean }): string {
-  // LAW-MISSING: the regularisation of the VAT deducted on the stocks and other goods than fixed assets held at the cessation (CGI ann. II art. 207, IV, 2; BOI-TVA-DED-60-30): @kledg/law computes none
-  return transfer.beneficiaryContinues
-    ? 'Date de la transmission d’universalité, à défaut de date de cessation sur la page Informations : l’acquéreur continue la société, ni la TVA déduite sur les immobilisations ni celle des stocks transmis ne se régularisent (CGI, annexe II, art. 207, III, 4).'
-    : 'Date de la transmission d’universalité, à défaut de date de cessation sur la page Informations : elle n’est pas dispensée de TVA, régularisez la TVA déduite sur les immobilisations et reversez celle des stocks non vendus avec TVA (CGI, annexe II, art. 207, IV) ; Kledg ne calcule pas celle des stocks.'
+/**
+ * What a transfer of a universality dispenses at the cessation (CGI ann. II art. 207, III, 4), from
+ * Cibs_l211_108.transmissionActivite, Cgi_257_bis.transmissionUniversalite as the loader read it; otherwise the goods
+ * whose VAT was deducted and that are still held are a deemed supply taxed on their purchase value
+ * (`Ordonnance_2025_1247_49.taxeDetentionALaCessation`: CGI art. 257, II, 1, 4° and 266 until 2026, CIBS art. L211-45,
+ * 2° and L213-59 from 2027). The loader knows neither the goods nor their value: the law is asked whether the deemed
+ * supply holds on the day, and under which code.
+ */
+function transferNote(transfer: { beneficiaryContinues: boolean }, ceasedOn: string): string {
+  const intro = 'Date de la transmission d’universalité, à défaut de date de cessation sur la page Informations'
+  if (transfer.beneficiaryContinues) return `${intro} : l’acquéreur continue la société, ni la TVA déduite sur les immobilisations ni celle des stocks transmis ne se régularisent (CGI, annexe II, art. 207, III, 4).`
+  const held = Ordonnance_2025_1247_49.taxeDetentionALaCessation({ dateAppreciationIn: date(ceasedOn), taxeDeduiteIn: money(1), prixDAchatIn: present(money(0)), valeurBiensSimilairesIn: absent, prixDeRevientIn: money(0), valeurElementsNonDeductiblesIn: money(0), tauxIn: percentRate(20) })
+  const fixedAssets = `${intro} : elle n’est pas dispensée de TVA, régularisez la TVA déduite sur les immobilisations (CGI, annexe II, art. 207)`
+  if (held.code.tag === 'AucunCode' || !held.livraisonAssimilee) return `${fixedAssets} ; Kledg ne connaît pas la règle des stocks détenus à cette date.`
+  const cited = held.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L211-45, 2° et L213-59' : 'CGI, art. 257, II, 1, 4° et 266'
+  return `${fixedAssets}. Les stocks et autres biens encore détenus dont la TVA a été déduite constituent une livraison à soi-même, taxée sur leur prix d’achat (${cited}) : enregistrez-les dans les régularisations sur stocks de la page Déclarations de TVA.`
 }
 
 // ------------------------------------------------------------ trade with other member states

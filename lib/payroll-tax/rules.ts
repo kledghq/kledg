@@ -803,6 +803,9 @@ export function receiptsOf(accounts: ReadonlyArray<{ code: string; totalCents: n
   return { totalCents: Math.max(totalCents, 0), servicesCents: Math.max(servicesCents, 0) }
 }
 
+/** Receipts above any ceiling of the franchise: 10 000 000 000 €. */
+const UNREAD_RECEIPTS_CENTS = 1_000_000_000_000
+
 /**
  * The VAT franchise ceilings the receipts of the year before are compared
  * with for the pay of `year` (CGI art. 231, 1, second paragraph: art. 293
@@ -810,13 +813,18 @@ export function receiptsOf(accounts: ReadonlyArray<{ code: string; totalCents: n
  * of Cgi_293_b and Cibs_l233_3, previous-year ceilings): 85 000 € in all and 37 500 € of services
  * (other than sales to eat on the premises, catering and lodging). The
  * higher ceilings of lawyers, authors and performers (293 B, I bis; CIBS
- * L233-10) are not applied: the cautious reading. Null before the first
- * version held (1 March 2025).
+ * L233-10) are not applied: the cautious reading. Before 2025 the higher
+ * ceilings of 293 B, I held when the receipts of the year before last did
+ * not exceed the lower ones; Kledg does not read them and takes the lower
+ * ceilings, the cautious reading too. Null before the first version held
+ * (5 May 2017).
  */
 export function franchiseCeilingsForPay(year: number): { totalCents: number; servicesCents: number } | null {
   const asOf = `${year}-12-31`
   const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
-  const facts = { dateAppreciationIn: date(asOf), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, debutActiviteIn: absent }
+  // PRODUCT: the receipts of the year before last are not read: taken above every ceiling, so that the lower ceilings apply (before 2025)
+  const unread = { toutesOperations: money(UNREAD_RECEIPTS_CENTS), prestationsDeServices: money(UNREAD_RECEIPTS_CENTS), operationsMetiers: money(0), autresOperations: money(0) }
+  const facts = { dateAppreciationIn: date(asOf), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, chiffreAffairesPenultiemeAnneeIn: unread, activiteOcculteIn: false, outreMerIn: false, debutActiviteIn: absent }
   const law = Ordonnance_2025_1247_49.franchise({ ...facts, activiteIn: Cibs_l233_3.Activite.Generale(UNIT) })
   return law.code.tag !== 'AucunCode' ? { totalCents: centsOf(law.plafondPrincipal.anneeCivilePrecedente), servicesCents: centsOf(law.plafondSecondaire.anneeCivilePrecedente) } : null
 }

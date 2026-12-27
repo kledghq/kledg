@@ -125,7 +125,7 @@ export const MAX_TERMS_DAYS = 365
 
 const LEGAL_SOURCE = 'Code de commerce, art. L441-10'
 
-// LAW-MISSING: contracts under a foreign law, Code de commerce art. L441-12 does not cover them (exportPurchasePaymentTerm holds the purchases for export)
+// LABELS: the wording on contracts under a foreign law, which no text of the Code de commerce covers (art. L441-12 holds only the purchases for export, exportPurchasePaymentTerm)
 /**
  * Why the derogations may apply, in French: said with every warning above
  * the general caps. The term of goods bought free of VAT for export is

@@ -48,6 +48,7 @@
 
 import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
 import * as Cgi_272 from '@kledg/law/Cgi_272'
+import * as Cgi_39 from '@kledg/law/Cgi_39'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { cents, date, money, UNIT } from '@kledg/law/valeurs'
 import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
@@ -62,6 +63,7 @@ import * as Pcg_1222_78 from '@kledg/law/Pcg_1222_78'
 import * as Pcg_214_17 from '@kledg/law/Pcg_214_17'
 import * as Pcg_214_19 from '@kledg/law/Pcg_214_19'
 import * as Pcg_821_1 from '@kledg/law/Pcg_821_1'
+import { bpRate } from '@/lib/law/numbers'
 import { currentChartDay, listed, listedAccount, listedSubdivision, subdivisionOfIn } from '@/lib/accounting/pcg-labels'
 
 export const PROVISION_CATEGORIES = ['RISK_CHARGE', 'FIXED_ASSET', 'INVENTORY', 'RECEIVABLE', 'SECURITY'] as const
@@ -312,15 +314,17 @@ export function fixedAssetImpairmentCents(netBookValueCents: number, currentValu
 }
 
 /**
- * Amount excluding tax of a receivable including tax, in cents: the base of
- * its impairment, since the VAT is recovered if it is lost (CGI art. 272,
- * 1 until 2026-12-31; CIBS art. L214-14 from 2027-01-01). `vatRateBp` in
- * basis points (2000 = 20 %).
+ * Amount excluding tax of a receivable including tax, in cents, on the
+ * closing day `asOf`: the base of its impairment, since the VAT is recovered
+ * if it is lost (CGI art. 39, 1, 5° with art. 272, 1 until 2026-12-31, CIBS
+ * art. L214-14 from 2027-01-01: `Cgi_39.perteProbableCreance`). `vatRateBp`
+ * in basis points (2000 = 20 %). Null on a day the law holds no version of
+ * art. 39 (before 2014).
  */
-// LAW-MISSING: a doubtful receivable is impaired on its amount excluding VAT, PCG art. 214-25 with CGI art. 272, 1 (CIBS art. L214-14 from 2027-01-01)
-export function receivableBaseExclTaxCents(inclTaxCents: number, vatRateBp: number): number {
+export function receivableBaseExclTaxCents(asOf: string, inclTaxCents: number, vatRateBp: number): number | null {
   if (vatRateBp < 0) throw new RangeError('VAT rate must not be negative')
-  return Math.round((inclTaxCents * 10_000) / (10_000 + vatRateBp))
+  const r = Cgi_39.perteProbableCreance({ dateAppreciationIn: date(asOf), creanceIn: money(inclTaxCents, 'inclTaxCents'), tauxIn: bpRate(vatRateBp, 'vatRateBp') })
+  return r.applicable ? cents(r.perteProbable) : null
 }
 
 /**
