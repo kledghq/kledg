@@ -67,14 +67,10 @@ import * as Civil_1852 from '@kledg/law/Civil_1852'
 import * as Civil_1853 from '@kledg/law/Civil_1853'
 import * as Civil_1856 from '@kledg/law/Civil_1856'
 import type { Versioned } from '@kledg/law/valeurs'
-import { nearestTextSource } from '@/lib/law/text-source'
+import { nearestTextSource, type TextSource } from '@/lib/law/text-source'
 import { LEGIFRANCE } from '@/lib/law/unheld-texts'
 
-export interface LegalSource {
-  /** "C. com., art. L223-26" */
-  label: string
-  url: string
-}
+export type LegalSource = TextSource
 
 /** Day the entries of SOURCES are read: each cites the version in force today (nearestTextSource). */
 const TODAY = new Date().toISOString().slice(0, 10)

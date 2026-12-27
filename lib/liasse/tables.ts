@@ -27,6 +27,7 @@ import * as F2065_2065 from '@kledg/law/F2065_2065'
 import * as F2033_2033_a from '@kledg/law/F2033_2033_a'
 import * as F2050_2050 from '@kledg/law/F2050_2050'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
+import type { TextSource } from '@/lib/law/text-source'
 
 /** The forms cited, of the millésime of each (`formulaires` of the form-level modules). */
 const form2065 = F2065_2065.formulaires[2026]
@@ -139,10 +140,7 @@ export const RETURN_DOCUMENT_LABELS: Record<ReturnDocument, string> = {
   EtatDesDeficits: 'l’état des déficits',
 }
 
-export interface LiasseSource {
-  label: string
-  url: string
-}
+export type LiasseSource = TextSource
 
 /** Official forms and notices, 2026 editions, as published on impots.gouv.fr. */
 export const LIASSE_SOURCES = {

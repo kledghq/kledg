@@ -64,6 +64,12 @@ export function currentTextSource(label: string, module: Versioned<string>): Tex
   return nearestTextSource(label, module, new Date().toISOString().slice(0, 10))
 }
 
+/** The text of `module` in force on `day` with `label`, as a list: empty before its first version, to spread into a list of sources. */
+export function textSourceIn(label: string, module: Versioned<string>, day: string): TextSource[] {
+  const source = textSource(label, module, day)
+  return source ? [source] : []
+}
+
 /** The texts in force on `day`, those without a version that day left out. */
 export function textSources(day: string, texts: readonly (readonly [string, Versioned<string>])[]): TextSource[] {
   return texts.flatMap(([label, module]) => textSource(label, module, day) ?? [])

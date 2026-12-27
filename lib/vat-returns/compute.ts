@@ -120,6 +120,7 @@ import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
 import { roundEuros } from './round'
 import { instalment3514Worksheets, refund3519Worksheet, vehicleTaxAnnex, type Instalment3514Worksheet, type PrintedAdvertisingOfYear, type Refund3519Worksheet, type TaxesAssimileesAnnex, type VehicleTaxesOfYear } from './annexes'
 import { bpCut, percentCut, percentRate } from '@/lib/law/numbers'
+import type { TextSource } from '@/lib/law/text-source'
 
 export { roundEuros }
 
@@ -454,7 +455,7 @@ export function importsWithoutBaseBuckets(m: Pick<VatMovements, 'importsWithoutB
  * `Ordonnance_2025_1247_49.regularisationAutresBiens`. `held` is false on a
  * day the law holds no rule for the event.
  */
-type Source = { label: string; url: string }
+type Source = TextSource
 const linked = (label: string, text: Version | null | undefined): Source => ({ label, url: text?.url ?? '' })
 
 /** What the law says of a stock or services event, before its lines; null on a day it holds no rule for the event. */

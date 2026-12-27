@@ -82,6 +82,7 @@ import { chartAccount, listedAccount } from '@/lib/accounting/pcg-labels'
 import { vatAccount } from '@/lib/invoices/law-accounts'
 import { deductibleAtPercent, deductionPercent } from './rules'
 import { percentCut, percentRate } from '@/lib/law/numbers'
+import { textSourceIn, type TextSource } from '@/lib/law/text-source'
 
 /** Coefficients of a good, in whole percents (each already rounded up, CGI ann. II art. 206, V, 2). */
 export interface Coefficients {
@@ -110,7 +111,7 @@ export type ResidualTaxTreatment = 'fully_deductible' | 'not_deductible' | 'new_
 /** The change of use of CIBS art. L223-32 (1° and 2°) and L223-33 (first paragraph) that Kledg records. */
 export type ChangeOfUseEvent = 'start_deductible_use' | 'end_deductible_use' | 'exclusion_rules_change'
 
-type Source = { label: string; url: string }
+type Source = TextSource
 
 /** A whole percent as a Catala decimal. */
 function share(percent: number): Decimal {
@@ -119,11 +120,6 @@ function share(percent: number): Decimal {
 }
 /** A Catala share as a whole percent, rounded down. */
 
-/** The text of `module` in force on `day` under `label`, none when it holds no version with a page then. */
-function sourceOn<Tag extends string>(label: string, module: Versioned<Tag>, day: string): Source[] {
-  const url = textInForce(module, day)?.text?.url
-  return url ? [{ label, url }] : []
-}
 
 /** A regularisation is the right found corrected by the amounts found before (CIBS art. L226-5); the asset is in use. */
 function regularisationOn(day: string, rightCents: number, beforeCents: number): number {
@@ -268,10 +264,10 @@ export function yearlyVatRegularisation(
       deductibleCents,
       deadline: null,
       sources: [
-        ...sourceOn('CIBS, art. L223-34', Cibs_l223_34, changeDay),
-        ...sourceOn('CIBS, art. L223-25', Cibs_l223_25, changeDay),
-        ...sourceOn('CIBS, art. L223-26', Cibs_l223_26, changeDay),
-        ...sourceOn('CIBS, art. L223-31', Cibs_l223_31, changeDay),
+        ...textSourceIn('CIBS, art. L223-34', Cibs_l223_34, changeDay),
+        ...textSourceIn('CIBS, art. L223-25', Cibs_l223_25, changeDay),
+        ...textSourceIn('CIBS, art. L223-26', Cibs_l223_26, changeDay),
+        ...textSourceIn('CIBS, art. L223-31', Cibs_l223_31, changeDay),
       ],
     }
   }
@@ -295,10 +291,10 @@ export function yearlyVatRegularisation(
       deductibleCents,
       deadline: null,
       sources: [
-        ...sourceOn('CIBS, art. L223-24', Cibs_l223_24, yearEnd),
-        ...sourceOn('CIBS, art. L223-25', Cibs_l223_25, yearEnd),
-        ...sourceOn('CIBS, art. L223-26', Cibs_l223_26, yearEnd),
-        ...(immovable ? sourceOn('CIBS, art. L231-31', Cibs_l231_31, yearEnd) : []),
+        ...textSourceIn('CIBS, art. L223-24', Cibs_l223_24, yearEnd),
+        ...textSourceIn('CIBS, art. L223-25', Cibs_l223_25, yearEnd),
+        ...textSourceIn('CIBS, art. L223-26', Cibs_l223_26, yearEnd),
+        ...(immovable ? textSourceIn('CIBS, art. L231-31', Cibs_l231_31, yearEnd) : []),
       ],
     }
   }
@@ -325,7 +321,7 @@ export function yearlyVatRegularisation(
     regularisationCents: rule.regularisationDue ? cents(rule.regularisation) : 0,
     deductibleCents: null,
     deadline: isoDate(rule.dateLimite),
-    sources: sourceOn('CGI, ann. II, art. 207, II', Cgian2_207, yearEnd),
+    sources: textSourceIn('CGI, ann. II, art. 207, II', Cgian2_207, yearEnd),
   }
 }
 
@@ -357,7 +353,7 @@ export function disposalVatRegularisation(asset: VatFollowedAsset, disposalDate:
   if (!textInForce(Cgian2_207, disposalDate)) return null
   const E = Cgian2_207.Evenement
   const rule = globalRegularisation(asset, disposalDate, firstYear, event === 'sale_with_vat' ? E.CessionSoumise(UNIT) : event === 'sale_without_vat' ? E.CessionNonSoumise(UNIT) : E.CessationOperationsImposables(UNIT), exempted)
-  return { event, remainingYears: int(rule.anneesRestantes), regularisationCents: cents(rule.regularisation), certificateVatCents: cents(rule.taxeAttestation), sources: sourceOn('CGI, ann. II, art. 207, III', Cgian2_207, disposalDate) }
+  return { event, remainingYears: int(rule.anneesRestantes), regularisationCents: cents(rule.regularisation), certificateVatCents: cents(rule.taxeAttestation), sources: textSourceIn('CGI, ann. II, art. 207, III', Cgian2_207, disposalDate) }
 }
 
 /** The global regularisation of CGI ann. II art. 207, III for an event on `day`, the text being in force then. */
@@ -418,7 +414,7 @@ export function changeOfUseVatRegularisation(asset: VatFollowedAsset, day: strin
     newPercent,
     remainingYears: int(rule.anneesRestantes),
     regularisationCents: cents(rule.regularisation),
-    sources: sourceOn('CGI, ann. II, art. 207, III', Cgian2_207, day),
+    sources: textSourceIn('CGI, ann. II, art. 207, III', Cgian2_207, day),
   }
 }
 
@@ -521,7 +517,7 @@ export function residualTaxOnExit(asset: VatFollowedAsset, day: string, exit: Ex
   const remainingYears = int(r.anneesRestantes)
   const alreadyDeductedCents = cents(Cibs_l223_25.taxeDeductibleAnnee({ dateAppreciationIn: asOf, taxeIn: vat, immeubleIn: immovable, proportionDeductibleIn: share(referenceDeductionPercent) }).taxeDeductible) * remainingYears
 
-  const at = (label: string, module: Versioned<string>) => sourceOn(label, module, day)
+  const at = (label: string, module: Versioned<string>) => textSourceIn(label, module, day)
   const treatmentSources: Record<ResidualTaxTreatment, Source[]> = {
     fully_deductible: at('CIBS, art. L223-41', Cibs_l223_41),
     not_deductible: at('CIBS, art. L223-42', Cibs_l223_42),
@@ -601,7 +597,7 @@ export function cibsChangeOfUseRegularisation(asset: VatFollowedAsset, day: stri
   if (!r.dansLeChamp) return null
   const before = Cibs_l223_34.taxeResiduelleDeductible({ ...base, proportionNouvelleIn: share(previousDeductionPercent) })
   const deductibleCents = cents(r.taxeResiduelleDeductible)
-  const at = (label: string, module: Versioned<string>) => sourceOn(label, module, day)
+  const at = (label: string, module: Versioned<string>) => textSourceIn(label, module, day)
   return {
     event,
     previousDeductionPercent,

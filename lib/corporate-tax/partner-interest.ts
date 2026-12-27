@@ -63,13 +63,14 @@ import type { TextSource } from '@/lib/law/text-source'
 import * as Cgi_212 from '@kledg/law/Cgi_212'
 import * as Cgi_212_bis from '@kledg/law/Cgi_212_bis'
 import * as Cgi_39 from '@kledg/law/Cgi_39'
-import { cents, date, decimal, decimalOf, integer, money, textInForce, type Versioned } from '@kledg/law/valeurs'
+import { cents, date, decimal, decimalOf, integer, money, textInForce } from '@kledg/law/valeurs'
 import { addIsoDays, isoDateToUtc, utcDaysInclusive } from '@/lib/utils/date'
 import type { Adjustment } from './compute'
 import { partnerInterestLimitRate } from './partner-interest-rate'
 import { liasseLinesOf } from './liasse-lines'
 import type { FiscalYearDuration } from './rules'
 import { lawRelatedLoans, withinBookedInterest, type RelatedLoanFigures } from './related-loans'
+import { textSourceIn } from '@/lib/law/text-source'
 
 export interface PartnerInterestInput {
   /** First day of the exercice. */
@@ -205,7 +206,7 @@ export function financialChargeBalances(closing: string, balances: ReadonlyArray
     } else if (charge) chargesCents += amount
     else incomeCents += amount
   }
-  return { chargesCents: Math.max(chargesCents, 0), incomeCents: Math.max(incomeCents, 0), conditional, sources: sourceOf('CGI, art. 212 bis', Cgi_212_bis, closing) }
+  return { chargesCents: Math.max(chargesCents, 0), incomeCents: Math.max(incomeCents, 0), conditional, sources: textSourceIn('CGI, art. 212 bis', Cgi_212_bis, closing) }
 }
 
 /** The inputs of the tax EBITDA of art. 212 bis, II, from the worksheet (cents). */
@@ -308,7 +309,7 @@ export function interestLimitsOf(input: InterestLimitsInput, partnerNonDeductibl
     relatedNonDeductibleCents: limitRate !== null ? relatedNonDeductible : 0,
     thinlyCapitalised: net.sousCapitalisee,
     unansweredLenders: [...(input.unansweredLenders ?? [])],
-    sources: [...sourceOf('CGI, art. 212', Cgi_212, input.closing), ...sourceOf('CGI, art. 212 bis', Cgi_212_bis, input.closing)],
+    sources: [...textSourceIn('CGI, art. 212', Cgi_212, input.closing), ...textSourceIn('CGI, art. 212 bis', Cgi_212_bis, input.closing)],
   }
 }
 
@@ -402,11 +403,6 @@ function accountStarts(account: string) {
   return Array.from({ length: account.length }, (_, k) => BigInt(account.slice(0, k + 1)))
 }
 
-/** The article in force on `day`, with its Légifrance page from the module's versions. */
-function sourceOf<Tag extends string>(label: string, module: Versioned<Tag>, day: string): TextSource[] {
-  const url = textInForce(module, day)?.text?.url
-  return url ? [{ label, url }] : []
-}
 
 const percent = (bp: number) => (bp / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 

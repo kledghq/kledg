@@ -60,6 +60,7 @@ import * as Cibs_l233_10 from '@kledg/law/Cibs_l233_10'
 import * as Cibs_l233_21 from '@kledg/law/Cibs_l233_21'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, absent, cents, date, integer, money, present, textInForce, type Version } from '@kledg/law/valeurs'
+import type { TextSource } from '@/lib/law/text-source'
 
 export type FranchiseActivity = 'general' | 'lawyer_author_performer'
 
@@ -78,7 +79,7 @@ export interface FranchiseCeilings {
   sources: Array<{ label: string; url: string }>
 }
 
-type Source = { label: string; url: string }
+type Source = TextSource
 
 /** A source shown to the user: the article's name, its Légifrance link from the module's versions. */
 const linked = (label: string, text: Version | null | undefined): Source => ({ label, url: text?.url ?? '' })
