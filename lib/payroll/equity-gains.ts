@@ -40,7 +40,7 @@ import { bpOf, percentOf4 } from '@/lib/law/numbers'
 import { textSources, versionSource, type TextSource } from '@/lib/law/text-source'
 import { socialSecurityCeiling } from '@/lib/payroll/social-security-ceiling'
 import { formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
-import { NON_RESIDENT_THRESHOLD_WORDING, withholdingPaymentOf } from '@/lib/invoices/non-resident-withholding'
+import { nonResidentThresholdWording, withholdingPaymentOf } from '@/lib/invoices/non-resident-withholding'
 
 export const EQUITY_PLANS = ['stock_options', 'free_shares', 'bspce'] as const
 export type EquityPlan = (typeof EQUITY_PLANS)[number]
@@ -313,7 +313,7 @@ export function equityGainSummary(gain: EquityGainFacts, o: EquityGainObligation
   if (w) {
     if (!w.byCompany) lines.push('Bénéficiaire non domicilié en France\u00a0: l’établissement qui tient le compte titres opère et verse la retenue à la source sur le gain (CGI, art. 182 A ter, IV).')
     else if (!w.inScope) lines.push('Pas de retenue à la source sur ce gain (hors du champ de l’article 182 A ter du CGI).')
-    else if (!w.withheld) lines.push(`Retenue à la source de ${NON_RESIDENT_THRESHOLD_WORDING.replace(' ', '\u00a0')} au plus\u00a0: ni opérée ni versée (CGI, art. 1671 A).`)
+    else if (!w.withheld) lines.push(`Retenue à la source de ${nonResidentThresholdWording(gain.soldOn ?? gain.acquiredOn).replace(' ', '\u00a0')} au plus\u00a0: ni opérée ni versée (CGI, art. 1671 A).`)
     else {
       const rate = w.atTariff ? 'au tarif de l’article 182 A sur les gains de l’année' : `au taux de ${formatPercent(w.ratePercent)}`
       lines.push(`Retenue à la source de ${formatEuros(w.withholdingCents)} ${rate}${w.final ? ', libératoire' : ''}, à retenir sur le gain, à déclarer sur la ${w.form} et à verser au plus tard le ${w.dueDate ? formatLawDay(w.dueDate) : '15 du mois qui suit le trimestre'} (CGI, art. 182 A ter et 1671 A), sauf convention fiscale.`)

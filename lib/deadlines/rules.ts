@@ -111,7 +111,7 @@ import { idfOfficeLaw, realEstateTax3PercentLaw, rollPaymentLaw, vacantDwellingL
 import { listed, pcgCitation } from '@/lib/accounting/pcg-labels'
 import { textSources, type TextSource } from '@/lib/law/text-source'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
-import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
+import { nonResidentThresholdWording } from '@/lib/invoices/non-resident-withholding'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
 import { BOI_LOANS, CGI_242_TER, CGI_ANN3_49B, CGI_ANN4_23L } from '@/lib/loans/law-missing'
@@ -1063,7 +1063,7 @@ export const RULES = {
     category: 'is',
     form: '2494-SD',
     summary:
-      `La société qui paie une personne ou une société sans établissement en France pour des prestations utilisées en France, des redevances (licences, logiciels) ou des prestations artistiques ou sportives retient l'impôt à la source, sauf convention fiscale qui l'écarte. Elle déclare les retenues sur la 2494-SD et les verse au plus tard le ${Number(WITHHOLDING_2494.dueDate.slice(8))} du mois qui suit le trimestre civil du paiement${WITHHOLDING_2494.byTransfer ? ', par virement au Trésor' : ''}, sauf si la retenue du mois pour un bénéficiaire ne dépasse pas ${NON_RESIDENT_THRESHOLD_WORDING}. Kledg compte les retenues comptabilisées sur les factures des fournisseurs dont la fiche demande la retenue, et celles des bulletins de paie des salariés et du président domiciliés fiscalement hors de France (CGI, art. 182 A).`,
+      `La société qui paie une personne ou une société sans établissement en France pour des prestations utilisées en France, des redevances (licences, logiciels) ou des prestations artistiques ou sportives retient l'impôt à la source, sauf convention fiscale qui l'écarte. Elle déclare les retenues sur la 2494-SD et les verse au plus tard le ${Number(WITHHOLDING_2494.dueDate.slice(8))} du mois qui suit le trimestre civil du paiement${WITHHOLDING_2494.byTransfer ? ', par virement au Trésor' : ''}, sauf si la retenue du mois pour un bénéficiaire ne dépasse pas ${nonResidentThresholdWording(toIsoDateUtc(todayUtc()))}. Kledg compte les retenues comptabilisées sur les factures des fournisseurs dont la fiche demande la retenue, et celles des bulletins de paie des salariés et du président domiciliés fiscalement hors de France (CGI, art. 182 A).`,
     sources: WITHHOLDING_2494_SOURCES,
   },
   'retenue-2494-bis': {

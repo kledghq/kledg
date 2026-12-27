@@ -57,8 +57,18 @@ import type { NonResidentWithholdingChoice } from '@/lib/tiers/rules'
 // LAW-MISSING: the account of the withholding of CGI 182 B and 182 A bis (no posting scheme in @kledg/law): provisional 4425, a subdivision of 442 the PCG list does not name
 export const NON_RESIDENT_WITHHOLDING_ACCOUNT = openedSubdivision('4425', '442', 'Retenues à la source sur les sommes versées à des non-résidents')
 
-// LAW-MISSING: the amount of the monthly threshold of CGI art. 1671 A (8 €), Cgi_1671_a.versement says only whether it is exceeded: for the wording of the warning
-export const NON_RESIDENT_THRESHOLD_WORDING = '8 €'
+/**
+ * The monthly threshold of CGI art. 1671 A on `asOf` in French ("8 €", with a no-break space),
+ * the withholding of a month for a beneficiary at or under it being neither
+ * operated nor paid (`Cgi_1671_a.versement.seuilMensuel`); "le seuil" when
+ * the article holds none that day.
+ */
+export function nonResidentThresholdWording(asOf: string): string {
+  const seuil = optional(Cgi_1671_a.versement({ dateAppreciationIn: date(asOf), retenuesDuMoisIn: money(0), retenueDeLArticle182BIn: false }).seuilMensuel)
+  if (!seuil) return 'le seuil'
+  const c = cents(seuil)
+  return `${(c / 100).toLocaleString('fr-FR', { minimumFractionDigits: c % 100 === 0 ? 0 : 2 })}\u00a0€`
+}
 
 export interface WithholdingPayment {
   /** Withheld and paid: false out of scope, and when the month's withholding for the beneficiary does not exceed 8 €. */
@@ -317,7 +327,7 @@ export function purchaseWithholdingOf(input: PurchaseWithholdingInput): Purchase
     account: NON_RESIDENT_WITHHOLDING_ACCOUNT,
     sources,
   }
-  return { status: 'due', ...base, note: withholdingNote(base, euEeaCompany) }
+  return { status: 'due', ...base, note: withholdingNote(base, euEeaCompany, input.day) }
 }
 
 const KIND_WORDING: Record<WithholdingPart['kind'], string> = {
@@ -330,7 +340,7 @@ const KIND_WORDING: Record<WithholdingPart['kind'], string> = {
 }
 
 /** The warning, in French: what to withhold, on what base, at what rate, by when, and what Kledg books. */
-function withholdingNote(w: Omit<Extract<PurchaseWithholding, { status: 'due' }>, 'status' | 'note'>, euEeaCompany: boolean): string {
+function withholdingNote(w: Omit<Extract<PurchaseWithholding, { status: 'due' }>, 'status' | 'note'>, euEeaCompany: boolean, day: string): string {
   const article = w.parts.some((p) => p.kind === 'artist') ? ARTICLE.artist : ARTICLE.fee
   const detail = w.parts
     .map((p) => {
@@ -339,7 +349,7 @@ function withholdingNote(w: Omit<Extract<PurchaseWithholding, { status: 'due' }>
     })
     .join(' et ')
   const due = w.dueDate ? `, à verser avec la déclaration 2494-SD au plus tard le ${formatIsoDateFr(w.dueDate)}${w.byTransfer ? ' par virement au Trésor' : ''}` : ''
-  const threshold = w.withheld ? '' : ` La retenue du mois pour ce fournisseur ne dépasse pas ${NON_RESIDENT_THRESHOLD_WORDING} : elle n’est ni opérée ni versée (CGI, art. 1671 A).`
+  const threshold = w.withheld ? '' : ` La retenue du mois pour ce fournisseur ne dépasse pas ${nonResidentThresholdWording(day)} : elle n’est ni opérée ni versée (CGI, art. 1671 A).`
   const company = euEeaCompany && w.parts.some((p) => p.basisCents < p.grossCents) ? ' L’abattement de 10 % suppose une société établie dans l’Union ou l’Espace économique européen.' : ''
   const intro = `Fournisseur établi hors de France (${w.country}), sans établissement en France : `
   const etnc = w.parts.some((p) => p.final)
