@@ -323,8 +323,9 @@ export function reverseChargeOfCategories(categories: ReadonlySet<string>, selle
  * "Autoliquidation", and the service goes on the déclaration européenne de
  * services): the customer counts as a taxable person for the place of the
  * service when it holds a VAT number, as a taxable person or a non-taxable
- * legal person identified for VAT (CGI art. 259-0, `preneurAssujetti` of
- * @kledg/law; Kledg holds the VAT
+ * legal person identified for VAT (CGI art. 259-0, CIBS art. L211-72 to
+ * L211-74 from 2027, `Ordonnance_2025_1247_49.preneurConsidereCommeAssujetti`
+ * of @kledg/law; Kledg holds the VAT
  * number, not whether the customer acts as a taxable person, so it asks the
  * law with the narrower fact), and the service is then located at its seat,
  * outside France (CGI art. 259, 1°; CIBS art. L211-92 from 2027). Kledg does not hold the
@@ -334,8 +335,11 @@ export function reverseChargeOfCategories(categories: ReadonlySet<string>, selle
 export function euCustomerOwesServiceVat(customer: { vatNumber?: string | null; country?: string | null }, day: string): boolean | null {
   if (!customer.vatNumber?.trim() || !supplierInOtherMemberState({ vatNumber: customer.vatNumber })) return false
   const d = date(day)
-  // LAW-MISSING: the customer treated as taxable from 2027-01-01, CIBS art. L211-72 to L211-74 (@kledg/law holds CGI art. 259-0 until 2026): Kledg keeps reading a VAT number of another member state as a taxable customer
-  const customerTaxable = textInForce(Cgi_259_0, d) ? Cgi_259_0.preneurAssujetti({ dateAppreciationIn: d, preneurIn: Cgi_259_0.Preneur.PersonneMoraleNonAssujettie(UNIT), identifieIn: true }).considereCommeAssujetti : true
+  // CGI art. 259-0 until 2026, CIBS art. L211-72 to L211-74 from 2027 (Ordonnance_2025_1247_49.preneurConsidereCommeAssujetti): Kledg holds the VAT
+  // number only, so a legal person identified for VAT with no fact that the CIBS reads as private (no activity of a taxable person, needs wholly foreign)
+  const taxable = Ordonnance_2025_1247_49.preneurConsidereCommeAssujetti({ dateAppreciationIn: d, preneurIn: Cgi_259_0.Preneur.PersonneMoraleNonAssujettie(UNIT), identifieIn: true, particulierQualifieDAssujettiIn: false, aucuneActiviteDAssujettiIn: false, petitAcquereurNonIdentifieIn: false, besoinsEntierementEtrangersIn: false })
+  if (taxable.code.tag === 'AucunCode') return null
+  const customerTaxable = taxable.considereCommeAssujetti
   // A customer not taken as taxable is not made liable: the service of a supplier established in France stays located in France (CGI art. 259, 2°)
   if (!customerTaxable) return false
   const I = Cibs_l211_31.Implantation
