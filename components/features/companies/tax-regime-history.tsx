@@ -184,17 +184,20 @@ const M = Ordonnance_2025_1247_49.MotifDExoneration
  * L213-14, L213-87, L213-88, L213-89, L213-91, L213-98 from 2027), and the
  * provision of each code.
  * PRODUCT: picking a ground says the company meets its conditions (a
- * covered establishment, lessons given personally, care with a therapeutic
+ * covered establishment, care with a therapeutic
  * aim by a regulated profession); an export is the goods carried out of the
  * Union by the seller for a customer established abroad, an intra-EU supply
  * one to a customer identified in another member state who gave its number.
+ * Private lessons are exempt only when a natural person gives them on their
+ * own account (CGI 261, 4, 4° b; CIBS L213-91): a company never meets it, so
+ * the law is asked with false and shows no provision.
  */
 const GROUNDS: Record<ExemptGround, { motif: Ordonnance_2025_1247_49.MotifDExoneration; cibs: string; cgi: string }> = {
   school_or_higher: { motif: M.EnseignementScolaireOuSuperieur(true), cibs: 'article L. 213-87 du CIBS', cgi: 'article 261, 4, 4° a du CGI' },
   university: { motif: M.EnseignementUniversitaire(true), cibs: 'article L. 213-88 du CIBS', cgi: 'article 261, 4, 4° a du CGI' },
   distance: { motif: M.EnseignementADistance(true), cibs: 'article L. 213-87 du CIBS', cgi: 'article 261, 4, 4° a du CGI' },
   agricultural: { motif: M.EnseignementAgricole(true), cibs: 'article L. 213-89 du CIBS', cgi: 'article 261, 4, 4° a du CGI' },
-  private_lessons: { motif: M.LeconsParticulieres(true), cibs: 'article L. 213-91 du CIBS', cgi: 'article 261, 4, 4° b du CGI' },
+  private_lessons: { motif: M.LeconsParticulieres(false), cibs: 'article L. 213-91 du CIBS', cgi: 'article 261, 4, 4° b du CGI' },
   care: { motif: M.SoinsAuxPersonnes({ praticien: Cgi_261.Praticien.ProfessionMedicaleOuParamedicale(UNIT), finaliteTherapeutique: true }), cibs: 'article L. 213-98 du CIBS', cgi: 'article 261, 4, 1° du CGI' },
   export: { motif: M.LivraisonALExportation({ transportParLeFournisseur: true, destinataireEtabliEnFrance: false, moyenDeTransportAUsagePrive: false }), cibs: 'article L. 213-14 du CIBS', cgi: 'article 262, I du CGI' },
   intra_eu: {
