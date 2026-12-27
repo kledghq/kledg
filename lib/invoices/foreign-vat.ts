@@ -23,10 +23,10 @@
  * Nothing is filed: Kledg shows the claim.
  */
 
-import * as Cgi289D from '@kledg/law/Cgi_289_d'
-import * as Cgian22420R from '@kledg/law/Cgian2_242_0_r'
-import * as Cgian22420T from '@kledg/law/Cgian2_242_0_t'
-import * as Cgian22420U from '@kledg/law/Cgian2_242_0_u'
+import * as Cgi_289_d from '@kledg/law/Cgi_289_d'
+import * as Cgian2_242_0_r from '@kledg/law/Cgian2_242_0_r'
+import * as Cgian2_242_0_t from '@kledg/law/Cgian2_242_0_t'
+import * as Cgian2_242_0_u from '@kledg/law/Cgian2_242_0_u'
 import { cents, date, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { isOssCountry, MAX_EU_VAT_RATE_BP } from './oss'
 import { formatIsoDateFr } from '@/lib/utils/date'
@@ -62,15 +62,15 @@ export interface EuVatRefundClaim {
 export function euVatRefundClaimOn(input: { asOf: string; periodStart: string; vatCents: number; establishedInFrance?: boolean; invoiceBaseCents?: number; fuel?: boolean }): EuVatRefundClaim | null {
   // LAW-IN-KLEDG: the claim of a refund of foreign VAT through the French portal, CGI art. 289 D with the conditions of the state of refund (Directive 2008/9/CE art. 10, 15, 16 and 17): no Catala module holds the directive; the figures are those of CGI ann. II art. 242-0 R, T and U, which transpose the same articles for the claims made to France
   const asOf = date(input.asOf)
-  const tD = textInForce(Cgi289D, asOf)
-  const tR = textInForce(Cgian22420R, asOf)
-  const tT = textInForce(Cgian22420T, asOf)
-  const tU = textInForce(Cgian22420U, asOf)
+  const tD = textInForce(Cgi_289_d, asOf)
+  const tR = textInForce(Cgian2_242_0_r, asOf)
+  const tT = textInForce(Cgian2_242_0_t, asOf)
+  const tU = textInForce(Cgian2_242_0_u, asOf)
   if (!tD || !tR || !tT || !tU) return null
-  const d = Cgi289D.demande({ dateAppreciationIn: asOf, etabliEnFranceIn: input.establishedInFrance ?? true })
-  const r = Cgian22420R.demande({ dateAppreciationIn: asOf, baseDImpositionIn: money(input.invoiceBaseCents ?? 0, 'invoiceBaseCents'), carburantIn: input.fuel ?? false })
-  const t = Cgian22420T.periode({ dateAppreciationIn: asOf, debutIn: date(input.periodStart) })
-  const u = Cgian22420U.montant({ dateAppreciationIn: asOf, taxeIn: money(input.vatCents, 'vatCents') })
+  const d = Cgi_289_d.demande({ dateAppreciationIn: asOf, etabliEnFranceIn: input.establishedInFrance ?? true })
+  const r = Cgian2_242_0_r.demande({ dateAppreciationIn: asOf, baseDImpositionIn: money(input.invoiceBaseCents ?? 0, 'invoiceBaseCents'), carburantIn: input.fuel ?? false })
+  const t = Cgian2_242_0_t.periode({ dateAppreciationIn: asOf, debutIn: date(input.periodStart) })
+  const u = Cgian2_242_0_u.montant({ dateAppreciationIn: asOf, taxeIn: money(input.vatCents, 'vatCents') })
   return {
     canClaim: d.peutDemander,
     lastDay: isoDate(r.dateLimite),

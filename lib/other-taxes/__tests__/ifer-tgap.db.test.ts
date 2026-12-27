@@ -24,7 +24,7 @@ const state = await vi.hoisted(async () => {
 vi.mock('@/lib/session', () => ({ getCurrentUser: async () => state.user }))
 vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
 
-import * as Cgi1519d from '@kledg/law/Cgi_1519_d'
+import * as Cgi_1519_d from '@kledg/law/Cgi_1519_d'
 import { cents, date, decimal, isoDate } from '@kledg/law/valeurs'
 import { tgapCalendarOf } from '../tgap-law'
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
@@ -119,7 +119,7 @@ describe.skipIf(!available)('IFER and TGAP (PostgreSQL)', () => {
     expect((await call(iferRoute, 'local-taxes/ifer', 'owner', 'PUT', '', { year: 2026, installations: [{ ...WIND, powerKw: -5 }] })).status).toBe(400)
     const saved = await call(iferRoute, 'local-taxes/ifer', 'owner', 'PUT', '', { year: 2026, installations: [WIND] })
     expect(saved.status).toBe(200)
-    const wind = Cgi1519d.impositionEolienne({ dateAppreciationIn: date('2026-12-31'), puissanceKwIn: decimal(30_000_000) })
+    const wind = Cgi_1519_d.impositionEolienne({ dateAppreciationIn: date('2026-12-31'), puissanceKwIn: decimal(30_000_000) })
     const law = { totalCents: cents(wind.montant), declarationDueOn: isoDate(wind.dateLimiteDeclaration) }
     const v = (await saved.json()) as IferView
     expect(v.computed).toMatchObject({ totalCents: law.totalCents, declarationDueOn: law.declarationDueOn, subject: true })

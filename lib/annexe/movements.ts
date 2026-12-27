@@ -26,12 +26,12 @@
  */
 
 import { formHeading, isOtherMillesime, nearestHeldMillesime } from '@/lib/forms/millesime'
-import * as F2033CForm from '@kledg/law/F2033_2033_c'
-import { ColonneDuCadre, PosteDesAmortissements, PosteDesImmobilisations } from '@kledg/law/F2033_2033_c_types'
-import * as F2054Form from '@kledg/law/F2050_2054'
-import { ColonneDuTableau, PosteDuTableau } from '@kledg/law/F2050_2054_types'
-import * as F2055Form from '@kledg/law/F2050_2055'
-import { ColonneDuCadreA, PosteDuCadreA } from '@kledg/law/F2050_2055_types'
+import * as F2033_2033_c from '@kledg/law/F2033_2033_c'
+import * as F2033_2033_c_types from '@kledg/law/F2033_2033_c_types'
+import * as F2050_2054 from '@kledg/law/F2050_2054'
+import * as F2050_2054_types from '@kledg/law/F2050_2054_types'
+import * as F2050_2055 from '@kledg/law/F2050_2055'
+import * as F2050_2055_types from '@kledg/law/F2050_2055_types'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { money, UNIT, type Money } from '@kledg/law/valeurs'
 import { lawEuros, wholeEuros } from '@/lib/liasse/cells'
@@ -201,18 +201,18 @@ function fixedAssetFormBoxes(millesime: number, table: FixedAssetForm): Map<stri
   const tag = (p: { tag: string }) => p.tag
   if (table === '2054') {
     if (!held2054(millesime)) return null
-    const m = millesimeIn(F2054Form, millesime, '2054-SD')
-    return tableLines(PosteDuTableau, ColonneDuTableau, tag, (p, c) => caseOf(F2054Form.caseDuPoste({ millesimeIn: m, posteIn: p, colonneIn: c }).case__1))
+    const m = millesimeIn(F2050_2054, millesime, '2054-SD')
+    return tableLines(F2050_2054_types.PosteDuTableau, F2050_2054_types.ColonneDuTableau, tag, (p, c) => caseOf(F2050_2054.caseDuPoste({ millesimeIn: m, posteIn: p, colonneIn: c }).case__1))
   }
   if (table === '2055') {
     if (!held2055(millesime)) return null
-    const m = millesimeIn(F2055Form, millesime, '2055-SD')
-    return tableLines(PosteDuCadreA, ColonneDuCadreA, tag, (p, c) => caseOf(F2055Form.caseDuPoste({ millesimeIn: m, posteIn: p, colonneIn: c }).case__1))
+    const m = millesimeIn(F2050_2055, millesime, '2055-SD')
+    return tableLines(F2050_2055_types.PosteDuCadreA, F2050_2055_types.ColonneDuCadreA, tag, (p, c) => caseOf(F2050_2055.caseDuPoste({ millesimeIn: m, posteIn: p, colonneIn: c }).case__1))
   }
   if (!held2033C(millesime)) return null
-  const m = millesimeIn(F2033CForm, millesime, '2033-C-SD')
-  if (table === '2033C-assets') return tableLines(PosteDesImmobilisations, ColonneDuCadre, tag, (p, c) => pad(F2033CForm.caseDesImmobilisations({ millesimeIn: m, posteIn: p, colonneIn: c }).code))
-  return tableLines(PosteDesAmortissements, ColonneDuCadre, tag, (p, c) => pad(F2033CForm.caseDesAmortissements({ millesimeIn: m, posteIn: p, colonneIn: c }).code), 'allowance')
+  const m = millesimeIn(F2033_2033_c, millesime, '2033-C-SD')
+  if (table === '2033C-assets') return tableLines(F2033_2033_c_types.PosteDesImmobilisations, F2033_2033_c_types.ColonneDuCadre, tag, (p, c) => pad(F2033_2033_c.caseDesImmobilisations({ millesimeIn: m, posteIn: p, colonneIn: c }).code))
+  return tableLines(F2033_2033_c_types.PosteDesAmortissements, F2033_2033_c_types.ColonneDuCadre, tag, (p, c) => pad(F2033_2033_c.caseDesAmortissements({ millesimeIn: m, posteIn: p, colonneIn: c }).code), 'allowance')
 }
 
 /**
@@ -351,8 +351,8 @@ const totalBoxes = <C extends string>(row: FormRow<C> | undefined, totals: Parti
 function law2054(form: readonly FormEntryDef<AssetColumn>[], built: readonly FormRow<AssetColumn>[], millesime: number): Record<string, number> {
   const [intangible, tangible, financial] = (['intangible', 'tangible', 'financial'] as const).map((r) => rubriqueRows(form, built, r))
   const col = (rows: readonly FormRow<AssetColumn>[], c: AssetColumn) => rows.map((r) => boxMoney(r, c))
-  const r = F2054Form.immobilisations({
-    millesimeIn: millesimeIn(F2054Form, millesime, '2054-SD'),
+  const r = F2050_2054.immobilisations({
+    millesimeIn: millesimeIn(F2050_2054, millesime, '2054-SD'),
     incorporellesDebutIn: col(intangible, 'opening'),
     incorporellesReevaluationsIn: col(intangible, 'revaluation'),
     incorporellesAcquisitionsIn: col(intangible, 'increase'),
@@ -399,9 +399,9 @@ export interface ComponentParts {
  */
 export function form2054Components(rows2054: readonly FormRow<AssetColumn>[], asOf: string, componentsCents: Readonly<Record<string, number>>): ComponentParts {
   const millesime = formMillesime(asOf, held2054).millesime
-  const m = millesimeIn(F2054Form, millesime, '2054-SD')
+  const m = millesimeIn(F2050_2054, millesime, '2054-SD')
   // Each « dont composants » box and the box of the line it is part of (L9 in KJ, M1 in KM...): `casesDesComposants` of the module
-  const lineOf: Record<string, string> = Object.fromEntries(F2054Form.casesDesComposants({ millesimeIn: m }).composants.map((c) => [c.caseDuRenvoi.tag.replace(/^Ligne/, ''), c.caseDuTableau.tag.replace(/^Case/, '')]))
+  const lineOf: Record<string, string> = Object.fromEntries(F2050_2054.casesDesComposants({ millesimeIn: m }).composants.map((c) => [c.caseDuRenvoi.tag.replace(/^Ligne/, ''), c.caseDuTableau.tag.replace(/^Case/, '')]))
   for (const box of Object.keys(componentsCents)) if (!(box in lineOf)) throw new RangeError(`2054-SD (composants): unknown box ${box}`)
   const opening = (box: string) => {
     const row = rows2054.find((r) => !r.isTotal && r.codes.opening === box)
@@ -411,7 +411,7 @@ export function form2054Components(rows2054: readonly FormRow<AssetColumn>[], as
   // The input of a box: 'L9' to 'ligneL9In', 'KJ' to 'ligneKjIn'
   const inputOf = (box: string) => `ligne${box.charAt(0).toUpperCase()}${box.slice(1).toLowerCase()}In`
   const input = Object.fromEntries(Object.entries(lineOf).flatMap(([box, line]) => [[inputOf(box), part(box)], [inputOf(line), opening(line)]]))
-  const r = F2054Form.dontComposants({ ...input, millesimeIn: m } as never)
+  const r = F2050_2054.dontComposants({ ...input, millesimeIn: m } as never)
   const parts = r.renvois.map((p) => {
     const box = p.caseDuRenvoi.tag.replace(/^Ligne/, '')
     return { box, amount: lawEuros(p.montant), partOf: [lineOf[box] ?? ''], partOfAmount: lawEuros(p.montantDeLaCase), within: p.comprise }
@@ -419,8 +419,8 @@ export function form2054Components(rows2054: readonly FormRow<AssetColumn>[], as
   return { lines: Object.fromEntries(parts.map((p) => [p.box, p.amount])), parts, allWithin: r.renvoisCompris }
 }
 
-const held2054 = (millesime: number) => holdsMillesime(F2054Form, millesime)
-const held2033C = (millesime: number) => holdsMillesime(F2033CForm, millesime)
+const held2054 = (millesime: number) => holdsMillesime(F2050_2054, millesime)
+const held2033C = (millesime: number) => holdsMillesime(F2033_2033_c, millesime)
 
 /**
  * The millésime of the forms of a closing (liasseMillesimeOf) when
@@ -462,8 +462,8 @@ export function depreciationRows(form: readonly FormEntryDef<DepreciationColumn>
   if (kind === '2055') {
     const millesime = formMillesime(asOf, held2055).millesime
     const [intangible, tangible] = (['intangible', 'tangible'] as const).map((r) => rubriqueRows(form, built, r))
-    const r = F2055Form.amortissementsTechniques({
-      millesimeIn: millesimeIn(F2055Form, millesime, '2055-SD'),
+    const r = F2050_2055.amortissementsTechniques({
+      millesimeIn: millesimeIn(F2050_2055, millesime, '2055-SD'),
       incorporellesDebutIn: col(intangible, 'opening'),
       incorporellesDotationsIn: col(intangible, 'allowance'),
       incorporellesDiminutionsIn: col(intangible, 'decrease'),
@@ -479,7 +479,7 @@ export function depreciationRows(form: readonly FormEntryDef<DepreciationColumn>
     Object.assign(lines, totalBoxes(totalRow('grandTotal'), { opening: r.ligne0n, allowance: r.ligne0p, decrease: r.ligne0q, closing: r.ligne0r }))
   } else {
     const millesime = formMillesime(asOf, held2033CDepreciation).millesime
-    const r = F2033CForm.amortissements({ millesimeIn: millesimeIn(F2033CForm, millesime, '2033-C-SD'), debutIn: col(lineRows, 'opening'), augmentationsIn: col(lineRows, 'allowance'), diminutionsIn: col(lineRows, 'decrease') })
+    const r = F2033_2033_c.amortissements({ millesimeIn: millesimeIn(F2033_2033_c, millesime, '2033-C-SD'), debutIn: col(lineRows, 'opening'), augmentationsIn: col(lineRows, 'allowance'), diminutionsIn: col(lineRows, 'decrease') })
     lines = totalBoxes(totalRow('grandTotal'), { opening: r.totalDebut, allowance: r.totalAugmentations, decrease: r.totalDiminutions, closing: r.totalFin })
   }
   for (const row of built) {
@@ -493,8 +493,8 @@ export function depreciationRows(form: readonly FormEntryDef<DepreciationColumn>
   return built
 }
 
-const held2055 = (millesime: number) => holdsMillesime(F2055Form, millesime)
-const held2033CDepreciation = (millesime: number) => holdsMillesime(F2033CForm, millesime)
+const held2055 = (millesime: number) => holdsMillesime(F2050_2055, millesime)
+const held2033CDepreciation = (millesime: number) => holdsMillesime(F2033_2033_c, millesime)
 
 /** Rows of 2033-C-SD cadre I: one increase column (revaluations included) and one decrease column (transfers included). */
 export function form2033cRows(form: readonly FormEntryDef<SimplifiedAssetColumn>[], assets: readonly AssetAccountMovement[], asOf: string): FormRow<SimplifiedAssetColumn>[] {
@@ -513,7 +513,7 @@ export function form2033cRows(form: readonly FormEntryDef<SimplifiedAssetColumn>
   const lines = built.filter((r) => !r.isTotal)
   const col = (c: SimplifiedAssetColumn) => lines.map((r) => boxMoney(r, c))
   const millesime = formMillesime(asOf, held2033C).millesime
-  const r = F2033CForm.immobilisations({ millesimeIn: millesimeIn(F2033CForm, millesime, '2033-C-SD'), debutIn: col('opening'), augmentationsIn: col('increase'), diminutionsIn: col('decrease') })
+  const r = F2033_2033_c.immobilisations({ millesimeIn: millesimeIn(F2033_2033_c, millesime, '2033-C-SD'), debutIn: col('opening'), augmentationsIn: col('increase'), diminutionsIn: col('decrease') })
   const totals = totalBoxes(built.find((x) => x.isTotal), { opening: r.totalDebut, increase: r.totalAugmentations, decrease: r.totalDiminutions, closing: r.totalFin }) as Record<string, number>
   for (const row of built) {
     if (!row.isTotal) continue

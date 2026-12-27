@@ -45,8 +45,8 @@
  */
 
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
-import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
-import * as F2033DForm from '@kledg/law/F2033_2033_d'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import * as F2033_2033_d from '@kledg/law/F2033_2033_d'
 import { millesimeIn } from '@/lib/law/millesime'
 import { date, money, UNIT } from '@kledg/law/valeurs'
 import { liasseLineOf, type LiasseLine } from './table-lines'
@@ -60,7 +60,7 @@ import { amount, cell, check, eurosAmount, lawEuros, manual, sumCells, wholeEuro
 
 /** The lines of cadre I of the 2033-D-SD of a millésime (`lignesDuTableau` of the 2033-D module). */
 function lines2033D(millesime: number): LiasseLine[] {
-  return F2033DForm.lignesDuTableau({ millesimeIn: millesimeIn(F2033DForm, millesime, '2033-D-SD') })
+  return F2033_2033_d.lignesDuTableau({ millesimeIn: millesimeIn(F2033_2033_d, millesime, '2033-D-SD') })
     .lignes.map((l) => liasseLineOf('2033-D', l))
 }
 
@@ -83,9 +83,9 @@ export interface AccountMovement {
 }
 
 /** The account of the list bearing a role (`Pcg_1121_1.compteDuRole`, PCG art. 1121-1; art. 932-1 on a day before it holds). */
-function listed(role: Role['tag'] & Pcg2019_932_1.Role['tag']): string {
+function listed(role: Pcg_1121_1.Role['tag'] & Pcg2019_932_1.Role['tag']): string {
   const day = date(currentChartDay())
-  const found = roleAccount(compteDuRole({ dateAppreciationIn: day, roleIn: Role[role](UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: day, roleIn: Pcg2019_932_1.Role[role](UNIT) }))
+  const found = roleAccount(Pcg_1121_1.compteDuRole({ dateAppreciationIn: day, roleIn: Pcg_1121_1.Role[role](UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: day, roleIn: Pcg2019_932_1.Role[role](UNIT) }))
   if (!found) throw new Error(`@kledg/law holds no list of accounts on ${currentChartDay()}`)
   return found.number
 }
@@ -409,8 +409,8 @@ export function provisions2033D(input: ProvisionsInput, millesime: number, answe
   const totals = provisionTotals(defs, input.movements)
   // The totals of the relevé (680 to 686): `provisions` of the 2033-D module, on the boxes of its TOTAL line
   const columns = provisionColumnsCents(defs, totals)
-  const r = F2033DForm.provisions({
-    millesimeIn: millesimeIn(F2033DForm, millesime, '2033-D-SD'),
+  const r = F2033_2033_d.provisions({
+    millesimeIn: millesimeIn(F2033_2033_d, millesime, '2033-D-SD'),
     debutIn: columns.openingCents.map((c) => money(c)),
     augmentationsIn: columns.increasesCents.map((c) => money(c)),
     diminutionsIn: columns.decreasesCents.map((c) => money(c)),

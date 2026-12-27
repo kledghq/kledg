@@ -14,7 +14,7 @@
  * soumises à l'impôt sur les sociétés" (notice n° 2032-NOT-SD, 2059-B),
  * except the gains born of insurance or expropriation indemnities spread
  * over the depreciation already practised (CGI art. 39 quaterdecies, 1 ter,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046860376),
+ * LEGIARTI000046860376),
  * line "sur une durée différente": a warning says so when the 3 or 10 year
  * lines are used.
  *
@@ -23,7 +23,7 @@
  */
 
 import { CONTRIBUTION_GAIN_ROWS, EARLIER_GAIN_ROWS, YEAR_GAIN_ROWS, answered, centsAt, rowAnswered, textAt, type GridRow, type LiasseAnswers, type LiasseGridId } from './answers'
-import * as F2059B from '@kledg/law/F2050_2059_b'
+import * as F2050_2059_b from '@kledg/law/F2050_2059_b'
 import { millesimeIn } from '@/lib/law/millesime'
 import { money } from '@kledg/law/valeurs'
 import { cell, check, eurosAmount, lawEuros, manual, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection, liasseDay } from './cells'
@@ -46,8 +46,8 @@ function group(answers: LiasseAnswers, grid: LiasseGridId, rows: readonly GridRo
       cents: { netGainCents: centsAt(answers, grid, r.id, 'netGain'), previouslyReintegratedCents: centsAt(answers, grid, r.id, 'previously'), reintegratedThisYearCents: centsAt(answers, grid, r.id, 'reintegrated') },
     }))
   // The amount left on each line and the four totals: `suiviDesPlusValues` of the 2059-B module
-  const r = F2059B.suiviDesPlusValues({
-    millesimeIn: millesimeIn(F2059B, millesime, '2059-B-SD'),
+  const r = F2050_2059_b.suiviDesPlusValues({
+    millesimeIn: millesimeIn(F2050_2059_b, millesime, '2059-B-SD'),
     montantsNetsIn: lines.map((l) => money(l.cents.netGainCents)),
     anterieurementReintegresIn: lines.map((l) => money(l.cents.previouslyReintegratedCents)),
     rapportesAuResultatIn: lines.map((l) => money(l.cents.reintegratedThisYearCents)),

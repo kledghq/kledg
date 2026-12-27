@@ -5,18 +5,18 @@
  * a line and that no module lists stay with each table, marked LAW-MISSING.
  */
 
-import { compteDeProvision, Rubrique as Rubrique15 } from '@kledg/law/Pcg_1211_15'
-import { NatureDeReserve, reserve } from '@kledg/law/Pcg_1211_10'
-import { FormeDeLEntite, soldeDuResultat } from '@kledg/law/Pcg_1211_12'
-import { Rubrique } from '@kledg/law/Pcg_1212_28'
-import * as Pcg1212_29 from '@kledg/law/Pcg_1212_29'
-import * as Pcg1213_39 from '@kledg/law/Pcg_1213_39'
-import { AutreImpot, autresImpots, impotSurLesBenefices } from '@kledg/law/Pcg_1214_44'
-import { dividendesAPayer, Origine } from '@kledg/law/Pcg_1214_45'
-import * as Pcg1214_49 from '@kledg/law/Pcg_1214_49'
-import * as Pcg1215_59 from '@kledg/law/Pcg_1215_59'
-import { dotation, Element } from '@kledg/law/Pcg_1221_68'
-import { reprise } from '@kledg/law/Pcg_1222_78'
+import * as Pcg_1211_15 from '@kledg/law/Pcg_1211_15'
+import * as Pcg_1211_10 from '@kledg/law/Pcg_1211_10'
+import * as Pcg_1211_12 from '@kledg/law/Pcg_1211_12'
+import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
+import * as Pcg_1212_29 from '@kledg/law/Pcg_1212_29'
+import * as Pcg_1213_39 from '@kledg/law/Pcg_1213_39'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_45 from '@kledg/law/Pcg_1214_45'
+import * as Pcg_1214_49 from '@kledg/law/Pcg_1214_49'
+import * as Pcg_1215_59 from '@kledg/law/Pcg_1215_59'
+import * as Pcg_1221_68 from '@kledg/law/Pcg_1221_68'
+import * as Pcg_1222_78 from '@kledg/law/Pcg_1222_78'
 import { optional, UNIT } from '@kledg/law/valeurs'
 
 /** The heading of the income statement an allowance or reversal falls under (PCG art. 1212-28 and the articles of each class). */
@@ -25,39 +25,39 @@ export type AllowanceLevel = 'operating' | 'financial' | 'exceptional'
 /** What a provision or impairment covers: a risk or charge (15), or the impairment of fixed assets (29), stocks (39), third-party accounts (49) or marketable securities (59). */
 export type ProvisionItem = 'riskOrCharge' | 'fixedAssets' | 'stocks' | 'thirdParties' | 'securities'
 
-const RUBRIQUES = { operating: 'Exploitation', financial: 'Financiere', exceptional: 'Exceptionnelle' } as const satisfies Record<AllowanceLevel, Rubrique['tag']>
+const RUBRIQUES = { operating: 'Exploitation', financial: 'Financiere', exceptional: 'Exceptionnelle' } as const satisfies Record<AllowanceLevel, Pcg_1212_28.Rubrique['tag']>
 
-const derogatory = { elementIn: Element.AmortissementDerogatoire(UNIT), rubriqueIn: Rubrique.Exceptionnelle(UNIT) }
-const derogatoryAllowance = dotation(derogatory)
+const derogatory = { elementIn: Pcg_1221_68.Element.AmortissementDerogatoire(UNIT), rubriqueIn: Pcg_1212_28.Rubrique.Exceptionnelle(UNIT) }
+const derogatoryAllowance = Pcg_1221_68.dotation(derogatory)
 const derogatoryCredit = optional(derogatoryAllowance.compteCredite)
 if (derogatoryCredit === null) throw new Error('PCG art. 1221-68 names no account for the derogatory depreciation')
 /** Amortissements dérogatoires, 145 (PCG art. 1212-28 and 1221-68, `Pcg_1221_68.dotation`). */
 export const DEROGATORY_ACCOUNT = String(derogatoryCredit)
 /** Their allowance and reversal, 6872 and 7872 (PCG art. 1221-68 and 1222-78, `Pcg_1222_78.reprise`). */
 export const DEROGATORY_ALLOWANCE_ACCOUNT = String(derogatoryAllowance.compteDebite)
-export const DEROGATORY_REVERSAL_ACCOUNT = String(reprise(derogatory).compteCredite)
+export const DEROGATORY_REVERSAL_ACCOUNT = String(Pcg_1222_78.reprise(derogatory).compteCredite)
 
 /** The accounts of a provision or impairment at a level: its account (the heading 59 for 590), its allowance and its reversal, from the article of its class. */
 function provisionAccounts(item: ProvisionItem, level: AllowanceLevel): { account: bigint; allowance: bigint; reversal: bigint } {
   switch (item) {
     case 'riskOrCharge': {
-      const r = compteDeProvision({ rubriqueIn: Rubrique15[RUBRIQUES[level]](UNIT) }) // PCG art. 1211-15
+      const r = Pcg_1211_15.compteDeProvision({ rubriqueIn: Pcg_1211_15.Rubrique[RUBRIQUES[level]](UNIT) }) // PCG art. 1211-15
       return { account: r.compte, allowance: r.compteDeDotation, reversal: r.compteDeReprise }
     }
     case 'fixedAssets': {
-      const r = Pcg1212_29.compteDeDepreciation({ rubriqueIn: Pcg1212_29.Rubrique[RUBRIQUES[level]](UNIT) }) // PCG art. 1212-29
+      const r = Pcg_1212_29.compteDeDepreciation({ rubriqueIn: Pcg_1212_29.Rubrique[RUBRIQUES[level]](UNIT) }) // PCG art. 1212-29
       return { account: r.compte, allowance: r.compteDeDotation, reversal: r.compteDeReprise }
     }
     case 'stocks': {
-      const r = Pcg1213_39.compteDeDepreciation({}) // PCG art. 1213-39
+      const r = Pcg_1213_39.compteDeDepreciation({}) // PCG art. 1213-39
       return { account: r.compte, allowance: r.compteDeDotation, reversal: r.compteDeReprise }
     }
     case 'thirdParties': {
-      const r = Pcg1214_49.compteDeDepreciation({ exceptionnelleIn: level === 'exceptional' }) // PCG art. 1214-49
+      const r = Pcg_1214_49.compteDeDepreciation({ exceptionnelleIn: level === 'exceptional' }) // PCG art. 1214-49
       return { account: r.compte, allowance: r.compteDeDotation, reversal: r.compteDeReprise }
     }
     case 'securities': {
-      const r = Pcg1215_59.compteDeDepreciation({}) // PCG art. 1215-59
+      const r = Pcg_1215_59.compteDeDepreciation({}) // PCG art. 1215-59
       return { account: r.compteDeLaRubrique, allowance: r.compteDeDotation, reversal: r.compteDeReprise }
     }
   }
@@ -75,15 +75,15 @@ export function provisionAllowanceOf(item: ProvisionItem, level: AllowanceLevel)
 }
 
 /** État, impôts sur les bénéfices, 444 (PCG art. 1214-44, `Pcg_1214_44.impotSurLesBenefices`). */
-export const INCOME_TAX_STATE_ACCOUNT = String(impotSurLesBenefices({}).compteDeLEtat)
+export const INCOME_TAX_STATE_ACCOUNT = String(Pcg_1214_44.impotSurLesBenefices({}).compteDeLEtat)
 
-const allocation = soldeDuResultat({ formeIn: FormeDeLEntite.Societe(UNIT), beneficeIn: true, comptes120Et129In: false, comptes110Et119In: false })
+const allocation = Pcg_1211_12.soldeDuResultat({ formeIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), beneficeIn: true, comptes120Et129In: false, comptes110Et119In: false })
 /** Allocation of the result (PCG art. 1211-10 to 1211-12, `Pcg_1211_12.soldeDuResultat`, `Pcg_1211_10.reserve`, `Pcg_1214_45.dividendesAPayer`): result 12, report à nouveau 11, reserves 106 and the legal reserve 1061. */
 export const RESULT_ACCOUNT = String(allocation.compteDuResultat)
 export const RETAINED_EARNINGS_ACCOUNT = String(allocation.compteDuSoldeNonAffecte)
-export const RESERVES_ACCOUNT = String(dividendesAPayer({ origineIn: Origine.Reserves(UNIT), distributionInterditeIn: false }).compteDebite)
-export const LEGAL_RESERVE_ACCOUNT = String(reserve({ reserveIn: NatureDeReserve.ReserveLegale(UNIT) }).subdivision)
+export const RESERVES_ACCOUNT = String(Pcg_1214_45.dividendesAPayer({ origineIn: Pcg_1214_45.Origine.Reserves(UNIT), distributionInterditeIn: false }).compteDebite)
+export const LEGAL_RESERVE_ACCOUNT = String(Pcg_1211_10.reserve({ reserveIn: Pcg_1211_10.NatureDeReserve.ReserveLegale(UNIT) }).subdivision)
 /** Associés, dividendes à payer, 457 (PCG art. 1214-45, `Pcg_1214_45.dividendesAPayer`). */
-export const DIVIDENDS_PAYABLE_ACCOUNT = String(dividendesAPayer({ origineIn: Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite)
+export const DIVIDENDS_PAYABLE_ACCOUNT = String(Pcg_1214_45.dividendesAPayer({ origineIn: Pcg_1214_45.Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite)
 /** Contribution économique territoriale, 63511 (PCG art. 1214-44, `Pcg_1214_44.autresImpots`). */
-export const CET_ACCOUNT = String(autresImpots({ impotIn: AutreImpot.ContributionEconomiqueTerritoriale(UNIT) }).compteDeCharge)
+export const CET_ACCOUNT = String(Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.ContributionEconomiqueTerritoriale(UNIT) }).compteDeCharge)

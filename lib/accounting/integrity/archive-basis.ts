@@ -16,29 +16,28 @@
  */
 
 import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
-import * as Cgi1729d from '@kledg/law/Cgi_1729_d'
-import * as Cgi1734 from '@kledg/law/Cgi_1734'
-import * as LpfL47a from '@kledg/law/Lpf_l47_a'
-import { UNIT, cents, date, integer, money, textInForce, type Versioned } from '@kledg/law/valeurs'
+import * as Cgi_1729_d from '@kledg/law/Cgi_1729_d'
+import * as Cgi_1734 from '@kledg/law/Cgi_1734'
+import * as Lpf_l102_b from '@kledg/law/Lpf_l102_b'
+import * as Lpf_l47_a from '@kledg/law/Lpf_l47_a'
+import { UNIT, cents, date, integer, money, type Versioned } from '@kledg/law/valeurs'
 import { pcgCitation } from '@/lib/accounting/pcg-labels'
 import { taxRetentionOn } from '@/lib/accounting-procedures/law-missing'
-import type { TextSource } from '@/lib/law/text-source'
+import { textSource, versionSource, type TextSource } from '@/lib/law/text-source'
 
-const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
-
-/** Citations used only when @kledg/law holds no version on the day. */
+/** Citations used only when @kledg/law holds no version on the day: a version the module holds. */
 const CITED = {
-  retention: { label: 'C. com., art. L123-22', url: `${LEGIFRANCE}LEGIARTI000006219327` },
-  taxRetention: { label: 'LPF, art. L102 B', url: `${LEGIFRANCE}LEGIARTI000046869194` },
-  fec: { label: 'LPF, art. L47 A, I', url: `${LEGIFRANCE}LEGIARTI000037526053` },
-  notKeptFine: { label: 'CGI, art. 1734', url: `${LEGIFRANCE}LEGIARTI000048651374` },
-  fecFine: { label: 'CGI, art. 1729 D', url: `${LEGIFRANCE}LEGIARTI000033815103` },
-} satisfies Record<string, TextSource>
+  retention: versionSource('C. com., art. L123-22', Ccom_l123_22.versions, 'Ccoml12322_2003_01_04'),
+  taxRetention: versionSource('LPF, art. L102 B', Lpf_l102_b.versions, 'Lpfl102b2023_01_01'),
+  fec: versionSource('LPF, art. L47 A, I', Lpf_l47_a.versions, 'Lpfl47a2018_10_25'),
+  notKeptFine: versionSource('CGI, art. 1734', Cgi_1734.versions, 'Cgi1734_2024_01_01'),
+  fecFine: versionSource('CGI, art. 1729 D', Cgi_1729_d.versions, 'Cgi1729d2017_01_01'),
+}
 
 /** The article `label` in the version of `module` in force on `day` when the rule applies (`holds`), else the citation. */
-function inForce<Tag extends string>(module: Versioned<Tag>, label: string, day: string, holds: () => boolean, cited: TextSource): TextSource[] {
-  const url = textInForce(module, day)?.text?.url
-  return url && holds() ? [{ label, url }] : [cited]
+function inForce<Tag extends string>(module: Versioned<Tag>, label: string, day: string, holds: () => boolean, cited: TextSource | null): TextSource[] {
+  const source = textSource(label, module, day)
+  return source && holds() ? [source] : cited ? [cited] : []
 }
 
 /** The texts an archive of a period ending on `periodEnd` rests on, as @kledg/law gives them that day. */
@@ -49,9 +48,9 @@ export function archiveLegalBasis(periodEnd: string): TextSource[] {
     // PCG art. 1031-3 (Pcg_1031_3.caractereDefinitif): the PCG modules carry no versions, so a citation
     pcgCitation('1031-3', 129),
     ...inForce(Ccom_l123_22, 'Code de commerce, art. L123-22, al. 2', asOf, () => true, CITED.retention),
-    ...(taxRetention.length ? taxRetention : [CITED.taxRetention]),
-    ...inForce(LpfL47a, 'LPF, art. L47 A', asOf, () => LpfL47a.remiseDesFichiers({ dateAppreciationIn: date(asOf), comptabiliteInformatiseeIn: true }).fichierDesEcrituresAuDebutDuControle, CITED.fec),
-    ...inForce(Cgi1734, 'CGI, art. 1734, premier alinéa', asOf, () => cents(Cgi1734.amendeRefusDeCommunication({ dateAppreciationIn: date(asOf), demandesNonSatisfaitesIn: integer(1), documentsNonTenusOuDetruitsIn: true }).amende) > 0, CITED.notKeptFine),
-    ...inForce(Cgi1729d, 'CGI, art. 1729 D', asOf, () => cents(Cgi1729d.amende({ dateAppreciationIn: date(asOf), manquementIn: Cgi1729d.Manquement.DefautDePresentation(UNIT), rectificationIn: false, droitsIn: money(0) }).amende) > 0, CITED.fecFine),
+    ...(taxRetention.length ? taxRetention : CITED.taxRetention ? [CITED.taxRetention] : []),
+    ...inForce(Lpf_l47_a, 'LPF, art. L47 A', asOf, () => Lpf_l47_a.remiseDesFichiers({ dateAppreciationIn: date(asOf), comptabiliteInformatiseeIn: true }).fichierDesEcrituresAuDebutDuControle, CITED.fec),
+    ...inForce(Cgi_1734, 'CGI, art. 1734, premier alinéa', asOf, () => cents(Cgi_1734.amendeRefusDeCommunication({ dateAppreciationIn: date(asOf), demandesNonSatisfaitesIn: integer(1), documentsNonTenusOuDetruitsIn: true }).amende) > 0, CITED.notKeptFine),
+    ...inForce(Cgi_1729_d, 'CGI, art. 1729 D', asOf, () => cents(Cgi_1729_d.amende({ dateAppreciationIn: date(asOf), manquementIn: Cgi_1729_d.Manquement.DefautDePresentation(UNIT), rectificationIn: false, droitsIn: money(0) }).amende) > 0, CITED.fecFine),
   ]
 }

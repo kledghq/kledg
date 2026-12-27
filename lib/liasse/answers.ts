@@ -22,10 +22,10 @@
  * when the tables are built (notice n° 2032-NOT-SD, "Les arrondis fiscaux").
  */
 
-import * as F2033D from '@kledg/law/F2033_2033_d'
-import * as F2057 from '@kledg/law/F2050_2057'
-import * as F2058C from '@kledg/law/F2050_2058_c'
-import * as F2059D from '@kledg/law/F2050_2059_d'
+import * as F2033_2033_d from '@kledg/law/F2033_2033_d'
+import * as F2050_2057 from '@kledg/law/F2050_2057'
+import * as F2050_2058_c from '@kledg/law/F2050_2058_c'
+import * as F2050_2059_d from '@kledg/law/F2050_2059_d'
 import { integer, percentOf } from '@kledg/law/valeurs'
 import { heldMillesimes, millesimeIn } from '@/lib/law/millesime'
 import { z } from 'zod'
@@ -34,7 +34,7 @@ import { CONDITIONAL_2053_RENVOIS } from './renvois-2053'
 import { liasseLineOf, type LiasseLine, type ModuleLine } from './table-lines'
 
 /** The form modules whose lines the grids list (`lignesDuTableau`, every millésime held). */
-const LINES_MODULES = { '2033-D': { module: F2033D, form: '2033-D-SD' }, '2057': { module: F2057, form: '2057-SD' }, '2058-C': { module: F2058C, form: '2058-C-SD' } } as const
+const LINES_MODULES = { '2033-D': { module: F2033_2033_d, form: '2033-D-SD' }, '2057': { module: F2050_2057, form: '2057-SD' }, '2058-C': { module: F2050_2058_c, form: '2058-C-SD' } } as const
 
 export const LIASSE_GRID_IDS = [
   'origin2054',
@@ -181,7 +181,7 @@ export const RESERVE_RATES: readonly string[] = heldReserveRates()
 
 function heldReserveRates(): string[] {
   const rates = new Set<number>()
-  for (const y of heldMillesimes(F2059D)) F2059D.sousComptesDeLaReserve({ millesimeIn: integer(y) }).taux.forEach((t) => rates.add(percentOf(t)))
+  for (const y of heldMillesimes(F2050_2059_d)) F2050_2059_d.sousComptesDeLaReserve({ millesimeIn: integer(y) }).taux.forEach((t) => rates.add(percentOf(t)))
   return [...rates].sort((a, b) => a - b).map(String)
 }
 

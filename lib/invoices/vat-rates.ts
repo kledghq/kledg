@@ -12,14 +12,14 @@
  *   not applicable (CGI art. 294, 1): no rate, no territory here.
  *
  * Sources, until 2026-12-31: CGI art. 278
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000026950057),
- * 279 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053562872),
- * 278-0 bis (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053562844),
- * 296 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000028419532),
- * 296 bis (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006309578),
- * 297 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048827176).
+ * (`Cgi_278`),
+ * 279 (`Cgi_279`),
+ * 278-0 bis (`Cgi_278_0_bis`),
+ * 296 (`Cgi_296`),
+ * 296 bis (`Cgi_296_bis`),
+ * 297 (`Cgi_297`).
  * From 2027-01-01: CIBS art. L213-151
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054526012),
+ * (`Cibs_l213_151`),
  * which names the five levels (normal, intermédiaire, réduit, très réduit,
  * nul) for each territory.
  *
@@ -30,9 +30,10 @@
  * territory is refused (isFrenchVatRate, amounts.ts).
  */
 
-import { Collectivite } from '@kledg/law/Cibs_l211_7'
-import { niveauxDeTaux, TerritoireDesTaux, territoireDeTaxation } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cibs_l211_7 from '@kledg/law/Cibs_l211_7'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, optional, UNIT, type CDate, type Decimal } from '@kledg/law/valeurs'
+import { bpCut } from '@/lib/law/numbers'
 
 /** Where an operation takes place, as CGI art. 294 and CIBS art. L211-7 name the places. */
 type VatPlace = 'metropole' | 'corsica' | 'monaco' | 'guadeloupe' | 'martinique' | 'reunion' | 'guyane' | 'mayotte' | 'saint_barthelemy' | 'saint_martin' | 'saint_pierre_et_miquelon' | 'other_overseas_collectivity'
@@ -53,12 +54,12 @@ const TERRITORIES: readonly VatTerritory[] = ['mainland', 'corsica', 'overseas']
 const NO_VAT_BP = 0
 
 /** A Catala rate in basis points (0.2 is 2000). */
-const bp = (d: Decimal): number => Number((d.num * BigInt(10000)) / d.den)
+const bp = (d: Decimal): number => bpCut(d)
 
-const TERRITOIRE: Record<VatTerritory, TerritoireDesTaux> = {
-  mainland: TerritoireDesTaux.Metropole(UNIT),
-  corsica: TerritoireDesTaux.Corse(UNIT),
-  overseas: TerritoireDesTaux.GuadeloupeMartiniqueReunion(UNIT),
+const TERRITOIRE: Record<VatTerritory, Ordonnance_2025_1247_49.TerritoireDesTaux> = {
+  mainland: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT),
+  corsica: Ordonnance_2025_1247_49.TerritoireDesTaux.Corse(UNIT),
+  overseas: Ordonnance_2025_1247_49.TerritoireDesTaux.GuadeloupeMartiniqueReunion(UNIT),
 }
 
 /**
@@ -67,7 +68,7 @@ const TERRITOIRE: Record<VatTerritory, TerritoireDesTaux> = {
  * rates of Corsica and overseas (Ordonnance_2025_1247_49.niveauxDeTaux).
  */
 function rateLevels(territory: VatTerritory, d: CDate): number[] | null {
-  const r = niveauxDeTaux({ dateAppreciationIn: d, territoireIn: TERRITOIRE[territory] })
+  const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: TERRITOIRE[territory] })
   if (r.code.tag === 'AucunCode') return null
   const levels = [r.normal, optional(r.intermediaire), r.reduit, optional(r.tresReduit), optional(r.nul)].filter((x): x is Decimal => x !== null)
   return levels.concat(r.particuliers).map(bp)
@@ -123,7 +124,7 @@ const COLLECTIVITE = {
 /** Whether French VAT applies at a place on a day; null before the first wording held. */
 function vatAppliesAt(place: VatPlace, d: CDate): boolean | null {
   const ctor = COLLECTIVITE[place]
-  const r = territoireDeTaxation({ dateAppreciationIn: d, collectiviteIn: Collectivite[ctor](UNIT) })
+  const r = Ordonnance_2025_1247_49.territoireDeTaxation({ dateAppreciationIn: d, collectiviteIn: Cibs_l211_7.Collectivite[ctor](UNIT) })
   return r.code.tag === 'AucunCode' ? null : r.taxeApplicable
 }
 

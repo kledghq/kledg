@@ -34,7 +34,7 @@
 
 import type { VatPeriod } from './periods'
 import { isCollectedCode, isDeductibleFixedAssetsCode, isDeductibleOtherCode, VAT_RETURN_ACCOUNTS } from './classify'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { UNIT } from '@kledg/law/valeurs'
 import { pickRootAccount } from '@/lib/accounting/root-account'
 import { chartAccount, listed, listedAccount, listedOrNull, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
@@ -63,12 +63,12 @@ export interface SettlementInput {
 }
 
 /** The subdivision of the list `Pcg_1214_44.compteDeTaxe` names (PCG art. 1214-44 and art. 1121-1), else its account. */
-const vatSubdivision = (taxe: Taxe['tag']): ChartAccountRef => {
-  const r = compteDeTaxe({ taxeIn: Taxe[taxe](UNIT) })
+const vatSubdivision = (taxe: Pcg_1214_44.Taxe['tag']): ChartAccountRef => {
+  const r = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe[taxe](UNIT) })
   return chartAccount(listedOrNull(r.subdivision) ?? listed(r.compte))
 }
 /** The account `Pcg_1214_44.compteDeTaxe` names for a VAT movement (4457, 4456). */
-const vatRoot = (taxe: Taxe['tag']): ChartAccountRef => chartAccount(listed(compteDeTaxe({ taxeIn: Taxe[taxe](UNIT) }).compte))
+const vatRoot = (taxe: Pcg_1214_44.Taxe['tag']): ChartAccountRef => chartAccount(listed(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe[taxe](UNIT) }).compte))
 
 const SETTLEMENT_ACCOUNTS = {
   toPay: vatSubdivision('ADecaisser'),

@@ -11,8 +11,8 @@
  * d'apport, and treats isolated assets contributed as exchanges (art. 213-3).
  */
 
-import { Mode, valeurDEntreeSelonLeMode, type ActifEchangeIn, type Article as Pcg213_3Article, type BaseDEntree } from '@kledg/law/Pcg_213_3'
-import { coutAcquisition } from '@kledg/law/Pcg_213_8'
+import * as Pcg_213_3 from '@kledg/law/Pcg_213_3'
+import * as Pcg_213_8 from '@kledg/law/Pcg_213_8'
 import { cents as centsOf, money, UNIT } from '@kledg/law/valeurs'
 import { formatCentsFr, fromCents, toCents } from '@/lib/utils/money'
 
@@ -47,7 +47,7 @@ export interface EntryFacts {
 
 const cents = (euros: number | undefined) => toCents(euros ?? 0) ?? 0
 
-const lawExchange = (facts: ExchangeFactsInput): ActifEchangeIn => ({
+const lawExchange = (facts: ExchangeFactsInput): Pcg_213_3.ActifEchangeIn => ({
   substanceCommercialeIn: facts.commercialSubstance,
   valeurVenaleFiableIn: facts.marketValueReliable,
   valeurVenaleIn: money(cents(facts.marketValue), 'exchange.marketValueCents'),
@@ -68,25 +68,25 @@ interface EntryValue {
   article: '213-1' | '213-2' | '213-3'
 }
 
-const ENTRY_MODES: Record<AcquisitionType, () => Mode> = {
-  purchase: () => Mode.AcquisATitreOnereux(UNIT),
-  production: () => Mode.ProduitParLEntite(UNIT),
-  gift: () => Mode.AcquisATitreGratuit(UNIT),
-  exchange: () => Mode.AcquisParEchange(UNIT),
-  contribution: () => Mode.ApportEnNatureALaSociete(UNIT),
+const ENTRY_MODES: Record<AcquisitionType, () => Pcg_213_3.Mode> = {
+  purchase: () => Pcg_213_3.Mode.AcquisATitreOnereux(UNIT),
+  production: () => Pcg_213_3.Mode.ProduitParLEntite(UNIT),
+  gift: () => Pcg_213_3.Mode.AcquisATitreGratuit(UNIT),
+  exchange: () => Pcg_213_3.Mode.AcquisParEchange(UNIT),
+  contribution: () => Pcg_213_3.Mode.ApportEnNatureALaSociete(UNIT),
 }
-const ENTRY_BASES: Record<BaseDEntree['tag'], EntryBasis> = {
+const ENTRY_BASES: Record<Pcg_213_3.BaseDEntree['tag'], EntryBasis> = {
   CoutDAcquisition: 'acquisitionCost',
   CoutDeProduction: 'productionCost',
   ValeurVenaleDeLActif: 'marketValue',
   ValeursDuTraite: 'contributionTreatyValues',
   ValeurComptableDeLActifDonne: 'carryingAmountOfAssetGiven',
 }
-const ARTICLES: Record<Pcg213_3Article['tag'], EntryValue['article']> = { Article213_1: '213-1', Article213_2: '213-2', Article213_3: '213-3' }
+const ARTICLES: Record<Pcg_213_3.Article['tag'], EntryValue['article']> = { Article213_1: '213-1', Article213_2: '213-2', Article213_3: '213-3' }
 
 /** The entry value of an asset entered this way (`Pcg_213_3.valeurDEntreeSelonLeMode`), an exchange read with `exchange`. */
-function entryValue(type: AcquisitionType, isolatedAssets: boolean, exchange: ActifEchangeIn): EntryValue {
-  const r = valeurDEntreeSelonLeMode({ ...exchange, modeIn: ENTRY_MODES[type](), actifsIsolesIn: isolatedAssets, constammentRenouveleeIn: false })
+function entryValue(type: AcquisitionType, isolatedAssets: boolean, exchange: Pcg_213_3.ActifEchangeIn): EntryValue {
+  const r = Pcg_213_3.valeurDEntreeSelonLeMode({ ...exchange, modeIn: ENTRY_MODES[type](), actifsIsolesIn: isolatedAssets, constammentRenouveleeIn: false })
   return { basis: ENTRY_BASES[r.base.tag], costCents: r.cout.tag === 'Present' ? centsOf(r.cout.value) : null, article: ARTICLES[r.article.tag] }
 }
 
@@ -158,7 +158,7 @@ export interface AssetAcquisition {
  * training costs are attached to the cost, the reference method.
  */
 export function calculateAcquisitionCost(acquisition: AssetAcquisition): number {
-  const cost = coutAcquisition({
+  const cost = Pcg_213_8.coutAcquisition({
     prixAchatIn: money(cents(acquisition.purchasePrice), 'purchasePriceCents'),
     droitsEtTaxesNonRecuperablesIn: money(0),
     remisesRabaisEscomptesIn: money(0),

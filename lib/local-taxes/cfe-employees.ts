@@ -7,7 +7,7 @@
  * président is not a contract of employment. Pure, client-safe.
  */
 
-import * as Cfe1447c from '@kledg/law/Cfe1447c_declaration'
+import * as Cfe1447c_declaration from '@kledg/law/Cfe1447c_declaration'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { decimal, decimalOf, integer } from '@kledg/law/valeurs'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
@@ -44,10 +44,10 @@ export function employeesOfYear1447(year: number, millesime: number, contracts: 
     if (days === daysOfYear && c.workingTimeShare >= 1) fullYearFullTime += 1
     else otherWork += days * Math.min(Math.max(c.workingTimeShare, 0), 1)
   }
-  const held = nearestHeldMillesime(millesime, (m) => holdsMillesime(Cfe1447c, m))
+  const held = nearestHeldMillesime(millesime, (m) => holdsMillesime(Cfe1447c_declaration, m))
   if (!held) return null
-  const r = Cfe1447c.salariesDeLAnnee({
-    millesimeIn: millesimeIn(Cfe1447c, held.millesime, '1447-C-SD'),
+  const r = Cfe1447c_declaration.salariesDeLAnnee({
+    millesimeIn: millesimeIn(Cfe1447c_declaration, held.millesime, '1447-C-SD'),
     salariesATempsPleinTouteLAnneeIn: integer(fullYearFullTime, 'fullYearFullTime'),
     travailDesAutresSalariesIn: decimal(otherWork),
     dureeMoyenneAnnuelleDeTravailIn: decimal(daysOfYear),

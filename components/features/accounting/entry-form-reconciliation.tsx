@@ -25,21 +25,22 @@ import {
 } from '@/lib/reconciliation/validation'
 import type { ReconciliationContext } from '@/lib/reconciliation/types'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
-import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
-import { niveauxDeTaux, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, UNIT, type Decimal, optional } from '@kledg/law/valeurs'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
-import { factureDeVente } from '@kledg/law/Pcg_1214_41'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
+import { bpCut } from '@/lib/law/numbers'
 
 /** VAT and customer accounts of the PCG (art. 1214-44, 1214-41), through @kledg/law. */
 /** The subdivision of the list for a tax (44566, 44571), else its account. */
-const taxAccount = (taxe: Taxe) => {
-  const r = compteDeTaxe({ taxeIn: taxe })
+const taxAccount = (taxe: Pcg_1214_44.Taxe) => {
+  const r = Pcg_1214_44.compteDeTaxe({ taxeIn: taxe })
   return String(optional(r.subdivision) ?? r.compte)
 }
-const DEDUCTIBLE_VAT = taxAccount(Taxe.DeductibleSurAutresBiensEtServices(UNIT))
-const COLLECTED_VAT = taxAccount(Taxe.Collectee(UNIT))
-const CUSTOMER_ACCOUNT = String(factureDeVente({}).compteClient)
+const DEDUCTIBLE_VAT = taxAccount(Pcg_1214_44.Taxe.DeductibleSurAutresBiensEtServices(UNIT))
+const COLLECTED_VAT = taxAccount(Pcg_1214_44.Taxe.Collectee(UNIT))
+const CUSTOMER_ACCOUNT = String(Pcg_1214_41.factureDeVente({}).compteClient)
 // Sub-accounts of 44566 Kledg opens (art. 1131-1) for the VAT recovered on an intra-Community acquisition and on an import
 const DEDUCTIBLE_INTRA_EU = `${DEDUCTIBLE_VAT}2`
 const DEDUCTIBLE_IMPORT = `${DEDUCTIBLE_VAT}3`
@@ -47,8 +48,8 @@ const DEDUCTIBLE_IMPORT = `${DEDUCTIBLE_VAT}3`
 /** Mainland VAT rates on the day of the transaction, basis points (CGI art. 278, 279 and 278-0 bis; CIBS art. L213-151 from 2027), null when @kledg/law holds none. */
 function ratesOn(day: string): { normalBp: number; intermediateBp: number; reducedBp: number } | null {
   const d = date(day)
-  const bp = (r: Decimal) => Number((r.num * BigInt(10000)) / r.den)
-  const r = niveauxDeTaux({ dateAppreciationIn: d, territoireIn: TerritoireDesTaux.Metropole(UNIT) })
+  const bp = (r: Decimal) => bpCut(r)
+  const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const intermediate = optional(r.intermediaire)
   if (r.code.tag === 'AucunCode' || intermediate === null) return null
   return { normalBp: bp(r.normal), intermediateBp: bp(intermediate), reducedBp: bp(r.reduit) }
@@ -294,7 +295,7 @@ export function EntryFormReconciliation({
   if (!context.bankAccount) {
     globalErrors.unshift({
       path: 'bank',
-      message: `Aucun compte bancaire ${String(soldesBancaires({ soldesIn: [] }).compte)} dans l'exercice\u00a0: créez-le ou choisissez le compte bancaire par défaut dans les informations de la société.`,
+      message: `Aucun compte bancaire ${String(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)} dans l'exercice\u00a0: créez-le ou choisissez le compte bancaire par défaut dans les informations de la société.`,
     })
   }
   const dateError = inputErrors.date ?? errorsAt('date')[0]

@@ -26,8 +26,8 @@
  * CGI art. 1695 in @kledg/law.
  */
 
-import * as Ca12Imports from '@kledg/law/Ca12_2026_importations'
-import * as Cgi1695 from '@kledg/law/Cgi_1695'
+import * as Ca12_2026_importations from '@kledg/law/Ca12_2026_importations'
+import * as Cgi_1695 from '@kledg/law/Cgi_1695'
 import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -38,7 +38,7 @@ import type { TextSource } from '@/lib/law/text-source'
 
 /** The article 1695 in force on `day` as a source, null before the first version held. */
 function cgi1695(day: string, label: string): TextSource | null {
-  const text = textInForce(Cgi1695, day)
+  const text = textInForce(Cgi_1695, day)
   return text ? { label, url: text.text?.url ?? '' } : null
 }
 
@@ -60,12 +60,12 @@ export interface ImportVatCollection {
  */
 export function importVatCollectionOf(input: { start: string; end: string; authorisationOn: string | null }): ImportVatCollection | null {
   const periodSource = input.authorisationOn ? cgi1695(input.authorisationOn, 'CGI, art. 1695') : null
-  const period = input.authorisationOn && periodSource ? Cgi1695.periodeOption({ dateAppreciationIn: date(input.authorisationOn), dateDemandeOuDecisionIn: date(input.authorisationOn) }) : null
+  const period = input.authorisationOn && periodSource ? Cgi_1695.periodeOption({ dateAppreciationIn: date(input.authorisationOn), dateDemandeOuDecisionIn: date(input.authorisationOn) }) : null
   const option = period?.prevue ? { from: isoDate(period.debut), to: isoDate(period.fin) } : null
   const covered = option !== null && option.from <= input.start && input.end <= option.to
   const source = cgi1695(input.end, 'CGI, art. 1695, I')
   if (!source) return null
-  const law = Cgi1695.perceptionImportation({ dateAppreciationIn: date(input.end), redevableAssujettiIn: true, redevableIdentifieIn: true, optionOuAutorisationIn: covered })
+  const law = Cgi_1695.perceptionImportation({ dateAppreciationIn: date(input.end), redevableAssujettiIn: true, redevableIdentifieIn: true, optionOuAutorisationIn: covered })
   const sources = [source, ...(option && periodSource ? [periodSource] : [])]
   return { onVatReturn: law.porteeSurLaDeclaration, option, sources }
 }
@@ -112,7 +112,7 @@ export function importVatEligibilityOf(authorisationOn: string | null, condition
   if (!source) return null
   const imports = conditions.importsLastTwelveMonths ?? 0
   if (!Number.isSafeInteger(imports) || imports < 0) throw new RangeError(`importsLastTwelveMonths must be a whole number, got ${imports}`)
-  const law = Cgi1695.eligibiliteOption({
+  const law = Cgi_1695.eligibiliteOption({
     dateAppreciationIn: date(authorisationOn),
     etabliDansLUnionIn: conditions.establishedInEu,
     agrementDomiciliationUniqueIn: conditions.singleDomiciliationApproval ?? false,
@@ -186,7 +186,7 @@ export function importsWithoutBaseCheck(entries: ReadonlyArray<{ number: string;
  */
 export function ca12ImportsCheck(input: { form: VatForm; importVatCents: number }): VatCheck | null {
   if (input.form !== 'CA12' || input.importVatCents <= 0) return null
-  const law = Ca12Imports.declarationDesImportations({})
+  const law = Ca12_2026_importations.declarationDesImportations({})
   if (law.ligneDeLaCa12 || law.formulaire.tag !== 'DeclarationDuRegimeReelNormal') return null
   const form = 'la CA3 (formulaire 3310-CA3-SD)'
   return {

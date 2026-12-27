@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import * as Cgi1738 from '@kledg/law/Cgi_1738'
+import * as Cgi_1738 from '@kledg/law/Cgi_1738'
 import { cents, date, integer, money } from '@kledg/law/valeurs'
 import { electronicMeansOf } from '../electronic-means'
 
@@ -24,7 +24,7 @@ describe('electronicMeansOf', () => {
 
   it('applies the surcharge of CGI 1738 to a tax paid otherwise: 0,2 % of the amount, 60 € at least', () => {
     const big = electronicMeansOf({ ruleId: 'is-solde', date: '2026-05-15' }, record(null, 'other', 5_000_000))
-    const law = Cgi1738.majorationTeleprocedure({ dateAppreciationIn: date('2026-05-15'), droitsIn: money(5_000_000), documentsIn: integer(1) })
+    const law = Cgi_1738.majorationTeleprocedure({ dateAppreciationIn: date('2026-05-15'), droitsIn: money(5_000_000), documentsIn: integer(1) })
     expect(cents(law.montant)).toBe(10_000)
     expect(big.surcharge).toEqual({ surchargeCents: 10_000, reason: 'payment' })
     expect(big.message).toContain('100,00 €')

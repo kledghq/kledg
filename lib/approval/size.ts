@@ -35,9 +35,9 @@
  * previous category.
  */
 
-import type { Seuil } from '@kledg/law/Ccom_d123_200'
-import { tailleDeLEntreprise, type Categorie } from '@kledg/law/Ccom_l123_16'
-import type { Exercice } from '@kledg/law/Ccom_l123_16_1'
+import type * as Ccom_d123_200 from '@kledg/law/Ccom_d123_200'
+import * as Ccom_l123_16 from '@kledg/law/Ccom_l123_16'
+import type * as Ccom_l123_16_1 from '@kledg/law/Ccom_l123_16_1'
 import { absent, cents, date, integer, money, present } from '@kledg/law/valeurs'
 
 export const SIZE_CATEGORIES = ['micro', 'small', 'medium', 'large'] as const
@@ -69,10 +69,10 @@ interface CompanySize {
   thresholds: ThresholdSet
 }
 
-const CATEGORIES: Record<Categorie['tag'], SizeCategory> = { Micro: 'micro', Petite: 'small', Moyenne: 'medium', Grande: 'large' }
+const CATEGORIES: Record<Ccom_l123_16.Categorie['tag'], SizeCategory> = { Micro: 'micro', Petite: 'small', Moyenne: 'medium', Grande: 'large' }
 
 /** A fiscal year as C. com. L123-16-1 reads it; an unknown headcount counts as above every threshold (a prudent reading, not the law's). */
-function exercice(y: YearSize, name: string): Exercice {
+function exercice(y: YearSize, name: string): Ccom_l123_16_1.Exercice {
   return {
     totalBilan: money(y.totalAssetsCents, `${name}.totalAssetsCents`),
     chiffreAffaires: money(y.revenueCents, `${name}.revenueCents`),
@@ -81,7 +81,7 @@ function exercice(y: YearSize, name: string): Exercice {
   }
 }
 
-const thresholdsOf = (s: Seuil): Thresholds => ({ totalAssetsCents: cents(s.totalBilan), revenueCents: cents(s.chiffreAffaires), employees: Number(s.salaries) })
+const thresholdsOf = (s: Ccom_d123_200.Seuil): Thresholds => ({ totalAssetsCents: cents(s.totalBilan), revenueCents: cents(s.chiffreAffaires), employees: Number(s.salaries) })
 
 /**
  * The category of a company (C. com. L123-16, L123-16-1) with the thresholds
@@ -90,7 +90,7 @@ const thresholdsOf = (s: Seuil): Thresholds => ({ totalAssetsCents: cents(s.tota
  * micro, as the rule of two consecutive years needs one.
  */
 function companySize(asOf: string, year: YearSize, previousYear: YearSize | null): CompanySize | null {
-  const r = tailleDeLEntreprise({
+  const r = Ccom_l123_16.tailleDeLEntreprise({
     dateAppreciationIn: date(asOf),
     exerciceIn: exercice(year, 'year'),
     exercicePrecedentIn: previousYear === null ? absent : present(exercice(previousYear, 'previousYear')),

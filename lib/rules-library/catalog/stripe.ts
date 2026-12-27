@@ -23,7 +23,7 @@
 
 import { CREDIT, DEBIT, collectedVatLine, exemptionToday, frenchPercent, labelMatches, noVatLine, operationTypeMatches, normalRateArticle, pcgListAccount, reverseChargeArticles, selfAssessedLine, templateVatRates, type RuleTemplate } from '../template'
 import { SOURCES } from './sources'
-import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 
@@ -43,14 +43,14 @@ const TRANSFER_WHY = `Un virement entre deux comptes de la société n'est pas u
  * record (Pcg_1121_1.compteDuRole of @kledg/law, read when the catalogue loads).
  * Booking Stripe payments as services is Kledg's default.
  */
-const listed = (role: Role) => {
+const listed = (role: Pcg_1121_1.Role) => {
   const day = lawToday()
-  const r = compteDuRole({ dateAppreciationIn: date(day), roleIn: role })
+  const r = Pcg_1121_1.compteDuRole({ dateAppreciationIn: date(day), roleIn: role })
   if (!r.applicable) throw new Error(`PCG art. 1121-1: aucune règle de @kledg/law au ${day}`)
   return String(r.numero)
 }
-const SERVICES = listed(Role.PrestationsDeServices(UNIT))
-const SERVICE_FEES = listed(Role.AutresFraisEtCommissionsSurPrestations(UNIT))
+const SERVICES = listed(Pcg_1121_1.Role.PrestationsDeServices(UNIT))
+const SERVICE_FEES = listed(Pcg_1121_1.Role.AutresFraisEtCommissionsSurPrestations(UNIT))
 
 export const STRIPE_TEMPLATES: RuleTemplate[] = [
   {

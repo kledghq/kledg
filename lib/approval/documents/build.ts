@@ -27,10 +27,10 @@
 import * as Ccom_a123_61_1 from '@kledg/law/Ccom_a123_61_1'
 import * as Ccom_l232_10 from '@kledg/law/Ccom_l232_10'
 import * as Ccom_l232_13 from '@kledg/law/Ccom_l232_13'
-import { documents as sarlMeetingDocuments } from '@kledg/law/Ccom_r223_18'
-import { approbation as sumptuaryApproval } from '@kledg/law/Cgi_223_quater'
+import * as Ccom_r223_18 from '@kledg/law/Ccom_r223_18'
+import * as Cgi_223_quater from '@kledg/law/Cgi_223_quater'
 import { cents, date, date as lawDay, isoDate, money, textInForce, UNIT } from '@kledg/law/valeurs'
-import * as Cgi243Bis from '@kledg/law/Cgi_243_bis'
+import * as Cgi_243_bis from '@kledg/law/Cgi_243_bis'
 import { bpOf } from '@/lib/law/numbers'
 import type { AllocationPlan } from '@/lib/accounting/result-allocation/compute'
 import { accountsPreparedBy, type ApprovalRegime } from '../legal-regime'
@@ -121,8 +121,8 @@ function allowanceSplit(d: { amountCents: number; eligibleCents?: number | null 
   const given = d.eligibleCents ?? (subjectToCorporateTax ? null : 0)
   if (d.amountCents <= 0 || given == null) return ''
   const eligible = Math.min(given, d.amountCents)
-  if (!textInForce(Cgi243Bis, asOf)) throw new RangeError(`No version of CGI art. 243 bis on ${asOf}`)
-  const law = Cgi243Bis.rappelDividendes({ dateAppreciationIn: date(asOf), dividendesDistribuesIn: money(d.amountCents, 'amountCents'), revenusEligiblesIn: money(eligible, 'eligibleCents') })
+  if (!textInForce(Cgi_243_bis, asOf)) throw new RangeError(`No version of CGI art. 243 bis on ${asOf}`)
+  const law = Cgi_243_bis.rappelDividendes({ dateAppreciationIn: date(asOf), dividendesDistribuesIn: money(d.amountCents, 'amountCents'), revenusEligiblesIn: money(eligible, 'eligibleCents') })
   const rate = `${(bpOf(law.tauxAbattement) / 100).toLocaleString('fr-FR')}\u00a0%`
   return `, dont ${eur(eligible)} éligibles à l'abattement de ${rate} mentionné au 2° du 3 de l'article 158 du Code général des impôts et ${eur(cents(law.revenusNonEligibles))} non éligibles`
 }
@@ -144,8 +144,8 @@ function categorySplit(
     if (given == null) return `${c.category}\u00a0: ${eur(c.amountCents)}`
     // The part not eligible is the law's (Cgi_243_bis.rappelDividendes, CGI art. 243 bis)
     const eligible = Math.min(given, c.amountCents)
-    if (!textInForce(Cgi243Bis, asOf)) throw new RangeError(`No version of CGI art. 243 bis on ${asOf}`)
-    const law = Cgi243Bis.rappelDividendes({ dateAppreciationIn: date(asOf), dividendesDistribuesIn: money(c.amountCents, 'amountCents'), revenusEligiblesIn: money(eligible, 'eligibleCents') })
+    if (!textInForce(Cgi_243_bis, asOf)) throw new RangeError(`No version of CGI art. 243 bis on ${asOf}`)
+    const law = Cgi_243_bis.rappelDividendes({ dateAppreciationIn: date(asOf), dividendesDistribuesIn: money(c.amountCents, 'amountCents'), revenusEligiblesIn: money(eligible, 'eligibleCents') })
     const split = `, dont ${eur(eligible)} éligibles et ${eur(cents(law.revenusNonEligibles))} non éligibles`
     return `${c.category}\u00a0: ${eur(c.amountCents)}${split}`
   })
@@ -532,7 +532,7 @@ function convocationDocument(input: Input): GeneratedDocument {
   blocks.push({ kind: 'paragraph', text: `Vous trouverez joints à la présente ${joinFr(enclosed)}.` })
   if (regime.form === 'SARL') {
     // The inventory is kept at the head office from the day R223-18 gives (Ccom_r223_18.documents)
-    const docs = sarlMeetingDocuments({ dateAppreciationIn: lawDay(date), rapportDurabiliteIn: false })
+    const docs = Ccom_r223_18.documents({ dateAppreciationIn: lawDay(date), rapportDurabiliteIn: false })
     blocks.push({
       kind: 'paragraph',
       text: docs.applicable
@@ -880,5 +880,5 @@ export function buildDocument(id: DocumentId, input: Input): GeneratedDocument {
 
 /** CGI art. 223 quater on the closing day: whether the meeting approves the expenses of art. 39, 4 (`applicable` false before the text). */
 function sumptuaryOf(closing: string, liableToCorporateTax: boolean, expensesCents: number) {
-  return sumptuaryApproval({ dateAppreciationIn: date(closing), passibleIsHors206_5In: liableToCorporateTax, depensesArticle39_4In: money(expensesCents) })
+  return Cgi_223_quater.approbation({ dateAppreciationIn: date(closing), passibleIsHors206_5In: liableToCorporateTax, depensesArticle39_4In: money(expensesCents) })
 }

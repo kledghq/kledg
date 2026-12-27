@@ -21,7 +21,7 @@
  * bundles it); this module only names the fractions in French. Pure.
  */
 
-import { priseDeParticipation, texteApplicable, type Seuil } from '@kledg/law/Ccom_l233_6'
+import * as Ccom_l233_6 from '@kledg/law/Ccom_l233_6'
 import { date } from '@kledg/law/valeurs'
 import { bpRate } from '@/lib/law/numbers'
 
@@ -62,13 +62,13 @@ export interface StakeOutcome {
 export const basisPointsOf = (percent: number): number => Math.round(percent * 100)
 
 /** The cases of the Catala `Seuil` of L233-6, the rank of each fraction in STAKE_THRESHOLDS (-1 below a twentieth). */
-const RANK: Record<Seuil['tag'], number> = { AucunSeuil: -1, Vingtieme: 0, Dixieme: 1, Cinquieme: 2, Tiers: 3, Moitie: 4 }
+const RANK: Record<Ccom_l233_6.Seuil['tag'], number> = { AucunSeuil: -1, Vingtieme: 0, Dixieme: 1, Cinquieme: 2, Tiers: 3, Moitie: 4 }
 
 /** L233-6, al. 1 (`Ccom_l233_6.priseDeParticipation`) read on `asOf`, shares in basis points; throws before its first version. */
 function stakeLaw(asOf: string, openingBasisPoints: number, closingBasisPoints: number, seatInFrance: boolean, controlTaken: boolean) {
   const day = date(asOf)
-  if (texteApplicable({ dateAppreciationIn: day }).texte.tag === 'AucunTexte') throw new RangeError(`No version of Code de commerce art. L233-6 on ${asOf}`)
-  return priseDeParticipation({
+  if (Ccom_l233_6.texteApplicable({ dateAppreciationIn: day }).texte.tag === 'AucunTexte') throw new RangeError(`No version of Code de commerce art. L233-6 on ${asOf}`)
+  return Ccom_l233_6.priseDeParticipation({
     dateAppreciationIn: day,
     fractionALOuvertureIn: bpRate(openingBasisPoints, 'openingBasisPoints'),
     fractionALaClotureIn: bpRate(closingBasisPoints, 'closingBasisPoints'),

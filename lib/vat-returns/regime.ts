@@ -9,7 +9,7 @@
  * read @kledg/law (`entreeEnVigueur` of module Loi_2025_127_38, art. 38, VI).
  */
 
-import * as Loi202512738 from '@kledg/law/Loi_2025_127_38'
+import * as Loi_2025_127_38 from '@kledg/law/Loi_2025_127_38'
 import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { addIsoDays } from '@/lib/utils/date'
 
@@ -20,7 +20,7 @@ import { addIsoDays } from '@/lib/utils/date'
  * set: false.
  */
 export function lastSimplifiedReturn(endDay: string): boolean {
-  if (!textInForce(Loi202512738, endDay)) return false
-  const law = Loi202512738.entreeEnVigueur({ dateAppreciationIn: date(endDay), exerciceDecaleAuRegimeSimplifieIn: false, finExerciceComprenant31Decembre2026In: date('2026-12-31') })
+  if (!textInForce(Loi_2025_127_38, endDay)) return false
+  const law = Loi_2025_127_38.entreeEnVigueur({ dateAppreciationIn: date(endDay), exerciceDecaleAuRegimeSimplifieIn: false, finExerciceComprenant31Decembre2026In: date('2026-12-31') })
   return addIsoDays(endDay, 1) >= isoDate(law.premierJour)
 }

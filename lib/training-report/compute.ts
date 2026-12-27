@@ -28,12 +28,12 @@
  * the five main specialities and the rest, line (5)).
  */
 
-import * as BpfC from '@kledg/law/Bpf_cadre_c'
-import * as BpfD from '@kledg/law/Bpf_cadre_d'
-import * as BpfE from '@kledg/law/Bpf_cadre_e'
-import * as BpfF from '@kledg/law/Bpf_cadre_f'
-import type * as BpfFTypes from '@kledg/law/Bpf_cadre_f_types'
-import * as BpfG from '@kledg/law/Bpf_cadre_g'
+import * as Bpf_cadre_c from '@kledg/law/Bpf_cadre_c'
+import * as Bpf_cadre_d from '@kledg/law/Bpf_cadre_d'
+import * as Bpf_cadre_e from '@kledg/law/Bpf_cadre_e'
+import * as Bpf_cadre_f from '@kledg/law/Bpf_cadre_f'
+import type * as Bpf_cadre_f_types from '@kledg/law/Bpf_cadre_f_types'
+import * as Bpf_cadre_g from '@kledg/law/Bpf_cadre_g'
 import { cents as centsOf, decimal, decimalOf, integer, int, money } from '@kledg/law/valeurs'
 import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 import { formulaireOf, holdsMillesime } from '@/lib/law/millesime'
@@ -87,7 +87,7 @@ export interface FrameC {
 }
 
 /** The modules of the frames of the bilan pédagogique et financier, each dispatched on the millésime. */
-const BPF_FRAMES = [BpfC, BpfD, BpfE, BpfF, BpfG]
+const BPF_FRAMES = [Bpf_cadre_c, Bpf_cadre_d, Bpf_cadre_e, Bpf_cadre_f, Bpf_cadre_g]
 
 /** Whether @kledg/law holds every frame of the bilan of the millésime (`millesimesDisponibles` of Bpf_cadre_c to Bpf_cadre_g). */
 const holdsBpf = (millesime: number): boolean => BPF_FRAMES.every((frame) => holdsMillesime(frame, millesime))
@@ -110,17 +110,17 @@ export const bpfFilingYear = (endDate: string) => Number(endDate.slice(0, 4)) + 
 
 /** The frames of the millésime, each module called with it, and the cerfa number (`formulaires` of Bpf_cadre_c); every millésime Kledg fills is held (`bpfMillesime`), so a missing one is a bug. */
 export function bpfForm(millesime: number) {
-  const form = holdsBpf(millesime) ? formulaireOf(BpfC.formulaires, millesime) : null
+  const form = holdsBpf(millesime) ? formulaireOf(Bpf_cadre_c.formulaires, millesime) : null
   if (!form) throw new Error(`Kledg ne connaît pas les règles du bilan pédagogique et financier (millésime ${millesime}).`)
   const millesimeIn = integer(millesime)
   return {
     cerfa: `cerfa n° ${form.cerfa}`,
-    cadreC: (input: Omit<BpfC.CadreCIn, 'millesimeIn'>) => BpfC.cadreC({ millesimeIn, ...input }),
-    cadreD: (input: Omit<BpfD.CadreDIn, 'millesimeIn'>) => BpfD.cadreD({ millesimeIn, ...input }),
-    comptesDuCadreD: (input: Omit<BpfD.ComptesDuCadreDIn, 'millesimeIn'>) => BpfD.comptesDuCadreD({ millesimeIn, ...input }),
-    cadreE: (input: Omit<BpfE.CadreEIn, 'millesimeIn'>) => BpfE.cadreE({ millesimeIn, ...input }),
-    cadreF: (input: Omit<BpfF.CadreFIn, 'millesimeIn'>) => BpfF.cadreF({ millesimeIn, ...input }),
-    cadreG: (input: Omit<BpfG.CadreGIn, 'millesimeIn'>) => BpfG.cadreG({ millesimeIn, ...input }),
+    cadreC: (input: Omit<Bpf_cadre_c.CadreCIn, 'millesimeIn'>) => Bpf_cadre_c.cadreC({ millesimeIn, ...input }),
+    cadreD: (input: Omit<Bpf_cadre_d.CadreDIn, 'millesimeIn'>) => Bpf_cadre_d.cadreD({ millesimeIn, ...input }),
+    comptesDuCadreD: (input: Omit<Bpf_cadre_d.ComptesDuCadreDIn, 'millesimeIn'>) => Bpf_cadre_d.comptesDuCadreD({ millesimeIn, ...input }),
+    cadreE: (input: Omit<Bpf_cadre_e.CadreEIn, 'millesimeIn'>) => Bpf_cadre_e.cadreE({ millesimeIn, ...input }),
+    cadreF: (input: Omit<Bpf_cadre_f.CadreFIn, 'millesimeIn'>) => Bpf_cadre_f.cadreF({ millesimeIn, ...input }),
+    cadreG: (input: Omit<Bpf_cadre_g.CadreGIn, 'millesimeIn'>) => Bpf_cadre_g.cadreG({ millesimeIn, ...input }),
   }
 }
 
@@ -221,7 +221,7 @@ export function frameD(books: ChargesFromBooks, entered: TrainingReportData['cha
 
 /** A line of frames E to G as Kledg stores it (count, hours) to the modules (stagiaires, heures), and back. */
 const lawLine = (p: CountHours) => ({ stagiaires: integer(p.count, 'count'), heures: decimal(p.hours) })
-const pairOf = (l: BpfFTypes.Ligne): CountHours => ({ count: int(l.stagiaires), hours: decimalOf(l.heures) })
+const pairOf = (l: Bpf_cadre_f_types.Ligne): CountHours => ({ count: int(l.stagiaires), hours: decimalOf(l.heures) })
 
 /** A speciality code as typed (three digits once saved); anything else counts as code 0 so a form being edited still totals. */
 const specialityCode = (code: string) => (/^\d{1,3}$/.test(code.trim()) ? Number(code.trim()) : 0)

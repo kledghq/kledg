@@ -35,7 +35,7 @@
  * - the delivery date (the day the goods were delivered or the service
  *   performed) is optional; a sales invoice carries it as a mention when it
  *   differs from the invoice date (CGI ann. II art. 242 nonies A, I, 10°,
- *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000050811276:
+ *   `Cgian2_242_nonies_a`:
  *   deliveryMention), and it dates the self-assessed VAT of a reverse
  *   charged purchase (reverse-charge.ts);
  * - a deposit invoice (type 386) never carries the reverse charge of an
@@ -43,10 +43,10 @@
  *   due (CGI art. 269, 2, d, second paragraph).
  */
 
-import { mentionsDeLaFacture, texteApplicable } from '@kledg/law/Cgian2_242_nonies_a'
+import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
 import { date, optional, UNIT } from '@kledg/law/valeurs'
-import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
-import { factureDeVente } from '@kledg/law/Pcg_1214_41'
+import * as Pcg_1214_40 from '@kledg/law/Pcg_1214_40'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
 import { vatAccount } from './law-accounts'
 import { Prisma, type InvoiceDirection, type InvoiceOrigin } from '@prisma/client'
 import { z } from 'zod'
@@ -264,8 +264,8 @@ function deliveryDay(issueDay: string, typed: string | null | undefined): string
 export function deliveryMention(input: { typeCode: string; issueDay: string; deliveryDay: string | null }): string | null {
   if (!input.deliveryDay) return null
   const dateAppreciationIn = date(input.issueDay)
-  if (texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${formatIsoDateFr(input.issueDay)}.`)
-  const law = mentionsDeLaFacture({ dateAppreciationIn, lignesIn: [], dateOperationDetermineeIn: true, dateOperationIn: date(input.deliveryDay) })
+  if (Cgian2_242_nonies_a.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${formatIsoDateFr(input.issueDay)}.`)
+  const law = Cgian2_242_nonies_a.mentionsDeLaFacture({ dateAppreciationIn, lignesIn: [], dateOperationDetermineeIn: true, dateOperationIn: date(input.deliveryDay) })
   if (!law.dateOperationAMentionner) return null
   return input.typeCode === DEPOSIT_INVOICE_TYPE
     ? `Date de versement de l’acompte : ${formatIsoDateFr(input.deliveryDay)}`
@@ -278,11 +278,11 @@ export function deliveryMention(input: { typeCode: string; issueDay: string; del
  */
 export function depositInvoiceNote(direction: InvoiceDirection, day: string): string {
   // PCG art. 1214-40 and 1214-41 (Pcg_1214_40.factureDAchat, Pcg_1214_41.factureDeVente)
-  const advances = { number: String(factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees) }
-  const received = { number: String(factureDeVente({}).compteDesAvancesRecues) }
+  const advances = { number: String(Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees) }
+  const received = { number: String(Pcg_1214_41.factureDeVente({}).compteDesAvancesRecues) }
   const collected = vatAccount('Collectee').root
-  const tangible = { number: optional(factureDAchat({ natureIn: NatureDeLAchat.ImmobilisationCorporelle(UNIT) }).compteDesAvancesEnFinDExercice) }
-  const intangible = { number: optional(factureDAchat({ natureIn: NatureDeLAchat.ImmobilisationIncorporelle(UNIT) }).compteDesAvancesEnFinDExercice) }
+  const tangible = { number: optional(Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.ImmobilisationCorporelle(UNIT) }).compteDesAvancesEnFinDExercice) }
+  const intangible = { number: optional(Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.ImmobilisationIncorporelle(UNIT) }).compteDesAvancesEnFinDExercice) }
   const due = `la TVA d’un acompte sur une livraison de biens est exigible à son encaissement (${vatCitation('goodsDue', day)}), comme celle d’un acompte sur une prestation`
   return direction === 'SALE'
     ? `Facture d’acompte : l’acompte est comptabilisé au compte ${received.number} (avances et acomptes reçus), pas en produits ; ${due}. Kledg la passe au compte ${collected} quand le règlement est enregistré. Sur la facture définitive, déduisez l’acompte : Kledg ne le fait pas, passez une écriture qui solde le compte ${received.number} et reprend la TVA déjà collectée sur l’acompte.`

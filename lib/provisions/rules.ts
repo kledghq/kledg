@@ -37,31 +37,31 @@
  *   becomes definitively irrecoverable, is taken back, so a doubtful
  *   receivable is written down on its amount excluding tax. Until
  *   2026-12-31: CGI art. 272, 1
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031817248).
+ *   (`Cgi_272`).
  *   From 2027-01-01: CIBS art. L214-12 (cancelled sale,
- *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525629)
+ *   `Cibs_l214_12`)
  *   and L214-14 (irrecoverable receivable,
- *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525625);
+ *   `Cibs_l214_14`);
  *   the liquidation judiciaire stays under CGI art. 272, 1, second
  *   paragraph. The conditions are lostReceivableVat below.
  */
 
-import { subdivision } from '@kledg/law/Pcg_1131_1'
-import * as Cgi272 from '@kledg/law/Cgi_272'
-import { recuperationTaxeImpaye } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
+import * as Cgi_272 from '@kledg/law/Cgi_272'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { cents, date, money, UNIT } from '@kledg/law/valeurs'
-import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import * as Pcg_1211_15 from '@kledg/law/Pcg_1211_15'
 import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
 import * as Pcg_1212_29 from '@kledg/law/Pcg_1212_29'
 import * as Pcg_1213_39 from '@kledg/law/Pcg_1213_39'
 import * as Pcg_1214_49 from '@kledg/law/Pcg_1214_49'
 import * as Pcg_1215_59 from '@kledg/law/Pcg_1215_59'
-import { compteCredite, dotation, Element, ObjetDeLaDotation } from '@kledg/law/Pcg_1221_68'
-import { reprise } from '@kledg/law/Pcg_1222_78'
-import { depreciation } from '@kledg/law/Pcg_214_17'
-import { mouvementDeDepreciation } from '@kledg/law/Pcg_214_19'
-import { comptesDeCorrection } from '@kledg/law/Pcg_821_1'
+import * as Pcg_1221_68 from '@kledg/law/Pcg_1221_68'
+import * as Pcg_1222_78 from '@kledg/law/Pcg_1222_78'
+import * as Pcg_214_17 from '@kledg/law/Pcg_214_17'
+import * as Pcg_214_19 from '@kledg/law/Pcg_214_19'
+import * as Pcg_821_1 from '@kledg/law/Pcg_821_1'
 import { currentChartDay, listed, listedAccount, listedSubdivision, subdivisionOfIn } from '@/lib/accounting/pcg-labels'
 
 export const PROVISION_CATEGORIES = ['RISK_CHARGE', 'FIXED_ASSET', 'INVENTORY', 'RECEIVABLE', 'SECURITY'] as const
@@ -120,8 +120,8 @@ const CATEGORY_PREFIXES = Object.fromEntries(
   Object.entries(CATEGORY_ACCOUNTS).map(([category, accountOf]) => {
     const account = accountOf()
     if (category !== 'RISK_CHARGE') return [category, [account]]
-    const subdivisions = [ObjetDeLaDotation.ProvisionPourRisques(UNIT), ObjetDeLaDotation.ProvisionPourCharges(UNIT)].map((objetIn) => String(compteCredite({ objetIn }).compte))
-    return [category, subdivisions.filter((code) => subdivision(subdivisionOfIn(code, account)).subdivision)]
+    const subdivisions = [Pcg_1221_68.ObjetDeLaDotation.ProvisionPourRisques(UNIT), Pcg_1221_68.ObjetDeLaDotation.ProvisionPourCharges(UNIT)].map((objetIn) => String(Pcg_1221_68.compteCredite({ objetIn }).compte))
+    return [category, subdivisions.filter((code) => Pcg_1131_1.subdivision(subdivisionOfIn(code, account)).subdivision)]
   }),
 ) as Record<ProvisionCategory, string[]>
 
@@ -157,7 +157,7 @@ for (const [category, code] of Object.entries(DEFAULT_ALLOWANCE_ACCOUNTS) as Arr
 export function impairmentAccountOfAsset(assetCode: string, asOf: string = currentChartDay()): string | null {
   if (!/^[1-9]\d*$/.test(assetCode)) return null
   if (assetCode.length > 18) throw new RangeError(`account must be an account number (digits, not starting with 0), got ${assetCode}`)
-  const accounts = comptesDeCorrection({ dateAppreciationIn: date(asOf), debutsDuNumeroIn: Array.from({ length: assetCode.length }, (_, k) => BigInt(assetCode.slice(0, k + 1))) })
+  const accounts = Pcg_821_1.comptesDeCorrection({ dateAppreciationIn: date(asOf), debutsDuNumeroIn: Array.from({ length: assetCode.length }, (_, k) => BigInt(assetCode.slice(0, k + 1))) })
   const first = accounts.depreciations[0]
   return accounts.applicable && first !== undefined ? String(first) : null
 }
@@ -201,7 +201,7 @@ export function defaultNature(category: ProvisionCategory, accountCode: string):
  * the allowance accounts above).
  */
 export function isGoodwillImpairment(accountCode: string, asOf: string = currentChartDay()): boolean {
-  const rule = compteDuRole({ dateAppreciationIn: date(asOf), roleIn: Role.DepreciationDuFondsCommercial(UNIT) })
+  const rule = Pcg_1121_1.compteDuRole({ dateAppreciationIn: date(asOf), roleIn: Pcg_1121_1.Role.DepreciationDuFondsCommercial(UNIT) })
   if (!rule.applicable) throw new Error(`@kledg/law holds no list of the PCG on ${asOf} (goodwill impairment account)`)
   return accountCode.startsWith(listed(rule.numero).number)
 }
@@ -212,7 +212,7 @@ export function isGoodwillImpairment(accountCode: string, asOf: string = current
  */
 export function isReversibleAllowance(category: ProvisionCategory, accountCode: string): boolean {
   const goodwill = category === 'FIXED_ASSET' && isGoodwillImpairment(accountCode)
-  return !mouvementDeDepreciation({ depreciationComptabiliseeIn: money(1), depreciationNecessaireIn: money(0), fondsCommercialIn: goodwill }).repriseRefusee
+  return !Pcg_214_19.mouvementDeDepreciation({ depreciationComptabiliseeIn: money(1), depreciationNecessaireIn: money(0), fondsCommercialIn: goodwill }).repriseRefusee
 }
 
 export interface MovementAccounts {
@@ -221,10 +221,10 @@ export interface MovementAccounts {
 }
 
 /** Dotation and reprise accounts of an element and a level (PCG art. 1221-68 and 1222-78, `Pcg_1221_68.dotation` and `Pcg_1222_78.reprise` of @kledg/law). */
-const ELEMENTS = { provision: Element.Provision(UNIT), impairment: Element.Depreciation(UNIT) }
+const ELEMENTS = { provision: Pcg_1221_68.Element.Provision(UNIT), impairment: Pcg_1221_68.Element.Depreciation(UNIT) }
 const LEVELS = { operating: Pcg_1212_28.Rubrique.Exploitation(UNIT), financial: Pcg_1212_28.Rubrique.Financiere(UNIT), exceptional: Pcg_1212_28.Rubrique.Exceptionnelle(UNIT) }
-const allowance = (element: 'provision' | 'impairment', level: 'operating' | 'financial' | 'exceptional') => listed(dotation({ elementIn: ELEMENTS[element], rubriqueIn: LEVELS[level] }).compteDebite)
-const reversal = (element: 'provision' | 'impairment', level: 'operating' | 'financial' | 'exceptional') => listed(reprise({ elementIn: ELEMENTS[element], rubriqueIn: LEVELS[level] }).compteCredite)
+const allowance = (element: 'provision' | 'impairment', level: 'operating' | 'financial' | 'exceptional') => listed(Pcg_1221_68.dotation({ elementIn: ELEMENTS[element], rubriqueIn: LEVELS[level] }).compteDebite)
+const reversal = (element: 'provision' | 'impairment', level: 'operating' | 'financial' | 'exceptional') => listed(Pcg_1222_78.reprise({ elementIn: ELEMENTS[element], rubriqueIn: LEVELS[level] }).compteCredite)
 
 /** The subdivisions of the list (PCG art. 1121-1) Kledg books each movement to, under the account the law names. */
 const ACC = {
@@ -298,7 +298,7 @@ export interface Movement {
  * @kledg/law).
  */
 export function movementTo(requiredCents: number, balanceCents: number, reversible: boolean): Movement {
-  const m = mouvementDeDepreciation({ depreciationComptabiliseeIn: money(balanceCents, 'balanceCents'), depreciationNecessaireIn: money(requiredCents, 'requiredCents'), fondsCommercialIn: !reversible })
+  const m = Pcg_214_19.mouvementDeDepreciation({ depreciationComptabiliseeIn: money(balanceCents, 'balanceCents'), depreciationNecessaireIn: money(requiredCents, 'requiredCents'), fondsCommercialIn: !reversible })
   return { cents: cents(m.dotation) - cents(m.reprise), reversalRefused: m.repriseRefusee }
 }
 
@@ -308,7 +308,7 @@ export function movementTo(requiredCents: number, balanceCents: number, reversib
  * (PCG art. 214-17, `Pcg_214_17.depreciation` of @kledg/law).
  */
 export function fixedAssetImpairmentCents(netBookValueCents: number, currentValueCents: number): number {
-  return cents(depreciation({ valeurNetteAvantDepreciationIn: money(netBookValueCents, 'netBookValueCents'), valeurActuelleIn: money(currentValueCents, 'currentValueCents'), amortissableIn: true }).depreciation)
+  return cents(Pcg_214_17.depreciation({ valeurNetteAvantDepreciationIn: money(netBookValueCents, 'netBookValueCents'), valeurActuelleIn: money(currentValueCents, 'currentValueCents'), amortissableIn: true }).depreciation)
 }
 
 /**
@@ -376,9 +376,9 @@ export function unpaidInvoiceMention(netAmount: string, vatAmount: string): stri
 export function lostReceivableVat(input: { asOf: string; event: LostReceivableEvent; invoiceCorrected: boolean; vatCents: number }): LostReceivableVat {
   const dateAppreciationIn = date(input.asOf)
   const taxeIn = money(Math.max(input.vatCents, 0), 'vatCents')
-  const E = Cgi272.Evenement
+  const E = Cgi_272.Evenement
   const evenementIn = { unpaid: E.SimpleImpaye, cancelled: E.VenteResilieeOuAnnulee, irrecoverable: E.CreanceDefinitivementIrrecouvrable, court_ordered_liquidation: E.LiquidationJudiciairePrononcee }[input.event](UNIT)
-  const r = recuperationTaxeImpaye({ dateAppreciationIn, evenementIn, factureRectifieeIn: input.invoiceCorrected, accordDesPartiesIn: true, constatDuJugeIn: false, taxeIn })
+  const r = Ordonnance_2025_1247_49.recuperationTaxeImpaye({ dateAppreciationIn, evenementIn, factureRectifieeIn: input.invoiceCorrected, accordDesPartiesIn: true, constatDuJugeIn: false, taxeIn })
   if (r.code.tag === 'AucunCode') throw new RangeError(`No rule on the VAT of a lost receivable on ${input.asOf}`)
   const law = { recoverable: r.recuperable, recoverableCents: cents(r.taxeRecuperable), source: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? (input.event === 'cancelled' ? 'CIBS art. L214-12' : 'CIBS art. L214-14') : 'CGI art. 272, 1' }
   const source = law.source

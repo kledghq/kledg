@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { dotationDeLExercice } from '@kledg/law/Pcg_214_12'
+import * as Pcg_214_12 from '@kledg/law/Pcg_214_12'
 import { cents, date, money } from '@kledg/law/valeurs'
 import { buildDepreciationPlan, sumPlanForPeriod } from '../depreciation-plan'
 
@@ -50,7 +50,7 @@ describe('linear depreciation plan', () => {
     })
     const exercice = (start: string, end: string) => sumPlanForPeriod(plan, day(start), day(end))
     // 108 days out of the 365 of the year ending on 30/06/2025
-    const first = dotationDeLExercice({ debutDeLAmortissementIn: date('2025-03-15'), ouvertureDeLExerciceIn: date('2024-07-01'), clotureDeLExerciceIn: date('2025-06-30'), annuiteIn: money(600_000_000) })
+    const first = Pcg_214_12.dotationDeLExercice({ debutDeLAmortissementIn: date('2025-03-15'), ouvertureDeLExerciceIn: date('2024-07-01'), clotureDeLExerciceIn: date('2025-06-30'), annuiteIn: money(600_000_000) })
     expect(first.joursDAmortissement).toBe(BigInt(108))
     expect(first.joursDeLAnnee).toBe(BigInt(365))
     expect(exercice('2024-07-01', '2025-06-30')).toBe(cents(first.dotation) / 100)

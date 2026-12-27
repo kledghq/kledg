@@ -13,8 +13,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { acomptesCvae } from '@kledg/law/Cgi_1679_septies'
-import { delaiDeclaration } from '@kledg/law/Cgi_223'
+import * as Cgi_1679_septies from '@kledg/law/Cgi_1679_septies'
+import * as Cgi_223 from '@kledg/law/Cgi_223'
 import { date, isoDate, money } from '@kledg/law/valeurs'
 import { computeCvae, cvaeAcomptes, cvaeInstalmentReferences, firstInstalmentAdjustment, splitCvaeInstalmentsPaid } from '../cvae'
 import { cvaeBoxPlace, cvaeFormLine, cvaeFormLineLabel } from '../cvae-form-lines'
@@ -62,10 +62,10 @@ describe('second relevé 1329-AC: adjustment of the first instalment (boxes I, J
 
 describe('which declaration of results each relevé takes (CGI art. 1679 septies)', () => {
   it('takes the fiscal years closed in the year when their declaration is required before the payment', () => {
-    const rules = acomptesCvae({ dateAppreciationIn: date('2026-01-01'), cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) })
+    const rules = Cgi_1679_septies.acomptesCvae({ dateAppreciationIn: date('2026-01-01'), cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) })
     expect([isoDate(rules.datePremierAcompte), isoDate(rules.dateSecondAcompte)]).toEqual(['2026-06-15', '2026-09-15'])
     // Closed on 31 January 2026: declared by 30 April (CGI art. 223, 1), before both relevés
-    expect(isoDate(delaiDeclaration({ dateAppreciationIn: date('2026-01-31') }).dateLimite)).toBe('2026-04-30')
+    expect(isoDate(Cgi_223.delaiDeclaration({ dateAppreciationIn: date('2026-01-31') }).dateLimite)).toBe('2026-04-30')
     expect(cvaeInstalmentReferences(2026, period('2026-01-31'))).toEqual({ june: 'current', september: 'current', currentDeclarationDueOn: '2026-04-30' })
     // Closed on 31 March 2026: declared by 30 June, between the two: September adjusts June
     expect(cvaeInstalmentReferences(2026, period('2026-03-31'))).toEqual({ june: 'previous', september: 'current', currentDeclarationDueOn: '2026-06-30' })

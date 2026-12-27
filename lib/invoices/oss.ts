@@ -30,7 +30,7 @@
  *   consommation via le mini-guichet unique") and CA12 line 03.
  */
 
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { UNIT } from '@kledg/law/valeurs'
 import { openedSubdivision } from './law-accounts'
 
@@ -52,7 +52,7 @@ export const OSS_VAT_ACCOUNT_LABEL = 'TVA collectée due dans un autre État mem
  * list does not name, art. 1131-1).
  */
 export const OSS_VAT_ACCOUNT = (() => {
-  const collected = String(compteDeTaxe({ taxeIn: Taxe.Collectee(UNIT) }).compte)
+  const collected = String(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.Collectee(UNIT) }).compte)
   return openedSubdivision(`${collected}9`, collected, OSS_VAT_ACCOUNT_LABEL).root
 })()
 

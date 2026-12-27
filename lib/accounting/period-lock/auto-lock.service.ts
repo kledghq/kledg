@@ -17,7 +17,7 @@
  */
 
 import { NextResponse } from 'next/server'
-import { delaiDeCloture } from '@kledg/law/Pcg_1031_4'
+import * as Pcg_1031_4 from '@kledg/law/Pcg_1031_4'
 import { date, isoDate } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { isCronRequest } from '@/lib/banking/sync-banks.service'
@@ -46,7 +46,7 @@ export interface AutoLockResult {
  */
 export function monthlyLockDay(monthEnd: string, delayDays: number): string {
   const closedOn = addIsoDays(monthEnd, delayDays)
-  const deadline = delaiDeCloture({ finDeLaPeriodeSuivanteIn: date(endOfNextMonth(monthEnd)), dateDeClotureEffectiveIn: date(closedOn) })
+  const deadline = Pcg_1031_4.delaiDeCloture({ finDeLaPeriodeSuivanteIn: date(endOfNextMonth(monthEnd)), dateDeClotureEffectiveIn: date(closedOn) })
   return deadline.dansLeDelai ? closedOn : isoDate(deadline.dernierJourPourCloturer)
 }
 

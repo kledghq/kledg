@@ -24,7 +24,7 @@ import { z } from 'zod'
 import * as Ccom_l224_2 from '@kledg/law/Ccom_l224_2'
 import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
 import { textInForce, date, isoDate as isoDay, cents, money } from '@kledg/law/valeurs'
-import * as Cgi209 from '@kledg/law/Cgi_209'
+import * as Cgi_209 from '@kledg/law/Cgi_209'
 import { LEGAL_TYPES } from './legal-forms'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth, periodEnd } from '@/lib/utils/date'
 import { fiscalYearInventoryNotice } from '@/lib/accounting/fiscal-year-duration'
@@ -106,8 +106,8 @@ export function checkFirstFiscalYear(input: {
     // exercice) to the closing, at the latest 31 December of the next year; a balance sheet drawn up in the year of
     // creation (a closing that year) sets the rule aside
     const created = input.foundationDate && isRealIsoDate(input.foundationDate) ? input.foundationDate : startDate
-    const known = input.subjectToCorporateTax ? textInForce(Cgi209, endDate) !== null : null
-    const period = known ? Cgi209.premierePeriode({ dateAppreciationIn: date(endDate), dateCreationIn: date(created), bilanDressePremiereAnneeIn: endDate.slice(0, 4) === created.slice(0, 4) }) : null
+    const known = input.subjectToCorporateTax ? textInForce(Cgi_209, endDate) !== null : null
+    const period = known ? Cgi_209.premierePeriode({ dateAppreciationIn: date(endDate), dateCreationIn: date(created), bilanDressePremiereAnneeIn: endDate.slice(0, 4) === created.slice(0, 4) }) : null
     if (known === false) {
       warnings.push(`Kledg ne connaît pas la rédaction de l'article 209 du CGI en vigueur le ${formatIsoDateFr(endDate)}\u00a0: vérifiez la première période d'imposition.`)
     } else if (period?.deuxPeriodes) {

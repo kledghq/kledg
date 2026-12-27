@@ -15,11 +15,11 @@
  *   the tables mark only 44, 45, 51 and 52 "(D)" / "(C)".
  */
 
-import { planDeComptes } from '@kledg/law/Pcg_1121_1'
-import * as Pcg821_1 from '@kledg/law/Pcg_821_1'
-import * as Pcg821_2 from '@kledg/law/Pcg_821_2'
-import * as Pcg822_1 from '@kledg/law/Pcg_822_1'
-import * as Pcg822_2 from '@kledg/law/Pcg_822_2'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import * as Pcg_821_1 from '@kledg/law/Pcg_821_1'
+import * as Pcg_821_2 from '@kledg/law/Pcg_821_2'
+import * as Pcg_822_1 from '@kledg/law/Pcg_822_1'
+import * as Pcg_822_2 from '@kledg/law/Pcg_822_2'
 import { date } from '@kledg/law/valeurs'
 
 export type StatementVariant = 'complete' | 'simplified'
@@ -43,7 +43,7 @@ export interface Placement {
 }
 
 /** The column of the balance sheet for the amortissements et dépréciations. */
-export const DEPRECIATION_COLUMN = 'AmortissementsEtDepreciations' satisfies Pcg821_1.Colonne['tag'] & Pcg822_1.Colonne['tag']
+export const DEPRECIATION_COLUMN = 'AmortissementsEtDepreciations' satisfies Pcg_821_1.Colonne['tag'] & Pcg_822_1.Colonne['tag']
 
 /**
  * The numbers formed by the first digits of an account number, from the
@@ -66,8 +66,8 @@ function placementsOf(kind: Kind, variant: StatementVariant, code: string, asOf:
   const income = { dateAppreciationIn: day, debutsDuNumeroIn: starts }
   const r =
     kind === 'balance-sheet'
-      ? variant === 'complete' ? Pcg821_1.posteDuCompte(sheet) : Pcg822_1.posteDuCompte(sheet)
-      : variant === 'complete' ? Pcg821_2.posteDuCompte(income) : Pcg822_2.posteDuCompte(income)
+      ? variant === 'complete' ? Pcg_821_1.posteDuCompte(sheet) : Pcg_822_1.posteDuCompte(sheet)
+      : variant === 'complete' ? Pcg_821_2.posteDuCompte(income) : Pcg_822_2.posteDuCompte(income)
   return r.applicable ? r.affectations.map((a) => ({ line: a.poste.tag, column: a.colonne.tag })) : null
 }
 
@@ -129,7 +129,7 @@ function chart(kind: Kind, asOf: string) {
   const k = `${kind}:${asOf}`
   if (!charts.has(k)) {
     const classes = kind === 'balance-sheet' ? /^[1-5]/ : /^[67]/
-    const codes = planDeComptes({ dateAppreciationIn: date(asOf) }).comptes.map(String).filter((c) => classes.test(c))
+    const codes = Pcg_1121_1.planDeComptes({ dateAppreciationIn: date(asOf) }).comptes.map(String).filter((c) => classes.test(c))
     charts.set(k, { codes, set: new Set(codes) })
   }
   return charts.get(k)!

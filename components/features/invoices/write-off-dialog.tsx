@@ -13,10 +13,10 @@ import { responseError } from '@/hooks/use-cursor-list'
 import { localDateToIso } from '@/lib/utils/date'
 import { WRITE_OFF_EVENTS, WRITE_OFF_EVENT_LABELS, type WriteOffEvent } from '@/lib/invoices/write-off'
 import { VAT_PENDING_PREFIX } from '@/lib/liasse/vat'
-import { Evenement } from '@kledg/law/Cgi_272'
-import { recuperationTaxeImpaye } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgi_272 from '@kledg/law/Cgi_272'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date as lawDate, money, optional, UNIT } from '@kledg/law/valeurs'
-import { compteDeLaPerte } from '@kledg/law/Pcg_1221_67'
+import * as Pcg_1221_67 from '@kledg/law/Pcg_1221_67'
 
 /** Answer of GET /api/invoices/[id]/write-off (lib/invoices/write-off-invoice.service.ts). */
 interface Preview {
@@ -38,19 +38,19 @@ interface Preview {
  */
 /** The loss accounts Kledg books (Pcg_1221_67.compteDeLaPerte of @kledg/law, PCG art. 1221-65): a receivable of the year, an earlier one. */
 const LOSS_ACCOUNTS = [true, false]
-  .map((creanceDeLExerciceIn) => optional(compteDeLaPerte({ caractereHabituelIn: true, exceptionnelleIn: false, creanceDeLExerciceIn }).compte))
+  .map((creanceDeLExerciceIn) => optional(Pcg_1221_67.compteDeLaPerte({ caractereHabituelIn: true, exceptionnelleIn: false, creanceDeLExerciceIn }).compte))
   .filter((account) => account !== null)
   .join(' ou ')
 /** The account of a loss that is not habitual and exceptional by its nature (Pcg_1221_67.compteDeLaPerte, PCG art. 1221-65 and 1221-67). */
 const EXCEPTIONAL_LOSS_ACCOUNT = (() => {
-  const account = optional(compteDeLaPerte({ caractereHabituelIn: false, exceptionnelleIn: true, creanceDeLExerciceIn: true }).compte)
+  const account = optional(Pcg_1221_67.compteDeLaPerte({ caractereHabituelIn: false, exceptionnelleIn: true, creanceDeLExerciceIn: true }).compte)
   return account === null ? null : String(account)
 })()
 
 /** The article that gives the collected VAT back on `day` (CGI art. 272, 1 until 2026, CIBS art. L214-14 from 2027). */
 function vatRecoverySource(day: string): string {
   if (!day) return 'selon la loi du jour de la perte'
-  const { code } = recuperationTaxeImpaye({ dateAppreciationIn: lawDate(day), evenementIn: Evenement.CreanceDefinitivementIrrecouvrable(UNIT), factureRectifieeIn: true, accordDesPartiesIn: false, constatDuJugeIn: false, taxeIn: money(0) })
+  const { code } = Ordonnance_2025_1247_49.recuperationTaxeImpaye({ dateAppreciationIn: lawDate(day), evenementIn: Cgi_272.Evenement.CreanceDefinitivementIrrecouvrable(UNIT), factureRectifieeIn: true, accordDesPartiesIn: false, constatDuJugeIn: false, taxeIn: money(0) })
   if (code.tag === 'AucunCode') return 'selon la loi du jour de la perte'
   return code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L214-14' : 'CGI, art. 272, 1'
 }

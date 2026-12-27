@@ -18,14 +18,14 @@ import { CATEGORY_IDS } from '@/lib/simple/categories'
 import { confirmExpense } from '@/lib/simple/confirm-expense.service'
 import { fromCents } from '@/lib/utils/money'
 import { draftTool, type RegisterDraftTool } from './define'
-import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
-import * as Cgian2206 from '@kledg/law/Cgian2_206'
-import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
-import { CategorieCarburant } from '@kledg/law/Cibs_l221_38'
-import { deductionCarburant } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
+import * as Cgian2_206 from '@kledg/law/Cgian2_206'
+import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
+import * as Cibs_l221_38 from '@kledg/law/Cibs_l221_38'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, cents, date, int, money, textInForce, type CDate, type Versioned, optional } from '@kledg/law/valeurs'
-import { factureDeVente } from '@kledg/law/Pcg_1214_41'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { vatDueText } from '@/lib/mcp/law-copy'
 import { formatBp, formatEuros, lawToday } from '@/lib/utils/law-format'
 
@@ -38,24 +38,24 @@ function held<Tag extends string>(module: Versioned<Tag>, day: string, rule: str
 }
 /** The deductible VAT on 10 000 cents of VAT on diesel for an excluded car on `day`. */
 function dieselDeductibleCents(day: string): number {
-  const r = deductionCarburant({ dateAppreciationIn: date(day), categorieIn: CategorieCarburant.Gazoles(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) })
+  const r = Ordonnance_2025_1247_49.deductionCarburant({ dateAppreciationIn: date(day), categorieIn: Cibs_l221_38.CategorieCarburant.Gazoles(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) })
   if (r.code.tag === 'AucunCode') throw new Error(`CGI art. 298, 4: aucune règle de @kledg/law au ${day}`)
   return cents(r.taxeDeductible)
 }
-const BANK_ACCOUNT = String(soldesBancaires({ soldesIn: [] }).compte)
-const COLLECTED_VAT = compteDeTaxe({ taxeIn: Taxe.Collectee(UNIT) })
-const CUSTOMER_ACCOUNT = String(factureDeVente({}).compteClient)
+const BANK_ACCOUNT = String(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)
+const COLLECTED_VAT = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.Collectee(UNIT) })
+const CUSTOMER_ACCOUNT = String(Pcg_1214_41.factureDeVente({}).compteClient)
 // The deductible share of 10 000 cents of VAT on diesel for an excluded car reads as basis points
 /** The cases of CGI ann. II art. 206, IV, 2 excluding passenger transport, staff lodging and the services of passenger vehicles today (Cgian2_206.admissionNulle). */
 const EXCLUDED_CASES = (
   [
-    [Cgian2206.Depense.TransportDePersonnes(false), false],
-    [Cgian2206.Depense.LogementGratuitDirigeantsOuPersonnel(false), false],
-    [Cgian2206.Depense.VehiculeTransportDePersonnes(Cgian2206.ExceptionVehicule.AucuneException(UNIT)), true],
+    [Cgian2_206.Depense.TransportDePersonnes(false), false],
+    [Cgian2_206.Depense.LogementGratuitDirigeantsOuPersonnel(false), false],
+    [Cgian2_206.Depense.VehiculeTransportDePersonnes(Cgian2_206.ExceptionVehicule.AucuneException(UNIT)), true],
   ] as const
-).map(([expense, relatedService]) => `${int(Cgian2206.admissionNulle({ dateAppreciationIn: held(Cgian2206, LAW_DAY, 'CGI ann. II art. 206'), depenseIn: expense, serviceAfferentIn: relatedService }).cas)}°`)
+).map(([expense, relatedService]) => `${int(Cgian2_206.admissionNulle({ dateAppreciationIn: held(Cgian2_206, LAW_DAY, 'CGI ann. II art. 206'), depenseIn: expense, serviceAfferentIn: relatedService }).cas)}°`)
 const FUEL_SHARE = formatBp(dieselDeductibleCents(LAW_DAY))
-const GIFT_CEILING = formatEuros(cents(Cgian42800A.cadeauTresFaibleValeur({ dateAppreciationIn: held(Cgian42800A, LAW_DAY, 'CGI ann. IV art. 28-00 A'), valeurToutesTaxesComprisesIn: money(0) }).plafond))
+const GIFT_CEILING = formatEuros(cents(Cgian4_28_00_a.cadeauTresFaibleValeur({ dateAppreciationIn: held(Cgian4_28_00_a, LAW_DAY, 'CGI ann. IV art. 28-00 A'), valeurToutesTaxesComprisesIn: money(0) }).plafond))
 const REVERSE_CHARGE_DUE = vatDueText('reverse_charged_services', LAW_DAY)
 
 export function registerSimpleModeDraftTools(register: RegisterDraftTool): void {

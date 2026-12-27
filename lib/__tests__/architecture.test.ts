@@ -233,3 +233,32 @@ describe('calls to @kledg/law', () => {
     ])
   })
 })
+
+/**
+ * One way to call and cite the law (lib/law/): each compiled module is
+ * imported whole under its own name (`import * as Cgi_219 from
+ * '@kledg/law/Cgi_219'`), and a text @kledg/law holds is cited through its
+ * module (lib/law/text-source.ts), so its link follows the version in force.
+ * The Légifrance links of the texts the package does not hold are written
+ * in lib/law/unheld-texts.ts only. The law-missing.ts files, whose rules
+ * are moving to @kledg/law, are left as they are until they go.
+ */
+describe('law usage', () => {
+  const lawMissing = (file: string) => /(^|\/)law-missing\.ts$/.test(rel(file))
+
+  it('imports each compiled module whole, under the name of the module', () => {
+    const offenders = FILES.filter((file) => !lawMissing(file)).flatMap((file) => {
+      const source = sources.get(file)!
+      if (!source.includes('@kledg/law/')) return []
+      return [...source.matchAll(/(?:^|\n)\s*import\s+(type\s+)?([^'";]*?)\s*from\s*['"]@kledg\/law\/([A-Z][A-Za-z0-9_]*)['"]/g)]
+        .filter((m) => m[2].trim() !== `* as ${m[3]}`)
+        .map((m) => `${rel(file)}: ${m[0].trim()}`)
+    })
+    expect(offenders).toEqual([])
+  })
+
+  it('writes Légifrance links in lib/law/unheld-texts.ts only', () => {
+    const offenders = FILES.filter((file) => !lawMissing(file) && rel(file) !== 'lib/law/unheld-texts.ts' && sources.get(file)!.includes('legifrance.gouv.fr')).map(rel)
+    expect(offenders).toEqual([])
+  })
+})

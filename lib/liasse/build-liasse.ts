@@ -7,7 +7,7 @@
 
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { coverageOf, type LiasseForm } from './cells'
-import * as Cgian338 from '@kledg/law/Cgian3_38'
+import * as Cgian3_38 from '@kledg/law/Cgian3_38'
 import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 import type { MillesimeChoice } from '@/lib/forms/millesime'
 import { FILING_NOTE, LIASSE_TABLES, liasseSources, RETURN_DOCUMENT_LABELS, type LiasseSource, type TableStatus } from './tables'
@@ -82,11 +82,11 @@ export function assembleLiasse(input: AssembleInput): LiasseView {
  * already ask) that no table of the liasse carries: a notice to attach them.
  */
 function attachmentWarnings(regime: CorporateTaxRegime, closing: string): string[] {
-  if (textInForce(Cgian338, closing) === null) return [`Kledg ne connaît pas la liste des documents à joindre à la déclaration de résultat en vigueur le ${closing} (CGI, annexe III, art. 38).`]
+  if (textInForce(Cgian3_38, closing) === null) return [`Kledg ne connaît pas la liste des documents à joindre à la déclaration de résultat en vigueur le ${closing} (CGI, annexe III, art. 38).`]
   const carried = new Set(LIASSE_TABLES[regime].flatMap((t) => t.documents))
-  const law = Cgian338.documentsJoints({
+  const law = Cgian3_38.documentsJoints({
     dateAppreciationIn: date(closing),
-    regimeIn: regime === 'normal' ? Cgian338.Regime.ReelNormal(UNIT) : Cgian338.Regime.ReelSimplifie(UNIT),
+    regimeIn: regime === 'normal' ? Cgian3_38.Regime.ReelNormal(UNIT) : Cgian3_38.Regime.ReelSimplifie(UNIT),
     personneMoraleIn: true,
     valeurAjouteeADeclarerIn: true,
     ecartsDeReevaluationIn: true,

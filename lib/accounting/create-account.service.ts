@@ -6,7 +6,7 @@
  * (PCG or not).
  */
 
-import { subdivision } from '@kledg/law/Pcg_1131_1'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
 import { isListedOn, subdivisionOfIn } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
@@ -52,7 +52,7 @@ export async function createAccount(companyId: string, input: CreateAccountInput
   if (parent.fiscalYearId !== fiscalYearId) {
     throw new ValidationError('Le compte parent doit appartenir au même exercice fiscal')
   }
-  const rule = subdivision(subdivisionOfIn(code, parent.code))
+  const rule = Pcg_1131_1.subdivision(subdivisionOfIn(code, parent.code))
   // A class is not subdivided (PCG art. 1131-1), but an account of the list itself (58 under class 5) may be added
   const listedUnderClass = code.startsWith(parent.code) && isListedOn(code, fiscalYearStart.toISOString().slice(0, 10))
   if (!rule.subdivisable && !listedUnderClass) {

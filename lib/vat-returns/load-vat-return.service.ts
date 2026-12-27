@@ -63,6 +63,7 @@ import { stockRegularisationChecks } from './stock-regularisation-checks'
 import { ca12ImportsCheck, importsWithoutBaseCheck, importVatCheck } from './imports'
 import { loadEuPeriodFacts } from './eu-statements.service'
 import { FORM_TITLES, NOT_FROM_THE_BOOKS, VAT_FORMS_MILLESIME, VAT_SOURCES, type VatSource } from './forms'
+import { citeAll } from '@/lib/law/text-source'
 import { isRangePeriodKey } from './period-keys'
 import { deadlineIdOfPeriod, listPeriods, periodOfKey, periodOfMonth, PERIOD_KEY_PATTERN, previousPeriodKey, rangePeriodsOf, type VatPeriod } from './periods'
 import { settlementReference } from './settlement'
@@ -372,7 +373,7 @@ function emptyView(today: string, status: VatReturnView['status'], periods: VatR
     filing: null,
     adjustments: null,
     notFromTheBooks: [],
-    sources: status === 'exempt' ? [VAT_SOURCES.cgi293B, VAT_SOURCES.bofipFranchise] : [],
+    sources: status === 'exempt' ? citeAll(today, [VAT_SOURCES.cgi293B, VAT_SOURCES.bofipFranchise]) : [],
     franchiseCheck: null,
     deductionCoefficient: null,
   }
@@ -640,8 +641,8 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     notFromTheBooks: NOT_FROM_THE_BOOKS[period.form],
     sources:
       period.form === 'CA3'
-        ? [VAT_SOURCES.ca3Form, VAT_SOURCES.ca3Notice, VAT_SOURCES.bofipDecla, VAT_SOURCES.bofipContent, VAT_SOURCES.cgi287, VAT_SOURCES.cgiAnn2Art2420C, VAT_SOURCES.pcg944]
-        : [VAT_SOURCES.ca12Form, VAT_SOURCES.ca12Notice, VAT_SOURCES.bofipSimplified, VAT_SOURCES.bofipDecla, VAT_SOURCES.cgi287, VAT_SOURCES.cgiAnn2Art2420C, VAT_SOURCES.pcg944],
+        ? citeAll(period.end, [VAT_SOURCES.ca3Form, VAT_SOURCES.ca3Notice, VAT_SOURCES.bofipDecla, VAT_SOURCES.bofipContent, VAT_SOURCES.cgi287, VAT_SOURCES.cgiAnn2Art2420C, VAT_SOURCES.pcg944])
+        : citeAll(period.end, [VAT_SOURCES.ca12Form, VAT_SOURCES.ca12Notice, VAT_SOURCES.bofipSimplified, VAT_SOURCES.bofipDecla, VAT_SOURCES.cgi287, VAT_SOURCES.cgiAnn2Art2420C, VAT_SOURCES.pcg944]),
     franchiseCheck: null,
     deductionCoefficient: coefficient
       ? { year: coefficientYear, line: COEFFICIENT_LINE[period.form], taxationPercent: coefficient.taxationPercent, deductionPercent: coefficient.deductionPercent, source: coefficient.source }

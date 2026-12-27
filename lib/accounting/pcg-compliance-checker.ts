@@ -10,8 +10,8 @@
  */
 
 import { PCG_CLASSES } from '@kledg/law/plan-comptable'
-import { planDeComptes, texteApplicable } from '@kledg/law/Pcg_1121_1'
-import { terminaisonLue } from '@kledg/law/Pcg_1131_4'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1131_4 from '@kledg/law/Pcg_1131_4'
 import { date } from '@kledg/law/valeurs'
 import { PCG_ACCOUNTS, type PCGAccount } from './pcg-data'
 import { classDigit, currentChartDay, pcgCitation } from './pcg-labels'
@@ -41,8 +41,8 @@ const ARTICLES = [pcgCitation('1111-1', 131), pcgCitation('1131-2', 149), pcgCit
  */
 const REQUIRED_MINIMAL_ACCOUNTS = (() => {
   const day = currentChartDay()
-  if (texteApplicable({ dateAppreciationIn: date(day) }).texte.tag === 'AucunTexte') throw new Error(`No minimal plan of PCG art. 1121-1 on ${day}`)
-  const plan = planDeComptes({ dateAppreciationIn: date(day) })
+  if (Pcg_1121_1.texteApplicable({ dateAppreciationIn: date(day) }).texte.tag === 'AucunTexte') throw new Error(`No minimal plan of PCG art. 1121-1 on ${day}`)
+  const plan = Pcg_1121_1.planDeComptes({ dateAppreciationIn: date(day) })
   return [...MAIN_CLASSES, ...plan.planMinimal.map(String)]
 })()
 
@@ -117,7 +117,7 @@ export function checkPCGAccountStructureCompliance(): ComplianceCheckResult {
   // 28: depreciation of class 2 (PCG art. 1131-3, I); 29: its impairments (art. 1131-4, I), as Pcg_1131_4.terminaisonLue reads the two articles in turn
   const ending = (group: string): 'depreciation' | 'impairment' | null => {
     const last = BigInt(Number(group[1]))
-    const r = terminaisonLue({ classeIn: BigInt(2), deuxiemeChiffreIn: last, nombreDeChiffresIn: BigInt(2), terminaisonIn: last })
+    const r = Pcg_1131_4.terminaisonLue({ classeIn: BigInt(2), deuxiemeChiffreIn: last, nombreDeChiffresIn: BigInt(2), terminaisonIn: last })
     return r.sensContraire1131_3 ? 'depreciation' : r.depreciations ? 'impairment' : null
   }
   const groupOf = (code: string) => (code.length >= 2 && isClass2(code) ? ending(code.slice(0, 2)) : null)

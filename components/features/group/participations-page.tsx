@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import type { ParticipationsReport } from '@/lib/group/get-participations.service'
 import { formatBp, lawToday } from '@/lib/utils/law-format'
 import { participationThresholds } from '@/lib/group/periods'
-import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { roleAccount } from '@/lib/accounting/pcg-labels'
@@ -36,7 +36,7 @@ export function GroupParticipationsSection() {
 /** The account of the list of PCG art. 1121-1 (932-1 before 2025) for a role, in the fiscal year opened on `asOf` (Pcg_1121_1.compteDuRole, else Pcg2019_932_1.compteDuRole, of @kledg/law). */
 function listedNumber(role: 'TitresDeParticipation' | 'DepreciationDesTitresDeParticipation', asOf: string): string {
   const day = date(asOf)
-  const account = roleAccount(compteDuRole({ dateAppreciationIn: day, roleIn: Role[role](UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: day, roleIn: Pcg2019_932_1.Role[role](UNIT) }))
+  const account = roleAccount(Pcg_1121_1.compteDuRole({ dateAppreciationIn: day, roleIn: Pcg_1121_1.Role[role](UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: day, roleIn: Pcg2019_932_1.Role[role](UNIT) }))
   return account ? account.number : '?'
 }
 

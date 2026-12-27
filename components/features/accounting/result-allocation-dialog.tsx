@@ -23,9 +23,9 @@ import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { AmountInput } from '@/components/ui/amount-input'
 import { DateInput } from '@/components/ui/date-input'
-import { affectation, FormeDeLEntite, soldeDuResultat } from '@kledg/law/Pcg_1211_12'
-import { NatureDeReserve, reserve } from '@kledg/law/Pcg_1211_10'
-import { dividendesAPayer, Origine } from '@kledg/law/Pcg_1214_45'
+import * as Pcg_1211_12 from '@kledg/law/Pcg_1211_12'
+import * as Pcg_1211_10 from '@kledg/law/Pcg_1211_10'
+import * as Pcg_1214_45 from '@kledg/law/Pcg_1214_45'
 import { money, UNIT } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 import { legalReserveRule } from './legal-reserve-copy'
@@ -56,16 +56,16 @@ interface Props {
 }
 
 /** Accounts of the allocation of the result (PCG art. 1211-10 to 1211-12, 1214-45), through @kledg/law. */
-const resultAccount = (beneficeIn: boolean) => String(soldeDuResultat({ formeIn: FormeDeLEntite.Societe(UNIT), beneficeIn, comptes120Et129In: true, comptes110Et119In: true }).compteDuResultat)
+const resultAccount = (beneficeIn: boolean) => String(Pcg_1211_12.soldeDuResultat({ formeIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), beneficeIn, comptes120Et129In: true, comptes110Et119In: true }).compteDuResultat)
 const PROFIT_ACCOUNT = resultAccount(true)
 const LOSS_ACCOUNT = resultAccount(false)
-const LEGAL_RESERVE = String(reserve({ reserveIn: NatureDeReserve.ReserveLegale(UNIT) }).subdivision)
-const STATUTORY_RESERVES = String(reserve({ reserveIn: NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT) }).subdivision)
-const OTHER_RESERVES = String(reserve({ reserveIn: NatureDeReserve.AutresReserves(UNIT) }).subdivision)
-const DIVIDENDS_PAYABLE = String(dividendesAPayer({ origineIn: Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite)
+const LEGAL_RESERVE = String(Pcg_1211_10.reserve({ reserveIn: Pcg_1211_10.NatureDeReserve.ReserveLegale(UNIT) }).subdivision)
+const STATUTORY_RESERVES = String(Pcg_1211_10.reserve({ reserveIn: Pcg_1211_10.NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT) }).subdivision)
+const OTHER_RESERVES = String(Pcg_1211_10.reserve({ reserveIn: Pcg_1211_10.NatureDeReserve.AutresReserves(UNIT) }).subdivision)
+const DIVIDENDS_PAYABLE = String(Pcg_1214_45.dividendesAPayer({ origineIn: Pcg_1214_45.Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite)
 /** Where the remainder of a company goes (PCG art. 1211-12, Pcg_1211_12.affectation): 110 or 119. */
 const remainderAccount = (remainderCents: number) =>
-  String(affectation({ entiteIn: FormeDeLEntite.Societe(UNIT), reliquatIn: money(remainderCents, 'remainderCents'), comptes110Et119OuvertsIn: true }).compte)
+  String(Pcg_1211_12.affectation({ entiteIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), reliquatIn: money(remainderCents, 'remainderCents'), comptes110Et119OuvertsIn: true }).compte)
 const LOSS_CARRIED_FORWARD = remainderAccount(-1)
 
 const euros = (amount: number) =>

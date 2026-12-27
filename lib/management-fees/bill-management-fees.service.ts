@@ -33,7 +33,7 @@
  *   (inCompany): the holding's context never writes there.
  */
 
-import { numerotationDesFactures } from '@kledg/law/Cgian2_242_nonies_a'
+import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
 import { date, integer } from '@kledg/law/valeurs'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
@@ -125,7 +125,7 @@ async function nextInvoiceNumber(db: Db, companyId: string, prefix: string, issu
   const sequence = (previous?.sequence ?? 0) + 1
   const number = `${stem}${String(sequence).padStart(3, '0')}`
   if (!previous) return number
-  const law = numerotationDesFactures({ dateAppreciationIn: date(issueDate), numerosIn: [integer(previous.sequence), integer(sequence)], datesEmissionIn: [date(previous.day), date(issueDate)] })
+  const law = Cgian2_242_nonies_a.numerotationDesFactures({ dateAppreciationIn: date(issueDate), numerosIn: [integer(previous.sequence), integer(sequence)], datesEmissionIn: [date(previous.day), date(issueDate)] })
   if (!law.applicable) throw new ConflictError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${formatIsoDateFr(issueDate)}.`)
   if (!law.chronologique) {
     throw new ConflictError(

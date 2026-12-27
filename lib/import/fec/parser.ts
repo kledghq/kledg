@@ -25,7 +25,7 @@ import type { FECColumnMapping } from '@/lib/import/types'
 import type { FECLine } from '@/lib/import/fec/types'
 import { ValidationError } from '@/lib/accounting/errors'
 import { FEC_FIELDS, fecCharacterSetAllowed } from '@/lib/fec/format'
-import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import * as Lpf_a47_a_1 from '@kledg/law/Lpf_a47_a_1'
 import { date, optional, textInForce } from '@kledg/law/valeurs'
 import { FEC_CRLF, FEC_REGIME, FEC_ZONE_SEPARATORS, fecHeaderNames, fecPresentation, fecSens, isFecDate, isFecNumber, type FecPresentation } from '@/lib/fec/law'
 import { parseAmount } from '@/lib/utils/money'
@@ -105,7 +105,7 @@ const TOLERATED_SENSE: Record<string, 'debit' | 'credit'> = { DEBIT: 'debit', D�
  * Débit / Crédit and 1 tolerated. Returns null when the sense is unknown.
  */
 function amountWithSense(amount: string, sense: string, asOf: string): { Debit: string; Credit: string } | null {
-  const cote = textInForce(Fec, asOf) ? optional(Fec.sensDuMontant({ dateAppreciationIn: date(asOf), valeurIn: fecSens(sense.trim()) }).cote) : null
+  const cote = textInForce(Lpf_a47_a_1, asOf) ? optional(Lpf_a47_a_1.sensDuMontant({ dateAppreciationIn: date(asOf), valeurIn: fecSens(sense.trim()) }).cote) : null
   const lawSide = cote === null ? null : cote.tag === 'AuDebit' ? 'debit' : 'credit'
   const side = lawSide ?? TOLERATED_SENSE[sense.trim().toUpperCase()] ?? null
   if (side === 'debit') return { Debit: amount, Credit: '0' }
@@ -148,8 +148,8 @@ export function parseFecFile(content: string, columnMapping?: FECColumnMapping):
 
   // The separators of the article (VI 1° c: a tab or "|", which Lpf_a47_a_1.separateurs admits), ";" tolerated
   const readDay = today()
-  if (!textInForce(Fec, readDay)) throw new ValidationError("Kledg ne connaît pas la version de l'article A47 A-1 du LPF en vigueur aujourd'hui : le FEC ne peut pas être lu.")
-  const separators = FEC_ZONE_SEPARATORS.filter(([, zone]) => Fec.separateurs({ dateAppreciationIn: date(readDay), separateurDEnregistrementIn: FEC_CRLF, separateurDeZoneIn: zone }).zoneAdmise).map(([c]) => c)
+  if (!textInForce(Lpf_a47_a_1, readDay)) throw new ValidationError("Kledg ne connaît pas la version de l'article A47 A-1 du LPF en vigueur aujourd'hui : le FEC ne peut pas être lu.")
+  const separators = FEC_ZONE_SEPARATORS.filter(([, zone]) => Lpf_a47_a_1.separateurs({ dateAppreciationIn: date(readDay), separateurDEnregistrementIn: FEC_CRLF, separateurDeZoneIn: zone }).zoneAdmise).map(([c]) => c)
   const separatorChar = separators.find((candidate) => headerRow.includes(candidate)) ?? (headerRow.includes(';') ? ';' : null)
   if (!separatorChar) {
     throw new ValidationError("Fichier FEC illisible : l'en-tête doit séparer les zones par une tabulation ou « | » (art. A47 A-1 du LPF)")
@@ -246,13 +246,13 @@ export function parseFecFile(content: string, columnMapping?: FECColumnMapping):
   const readOn = asOf ? isoOfFecDate(asOf) : today()
   if (!columnMapping) {
     const presentation: FecPresentation = withSense ? 'amountDirection' : 'debitCredit'
-    const headerCheck = textInForce(Fec, readOn) ? Fec.enTete({ dateAppreciationIn: date(readOn), regimeIn: FEC_REGIME, presentationIn: fecPresentation(presentation), nomsIn: fecHeaderNames(header) }) : null
+    const headerCheck = textInForce(Lpf_a47_a_1, readOn) ? Lpf_a47_a_1.enTete({ dateAppreciationIn: date(readOn), regimeIn: FEC_REGIME, presentationIn: fecPresentation(presentation), nomsIn: fecHeaderNames(header) }) : null
     if (headerCheck && !headerCheck.conforme) {
       warnings.push("En-tête différent de celui de l'article A47 A-1 du LPF (zones ou ordre) : fichier lu d'après le nom des zones.")
     }
   }
   if (directions.length > 0) {
-    const convention = textInForce(Fec, readOn) ? Fec.conventionDeSens({ dateAppreciationIn: date(readOn), valeursIn: directions.map((v) => fecSens(v.trim())) }) : null
+    const convention = textInForce(Lpf_a47_a_1, readOn) ? Lpf_a47_a_1.conventionDeSens({ dateAppreciationIn: date(readOn), valeursIn: directions.map((v) => fecSens(v.trim())) }) : null
     if (convention && !convention.conforme) {
       warnings.push("Zone « Sens » : le fichier ne s'en tient pas à une seule convention, D et C ou +1 et -1 (art. A47 A-1, X). Fichier lu quand même.")
     }

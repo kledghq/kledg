@@ -79,22 +79,22 @@
  * gives them from the books).
  */
 
-import * as Cgi1586quater from '@kledg/law/Cgi_1586_quater'
-import * as Cgi1586septies from '@kledg/law/Cgi_1586_septies'
-import * as Cgi1586sexies from '@kledg/law/Cgi_1586_sexies'
-import * as Cgi1586ter from '@kledg/law/Cgi_1586_ter'
-import * as Cgi1600 from '@kledg/law/Cgi_1600'
-import * as Cgi1647bsexies from '@kledg/law/Cgi_1647_b_sexies'
-import * as Cgi1679septies from '@kledg/law/Cgi_1679_septies'
-import * as Cgi1724 from '@kledg/law/Cgi_1724'
-import * as Loi2025127art62 from '@kledg/law/Loi_2025_127_62'
-import * as Cvae1329ac from '@kledg/law/Cvae1329ac_releve'
-import * as Cvae1329def from '@kledg/law/Cvae1329def_declaration'
+import * as Cgi_1586_quater from '@kledg/law/Cgi_1586_quater'
+import * as Cgi_1586_septies from '@kledg/law/Cgi_1586_septies'
+import * as Cgi_1586_sexies from '@kledg/law/Cgi_1586_sexies'
+import * as Cgi_1586_ter from '@kledg/law/Cgi_1586_ter'
+import * as Cgi_1600 from '@kledg/law/Cgi_1600'
+import * as Cgi_1647_b_sexies from '@kledg/law/Cgi_1647_b_sexies'
+import * as Cgi_1679_septies from '@kledg/law/Cgi_1679_septies'
+import * as Cgi_1724 from '@kledg/law/Cgi_1724'
+import * as Loi_2025_127_62 from '@kledg/law/Loi_2025_127_62'
+import * as Cvae1329ac_releve from '@kledg/law/Cvae1329ac_releve'
+import * as Cvae1329def_declaration from '@kledg/law/Cvae1329def_declaration'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
-import * as Cvae1330 from '@kledg/law/Cvae1330_declaration'
+import * as Cvae1330_declaration from '@kledg/law/Cvae1330_declaration'
 import { absent, cents, decimalOf, integer, money, optional, type Decimal, type Money, type Option, cents as centsOf, date, isoDate, textInForce } from '@kledg/law/valeurs'
-import * as Cgi1649undecies from '@kledg/law/Cgi_1649_undecies'
-import * as Cgi223 from '@kledg/law/Cgi_223'
+import * as Cgi_1649_undecies from '@kledg/law/Cgi_1649_undecies'
+import * as Cgi_223 from '@kledg/law/Cgi_223'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import type { CvaePeriod } from './period'
 
@@ -118,27 +118,27 @@ const yearStart = (year: number) => `${year}-01-01`
  * law holds no rule (before the loi) or the contribution is not due.
  */
 function complementaryOn(year: number, cvaeCents: number, asOf = `${year}-12-31`): { contributionCents: number; instalmentDueDate: string } | null {
-  if (!textInForce(Loi2025127art62, asOf)) return null
-  const law = Loi2025127art62.contributionComplementaire({ dateAppreciationIn: date(asOf), anneeCotisationIn: integer(year, 'year'), cotisationIn: money(cvaeCents, 'cvaeCents') })
+  if (!textInForce(Loi_2025_127_62, asOf)) return null
+  const law = Loi_2025_127_62.contributionComplementaire({ dateAppreciationIn: date(asOf), anneeCotisationIn: integer(year, 'year'), cotisationIn: money(cvaeCents, 'cvaeCents') })
   return law.due ? { contributionCents: centsOf(law.contribution), instalmentDueDate: isoDate(law.dateAcompte) } : null
 }
 
 /** The rate and the dégrèvement of CGI art. 1586 quater (@kledg/law `Cgi_1586_quater.tauxCvae`) for a turnover; null without a version for the year. */
 function rateLaw(year: number, turnoverCents: number) {
-  return textInForce(Cgi1586quater, yearStart(year)) ? Cgi1586quater.tauxCvae({ dateAppreciationIn: date(yearStart(year)), chiffreAffairesIn: money(turnoverCents, 'turnoverCents') }) : null
+  return textInForce(Cgi_1586_quater, yearStart(year)) ? Cgi_1586_quater.tauxCvae({ dateAppreciationIn: date(yearStart(year)), chiffreAffairesIn: money(turnoverCents, 'turnoverCents') }) : null
 }
 
 /** The CVAE due after the minimum or the franchise of CGI art. 1586 septies (@kledg/law `Cgi_1586_septies.cotisationDue`); null without a version for the year. */
 function dueLaw(year: number, turnoverCents: number, cvaeCents: number, wholeValueAddedExempt = false) {
-  return textInForce(Cgi1586septies, yearStart(year))
-    ? Cgi1586septies.cotisationDue({ dateAppreciationIn: date(yearStart(year)), chiffreAffairesIn: money(turnoverCents, 'turnoverCents'), cotisationIn: money(cvaeCents, 'cvaeCents'), valeurAjouteeIntegralementExonereeIn: wholeValueAddedExempt })
+  return textInForce(Cgi_1586_septies, yearStart(year))
+    ? Cgi_1586_septies.cotisationDue({ dateAppreciationIn: date(yearStart(year)), chiffreAffairesIn: money(turnoverCents, 'turnoverCents'), cotisationIn: money(cvaeCents, 'cvaeCents'), valeurAjouteeIntegralementExonereeIn: wholeValueAddedExempt })
     : null
 }
 
 /** The taxe additionnelle of CGI art. 1600, III (@kledg/law `Cgi_1600.taxeAdditionnelleCvae`) on a CVAE; null when no text gives its rate for the year. */
 function chamberTaxLaw(year: number, cvaeCents: number) {
-  if (!textInForce(Cgi1600, yearStart(year))) return null
-  const law = Cgi1600.taxeAdditionnelleCvae({ dateAppreciationIn: date(yearStart(year)), cotisationIn: money(cvaeCents, 'cvaeCents') })
+  if (!textInForce(Cgi_1600, yearStart(year))) return null
+  const law = Cgi_1600.taxeAdditionnelleCvae({ dateAppreciationIn: date(yearStart(year)), cotisationIn: money(cvaeCents, 'cvaeCents') })
   return law.taxeExiste && law.tauxFixe ? { ratePercent: decimalOf(law.taux), taxCents: centsOf(law.taxe) } : null
 }
 
@@ -152,9 +152,9 @@ export type CvaeYearStatus = 'in-force' | 'abolished' | 'not-covered'
  * 2011, the liability from 2014).
  */
 export function cvaeYearStatus(year: number): CvaeYearStatus {
-  const held = textInForce(Cgi1586ter, yearStart(year)) !== null && textInForce(Cgi1586sexies, yearStart(year)) !== null
+  const held = textInForce(Cgi_1586_ter, yearStart(year)) !== null && textInForce(Cgi_1586_sexies, yearStart(year)) !== null
   if (held) return 'in-force'
-  if (!textInForce(Cgi1586quater, yearStart(year))) return 'not-covered'
+  if (!textInForce(Cgi_1586_quater, yearStart(year))) return 'not-covered'
   return cvaeYearStatus(year - 1) === 'not-covered' ? 'not-covered' : 'abolished'
 }
 
@@ -226,14 +226,14 @@ function divRound(a: bigint, b: bigint): bigint {
  */
 export function roundToEuro(cents: number, year: number): number {
   const asOf = `${year}-12-31`
-  if (textInForce(Cgi1649undecies, asOf) === null) throw new Error(`CGI art. 1649 undecies: no rule for ${year}`)
-  return centsOf(Cgi1649undecies.arrondiDeLaBase({ dateAppreciationIn: date(asOf), montantIn: money(cents) }).montantArrondi)
+  if (textInForce(Cgi_1649_undecies, asOf) === null) throw new Error(`CGI art. 1649 undecies: no rule for ${year}`)
+  return centsOf(Cgi_1649_undecies.arrondiDeLaBase({ dateAppreciationIn: date(asOf), montantIn: money(cents) }).montantArrondi)
 }
 
 /** A sum of CVAE or taxe additionnelle to pay for `year`, rounded to the euro (CGI art. 1724, @kledg/law `Cgi_1724.arrondiEuro`, read on `asOf`, 31 December of the year by default); in cents. */
 function dueToEuro(cents: number, year: number, asOf = `${year}-12-31`): number {
-  if (!textInForce(Cgi1724, asOf)) throw new Error(`CGI art. 1724: no rule for ${year}`)
-  return centsOf(Cgi1724.arrondiEuro({ dateAppreciationIn: date(asOf), montantIn: money(cents, 'amountCents') }).montantArrondi)
+  if (!textInForce(Cgi_1724, asOf)) throw new Error(`CGI art. 1724: no rule for ${year}`)
+  return centsOf(Cgi_1724.arrondiEuro({ dateAppreciationIn: date(asOf), montantIn: money(cents, 'amountCents') }).montantArrondi)
 }
 
 /**
@@ -278,7 +278,7 @@ type SettlementFigures = Pick<CvaeInput, 'year' | 'turnoverCents' | 'turnoverAnn
 function settlementOfLaw(input: SettlementFigures, wholeValueAddedExempt = false) {
   const year = input.year
   const paidIn = input.instalmentsPaid
-  const r = Cgi1586septies.liquidationDeLAnnee({
+  const r = Cgi_1586_septies.liquidationDeLAnnee({
     anneeIn: integer(year, 'year'),
     chiffreAffairesDeLaPeriodeIn: money(input.turnoverCents, 'turnoverCents'),
     chiffreAffairesDeDouzeMoisIn: money(input.turnoverAnnualCents, 'turnoverAnnualCents'),
@@ -474,8 +474,8 @@ export function cvaeFormNotHeldNotice(form: '1329-DEF' | '1329-AC', year: number
 /** The 1329-DEF of the year with Kledg's figures, when @kledg/law holds it (2024 and 2025): no other millésime, see cvaeFormNotHeldNotice. */
 function liquidationForm(input: CvaeInput) {
   // The 1329-DEF of the year of the CVAE (`millesimesDisponibles` of Cvae1329def_declaration)
-  if (!holdsMillesime(Cvae1329def, input.year)) return null
-  const year = millesimeIn(Cvae1329def, input.year, '1329-DEF-SD')
+  if (!holdsMillesime(Cvae1329def_declaration, input.year)) return null
+  const year = millesimeIn(Cvae1329def_declaration, input.year, '1329-DEF-SD')
   const paid = input.instalmentsPaid
   const args = {
     ...cvaeFormIn(formFigures(input, input.year)),
@@ -484,8 +484,8 @@ function liquidationForm(input: CvaeInput) {
     acompteContributionComplementaireIn: money(paid ? Math.max(paid.complementaryCents, 0) : 0, 'complementaryContributionInstalmentCents'),
     caseJ0In: input.additionalTaxExempt ?? false,
   }
-  const r = Cvae1329def.liquidation({ millesimeIn: year, ...args })
-  const l = Cvae1329def.lignesDeLaDeclaration({ millesimeIn: year, ...args })
+  const r = Cvae1329def_declaration.liquidation({ millesimeIn: year, ...args })
+  const l = Cvae1329def_declaration.lignesDeLaDeclaration({ millesimeIn: year, ...args })
   const keys = ['01', '02', '03', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26'] as const
   const lines: Record<string, number> = { ...Object.fromEntries(keys.map((k) => [k, euros(l[`ligne${k}`])])), '04': hundredths(l.ligne04) }
   return {
@@ -572,7 +572,7 @@ function settlementOfForm(form: NonNullable<ReturnType<typeof liquidationForm>>,
 
 export function computeCvae(input: CvaeInput): CvaeComputation {
   const status = cvaeYearStatus(input.year)
-  const liability = status === 'in-force' ? Cgi1586ter.assujettissement({ dateAppreciationIn: date(yearStart(input.year)), chiffreAffairesIn: money(input.turnoverAnnualCents, 'turnoverCents') }) : null
+  const liability = status === 'in-force' ? Cgi_1586_ter.assujettissement({ dateAppreciationIn: date(yearStart(input.year)), chiffreAffairesIn: money(input.turnoverAnnualCents, 'turnoverCents') }) : null
   const declarationRequired = liability ? liability.soumise : false
   const declarationThresholdCents = liability ? centsOf(liability.seuil) : null
   const zeroRateBelowCents = cvaeZeroRateBelowCents(input.year)
@@ -757,8 +757,8 @@ export interface CvaeAcompteOptions {
  * negative. Null when the law holds no rule for the year.
  */
 export function firstInstalmentAdjustment(year: number, previousCvaeCents: number, firstPaidCents: number, secondDueCents: number): { increaseCents: number; decreaseCents: number; secondInstalmentCents: number } | null {
-  if (!textInForce(Cgi1679septies, yearStart(year))) return null
-  const law = Cgi1679septies.ajustementSecondAcompte({
+  if (!textInForce(Cgi_1679_septies, yearStart(year))) return null
+  const law = Cgi_1679_septies.ajustementSecondAcompte({
     dateAppreciationIn: date(yearStart(year)),
     cotisationAnneePrecedenteIn: money(previousCvaeCents, 'previousYearCvaeCents'),
     cotisationDeReferenceSecondAcompteIn: money(secondDueCents * 2, 'secondReferenceCvaeCents'),
@@ -783,8 +783,8 @@ export function firstInstalmentAdjustment(year: number, previousCvaeCents: numbe
 export function cvaeAcomptes(year: number, previousCvaeCents: number | null, reference: CvaeReference | null, options: CvaeAcompteOptions = {}): CvaeAcomptes {
   if (cvaeYearStatus(year) !== 'in-force') return { due: false, ...NO_ACOMPTE }
   if (previousCvaeCents === null) return { due: null, ...NO_ACOMPTE }
-  if (!textInForce(Cgi1679septies, yearStart(year))) return { due: null, ...NO_ACOMPTE }
-  const law = Cgi1679septies.acomptesCvae({ dateAppreciationIn: date(yearStart(year)), cotisationAnneePrecedenteIn: money(previousCvaeCents, 'previousYearCvaeCents'), cotisationDeReferenceIn: money(0) })
+  if (!textInForce(Cgi_1679_septies, yearStart(year))) return { due: null, ...NO_ACOMPTE }
+  const law = Cgi_1679_septies.acomptesCvae({ dateAppreciationIn: date(yearStart(year)), cotisationAnneePrecedenteIn: money(previousCvaeCents, 'previousYearCvaeCents'), cotisationDeReferenceIn: money(0) })
   if (!law.acomptesDus) return { due: false, ...NO_ACOMPTE }
   const secondReference = options.secondReference ?? null
   const boxes = { noValueAddedCap: options.noValueAddedCap, exemptionsCents: options.exemptionsCents, reductionCents: options.reductionCents, additionalTaxExempt: options.additionalTaxExempt }
@@ -899,12 +899,12 @@ export interface CvaeInstalmentReferences {
  */
 export function cvaeInstalmentReferences(year: number, period: Pick<CvaePeriod, 'fiscalYears' | 'estimate'> | null): CvaeInstalmentReferences {
   const previous: CvaeInstalmentReferences = { june: 'previous', september: 'previous', currentDeclarationDueOn: null }
-  const law = textInForce(Cgi1679septies, yearStart(year)) ? Cgi1679septies.acomptesCvae({ dateAppreciationIn: date(yearStart(year)), cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) }) : null
+  const law = textInForce(Cgi_1679_septies, yearStart(year)) ? Cgi_1679_septies.acomptesCvae({ dateAppreciationIn: date(yearStart(year)), cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) }) : null
   const last = period && !period.estimate ? period.fiscalYears[period.fiscalYears.length - 1] : undefined
   if (!law || !last) return previous
   const rules = { firstDueOn: isoDate(law.datePremierAcompte), secondDueOn: isoDate(law.dateSecondAcompte) }
-  if (textInForce(Cgi223, last.endDate) === null) return previous
-  const due = isoDate(Cgi223.delaiDeclaration({ dateAppreciationIn: date(last.endDate) }).dateLimite)
+  if (textInForce(Cgi_223, last.endDate) === null) return previous
+  const due = isoDate(Cgi_223.delaiDeclaration({ dateAppreciationIn: date(last.endDate) }).dateLimite)
   return { june: due <= rules.firstDueOn ? 'current' : 'previous', september: due <= rules.secondDueOn ? 'current' : 'previous', currentDeclarationDueOn: due }
 }
 
@@ -946,11 +946,11 @@ export function cvaeDeclaration1330(
 ): CvaeDeclaration1330 | null {
   const establishments = Math.max(input.establishments, 1)
   // The form of the year, else the nearest millésime held (a year before the first or after the last): the 1330 only reports the turnover and the value added
-  const held = nearestHeldMillesime(year, (m) => holdsMillesime(Cvae1330, m))
+  const held = nearestHeldMillesime(year, (m) => holdsMillesime(Cvae1330_declaration, m))
   if (!held) return null
-  const form = millesimeIn(Cvae1330, held.millesime, '1330-CVAE-SD')
+  const form = millesimeIn(Cvae1330_declaration, held.millesime, '1330-CVAE-SD')
   const reference = { millesimeIn: form, chiffreDAffairesIn: money(Math.max(input.months === null ? input.turnoverAnnualCents : input.turnoverCents, 0), 'turnoverCents'), dureeEnMoisIn: integer(input.months ?? 12, 'months') }
-  const boxes = Cvae1330.casesDeLaDeclaration({
+  const boxes = Cvae1330_declaration.casesDeLaDeclaration({
     millesimeIn: form,
     dateDeCessationIn: absent,
     valeurAjouteeIn: money(input.valueAddedCents, 'valueAddedCents'),
@@ -959,7 +959,7 @@ export function cvaeDeclaration1330(
     etablissementsIn: Array.from({ length: establishments }, (_, i) => ({ nombreDeSalaries: integer(i === 0 ? Math.max(input.employees, 0) : 0, 'employees') })),
     lieuxHorsDeLEntrepriseIn: [],
   })
-  const ca = Cvae1330.chiffreDAffairesDeReference(reference)
+  const ca = Cvae1330_declaration.chiffreDAffairesDeReference(reference)
   return {
     millesime: held.millesime,
     requestedMillesime: held.requestedMillesime,
@@ -1010,12 +1010,12 @@ const hundredths = (d: Decimal) => Math.round(decimalOf(d) * 100) / 100
  * lines 01 to 18 in whole euros (04 in percent) and box N0; null for another
  * year. Only the relevé of 2025 has box O, due in September.
  */
-function releve1329Ac(year: number, common: Omit<Cvae1329ac.ReleveDAcompteIn, 'millesimeIn' | 'acompteDeSeptembreIn'>, period: 'june' | 'september') {
+function releve1329Ac(year: number, common: Omit<Cvae1329ac_releve.ReleveDAcompteIn, 'millesimeIn' | 'acompteDeSeptembreIn'>, period: 'june' | 'september') {
   // The relevé of the year of the CVAE (`millesimesDisponibles` of Cvae1329ac_releve); the one of 2026 has no acompte of September (box O)
-  if (!holdsMillesime(Cvae1329ac, year)) return null
-  const args = { ...common, millesimeIn: millesimeIn(Cvae1329ac, year, '1329-AC-SD'), acompteDeSeptembreIn: period === 'september' }
-  const r = Cvae1329ac.releveDAcompte(args)
-  const l = Cvae1329ac.lignesDuReleve(args)
+  if (!holdsMillesime(Cvae1329ac_releve, year)) return null
+  const args = { ...common, millesimeIn: millesimeIn(Cvae1329ac_releve, year, '1329-AC-SD'), acompteDeSeptembreIn: period === 'september' }
+  const r = Cvae1329ac_releve.releveDAcompte(args)
+  const l = Cvae1329ac_releve.lignesDuReleve(args)
   const keys = ['01', '02', '03', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18'] as const
   return {
     millesime: year,
@@ -1068,8 +1068,8 @@ export function plafonnementEstimate(
 
 /** The plafonnement of CGI art. 1647 B sexies (@kledg/law `Cgi_1647_b_sexies.plafonnement`) of `year`; null without a version for the year. */
 function cetCapLaw(year: number, valueAddedCents: number, cfeCents: number, cvaeCents: number, minimumCfeCents: number) {
-  if (!textInForce(Cgi1647bsexies, yearStart(year))) return null
-  return Cgi1647bsexies.plafonnement({
+  if (!textInForce(Cgi_1647_b_sexies, yearStart(year))) return null
+  return Cgi_1647_b_sexies.plafonnement({
     dateAppreciationIn: date(yearStart(year)),
     valeurAjouteeIn: money(valueAddedCents, 'valueAddedCents'),
     cotisationFonciereIn: money(cfeCents, 'cfeCents'),

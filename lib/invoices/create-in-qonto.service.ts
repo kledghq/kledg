@@ -33,9 +33,9 @@
  *   its Qonto id and completes its number and document.
  */
 
-import * as Cgi293E from '@kledg/law/Cgi_293_e'
-import * as Cgian2242NoniesA from '@kledg/law/Cgian2_242_nonies_a'
-import { mentionFranchise } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgi_293_e from '@kledg/law/Cgi_293_e'
+import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, UNIT, cents as centsOf } from '@kledg/law/valeurs'
 import * as Ccom_d441_5 from '@kledg/law/Ccom_d441_5'
 import * as Ccom_l441_9 from '@kledg/law/Ccom_l441_9'
@@ -268,14 +268,14 @@ const QONTO_TERMS_MAX = 525
  * (Ordonnance_2025_1247_49.mentionFranchise of @kledg/law).
  */
 export function franchiseMention(day: string): string {
-  const r = mentionFranchise({ dateAppreciationIn: date(day), baseIn: Cgi293E.BaseDeLaFranchise.Article293B(UNIT) })
+  const r = Ordonnance_2025_1247_49.mentionFranchise({ dateAppreciationIn: date(day), baseIn: Cgi_293_e.BaseDeLaFranchise.Article293B(UNIT) })
   const mention = r.code.tag === 'AucunCode' ? null : FRANCHISE_MENTIONS[r.mention.tag]
   if (mention === null) throw new ValidationError(`Kledg ne connaît pas la mention de la franchise en base de TVA en vigueur le ${day}.`)
   return mention
 }
 
 /** The words of the mentions of CGI art. 293 E, II. */
-const FRANCHISE_MENTIONS: Record<Cgi293E.Mention['tag'], string | null> = {
+const FRANCHISE_MENTIONS: Record<Cgi_293_e.Mention['tag'], string | null> = {
   AucuneMention: null,
   TvaNonApplicableArticle293B: 'TVA non applicable, article 293 B du CGI',
   TvaNonApplicableArticle293BBis: 'TVA non applicable, article 293 B bis du CGI',
@@ -301,7 +301,7 @@ export function recoveryIndemnityMention(day: string): string | null {
 /** The mention "Autoliquidation" of an invoice whose customer owes the VAT (CGI ann. II art. 242 nonies A, I, 13°, Cgian2_242_nonies_a.mentionAutoliquidation of @kledg/law). */
 function selfAssessmentMention(day: string): string {
   const dateAppreciationIn = date(day)
-  const due = Cgian2242NoniesA.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte' && Cgian2242NoniesA.mentionAutoliquidation({ dateAppreciationIn, acquereurRedevableIn: true }).mentionAutoliquidation
+  const due = Cgian2_242_nonies_a.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte' && Cgian2_242_nonies_a.mentionAutoliquidation({ dateAppreciationIn, acquereurRedevableIn: true }).mentionAutoliquidation
   if (!due) throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${day}.`)
   return 'Autoliquidation'
 }
@@ -355,8 +355,8 @@ export function payloadOf(
   const deliveryDay = calendarDayOf(invoice.deliveryDate)
   // The operation date is printed when it is determined and differs from the issue date (I, 10°, Cgian2_242_nonies_a.mentionsDeLaFacture of @kledg/law)
   const issueDate = date(issueDay)
-  const lawHeld = Cgian2242NoniesA.texteApplicable({ dateAppreciationIn: issueDate }).texte.tag !== 'AucunTexte'
-  const operationDate = deliveryDay && lawHeld ? Cgian2242NoniesA.mentionsDeLaFacture({ dateAppreciationIn: issueDate, lignesIn: [], dateOperationDetermineeIn: true, dateOperationIn: date(deliveryDay) }) : null
+  const lawHeld = Cgian2_242_nonies_a.texteApplicable({ dateAppreciationIn: issueDate }).texte.tag !== 'AucunTexte'
+  const operationDate = deliveryDay && lawHeld ? Cgian2_242_nonies_a.mentionsDeLaFacture({ dateAppreciationIn: issueDate, lignesIn: [], dateOperationDetermineeIn: true, dateOperationIn: date(deliveryDay) }) : null
   if (deliveryDay && !lawHeld) throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${issueDay}.`)
   const mentions = [
     ...invoiceExemptionMentions(invoice.lines, invoice.company.vatExemptionMention, issueDay).map((m) => m.text),

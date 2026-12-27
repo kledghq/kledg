@@ -29,15 +29,15 @@
  *   held such accounts, and the fine once the return is due without it.
  */
 
-import * as CibsL42194 from '@kledg/law/Cibs_l421_94'
-import * as CibsL4211322 from '@kledg/law/Cibs_l421_132_2'
-import * as CibsL4211323 from '@kledg/law/Cibs_l421_132_3'
-import * as CibsL4211324 from '@kledg/law/Cibs_l421_132_4'
-import * as CibsL4211325 from '@kledg/law/Cibs_l421_132_5'
-import * as CibsL4211326 from '@kledg/law/Cibs_l421_132_6'
-import * as CibsL42131 from '@kledg/law/Cibs_l421_3_1'
-import * as EnvL22462 from '@kledg/law/Environnement_l224_6_2'
-import * as EnvL22464 from '@kledg/law/Environnement_l224_6_4'
+import * as Cibs_l421_94 from '@kledg/law/Cibs_l421_94'
+import * as Cibs_l421_132_2 from '@kledg/law/Cibs_l421_132_2'
+import * as Cibs_l421_132_3 from '@kledg/law/Cibs_l421_132_3'
+import * as Cibs_l421_132_4 from '@kledg/law/Cibs_l421_132_4'
+import * as Cibs_l421_132_5 from '@kledg/law/Cibs_l421_132_5'
+import * as Cibs_l421_132_6 from '@kledg/law/Cibs_l421_132_6'
+import * as Cibs_l421_3_1 from '@kledg/law/Cibs_l421_3_1'
+import * as Environnement_l224_6_2 from '@kledg/law/Environnement_l224_6_2'
+import * as Environnement_l224_6_4 from '@kledg/law/Environnement_l224_6_4'
 import { UNIT, cents, date, decimal, decimalOf, int, integer, textInForce } from '@kledg/law/valeurs'
 import { textSources, type TextSource } from '@/lib/law/text-source'
 import { c3sOf, cryptoDeclarationOf, cryptoFineOf, insurancePremiumTaxOf } from './law'
@@ -189,22 +189,22 @@ function lowEmission(v: FleetVehicle, asOf: string): { lowEmission: boolean; pol
   const wltp = v.co2Scale === 'wltp'
   // A WLTP car that is not electric needs its CO2 figure; without it, it is not shown low-emission
   if (wltp && v.co2GramsPerKm === null && !electric) return { lowEmission: false, pollutantsUnsaid: false, sources: [] }
-  if (!textInForce(CibsL42131, asOf) || !textInForce(EnvL22462, asOf)) return null
+  if (!textInForce(Cibs_l421_3_1, asOf) || !textInForce(Environnement_l224_6_2, asOf)) return null
   // A passenger car of the register is M1, under the Euro 5 and 6 regulation; electric or hydrogen without a figure: 0 g/km
   const ask = (pollutantsWithin80Percent: boolean) =>
-    CibsL42131.vehiculeLeger({
+    Cibs_l421_3_1.vehiculeLeger({
       dateAppreciationIn: date(asOf),
-      categorieIn: EnvL22462.Categorie.M1(UNIT),
+      categorieIn: Environnement_l224_6_2.Categorie.M1(UNIT),
       immatriculeWltpIn: wltp,
       emissionsCo2In: integer(wltp ? (v.co2GramsPerKm ?? 0) : 0, 'co2GramsPerKm'),
       polluantsAuPlus80PourCentIn: pollutantsWithin80Percent,
       releveDuReglement715_2007In: true,
-      sourceDEnergieIn: (electric ? EnvL22462.SourceDEnergie.ElectriciteEtHydrogene : EnvL22462.SourceDEnergie.AutreSource)(UNIT),
+      sourceDEnergieIn: (electric ? Environnement_l224_6_2.SourceDEnergie.ElectriciteEtHydrogene : Environnement_l224_6_2.SourceDEnergie.AutreSource)(UNIT),
     }).faiblesEmissions
   const lowEmission = ask(v.pollutantsWithin80Percent ?? electric)
   // Not said: would the car be low-emission were its pollutants within the limit (then the company is asked)
   const unsaid = v.pollutantsWithin80Percent === undefined && !electric && !lowEmission ? ask(true) : false
-  return { lowEmission, pollutantsUnsaid: unsaid, sources: textSources(asOf, [['CIBS, art. L421-3-1', CibsL42131], ['C. env., art. L224-6-2', EnvL22462], ['C. env., art. L224-6-4', EnvL22464]]) }
+  return { lowEmission, pollutantsUnsaid: unsaid, sources: textSources(asOf, [['CIBS, art. L421-3-1', Cibs_l421_3_1], ['C. env., art. L224-6-2', Environnement_l224_6_2], ['C. env., art. L224-6-4', Environnement_l224_6_4]]) }
 }
 
 /** The qualification of a vehicle of the fleet tax: the one the company gave, else low-emission from the register. */
@@ -388,9 +388,9 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
   }
   if (used.length > 0) {
     const asOf = `${fleetYear}-12-31`
-    const taxeFlotte = textInForce(CibsL42194, asOf) ? CibsL42194.taxeFlotte({ dateAppreciationIn: date(asOf), vehiculesIn: integer(used.length, 'vehicles') }) : null
+    const taxeFlotte = textInForce(Cibs_l421_94, asOf) ? Cibs_l421_94.taxeFlotte({ dateAppreciationIn: date(asOf), vehiculesIn: integer(used.length, 'vehicles') }) : null
     if (taxeFlotte?.soumise) {
-      const threshold = { thresholdVehicles: int(taxeFlotte.seuilVehicules), sources: textSources(asOf, [['CIBS, art. L421-94', CibsL42194]]) }
+      const threshold = { thresholdVehicles: int(taxeFlotte.seuilVehicules), sources: textSources(asOf, [['CIBS, art. L421-94', Cibs_l421_94]]) }
       const daysInYear = daysIn(fleetYear, `${fleetYear}-01-01`, `${fleetYear}-12-31`)
       type Counted = (typeof fleet)[number]
       const size = (list: Counted[]) => list.reduce((s, x) => s + daysIn(fleetYear, x.v.usedFrom, x.v.usedTo), 0) / daysInYear
@@ -402,8 +402,8 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
       const integrated = highEmitters.filter((x) => !x.shortLease && x.v.usedFrom >= `${fleetYear}-01-01` && x.v.usedFrom <= asOf)
       const shortLeaseDays = highEmitters.filter((x) => x.shortLease).reduce((s, x) => s + daysIn(fleetYear, x.v.usedFrom, x.v.usedTo), 0)
       // The threshold of CIBS art. L421-94 is met (Cibs_l421_94.taxeFlotte above): the tax of L421-132-2, with L421-132-3 to L421-132-6
-      const fleetTax = textInForce(CibsL4211322, asOf)
-        ? CibsL4211322.taxe({
+      const fleetTax = textInForce(Cibs_l421_132_2, asOf)
+        ? Cibs_l421_132_2.taxe({
             dateAppreciationIn: date(asOf),
             tailleFlotteIn: decimal(size(recent)),
             tourismeFaiblesEmissionsIn: decimal(of('tourist', 'low-emission')),
@@ -420,7 +420,7 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
         gap: decimalOf(fleetTax.ecart),
         renewalRate: decimalOf(fleetTax.tauxRenouvellement),
         taxCents: cents(fleetTax.taxe),
-        sources: textSources(asOf, [['CIBS, art. L421-132-2', CibsL4211322], ['CIBS, art. L421-132-3', CibsL4211323], ['CIBS, art. L421-132-4', CibsL4211324], ['CIBS, art. L421-132-5', CibsL4211325], ['CIBS, art. L421-132-6', CibsL4211326]]),
+        sources: textSources(asOf, [['CIBS, art. L421-132-2', Cibs_l421_132_2], ['CIBS, art. L421-132-3', Cibs_l421_132_3], ['CIBS, art. L421-132-4', Cibs_l421_132_4], ['CIBS, art. L421-132-5', Cibs_l421_132_5], ['CIBS, art. L421-132-6', Cibs_l421_132_6]]),
       }
       if (!law) notice(`Taxe incitative des flottes ${fleetYear} : @kledg/law ne tient pas de version des articles L421-132-2 et suivants du CIBS pour cette année.`)
       else {

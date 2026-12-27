@@ -5,6 +5,7 @@
  */
 
 import { liasseLegalDate } from './engine'
+import { LawNotHeldError } from '@/lib/law/held'
 
 interface Exercice {
   endDate: string
@@ -21,8 +22,9 @@ export function resultsReturnCovering(year: number, fiscalYears: Exercice[]): { 
   if (!fy) return null
   try {
     return { endDate: fy.endDate, dueDate: liasseLegalDate(fy.endDate) }
-  } catch {
-    return null
+  } catch (error) {
+    if (error instanceof LawNotHeldError) return null
+    throw error
   }
 }
 
@@ -32,8 +34,9 @@ export function firstResultsReturnFiledIn(year: number, fiscalYears: Exercice[])
     .flatMap((f) => {
       try {
         return [{ endDate: f.endDate, dueDate: liasseLegalDate(f.endDate) }]
-      } catch {
-        return []
+      } catch (error) {
+        if (error instanceof LawNotHeldError) return []
+        throw error
       }
     })
     .filter((r) => r.dueDate.startsWith(`${year}-`))

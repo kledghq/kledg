@@ -7,7 +7,7 @@
  * not guessed (docs/liasse-fiscale.md).
  */
 
-import * as Cgi1649undecies from '@kledg/law/Cgi_1649_undecies'
+import * as Cgi_1649_undecies from '@kledg/law/Cgi_1649_undecies'
 import { cents as centsOf, date, money, textInForce, cents, type Money } from '@kledg/law/valeurs'
 
 /**
@@ -17,7 +17,7 @@ import { cents as centsOf, date, money, textInForce, cents, type Money } from '@
  * Amounts are whole euros, as the tables take them (notice 2032-NOT-SD,
  * "Les arrondis fiscaux": every amount is rounded to the nearest euro, 0,50
  * counting for 1; CGI art. 1649 undecies,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006306979).
+ * `Cgi_1649_undecies`).
  * A total adds the rounded amounts of its lines, never the cents: the
  * tables carry no cents, totals included, so a total is the sum of the
  * boxes printed above it. The builders take the totals of the forms from
@@ -128,8 +128,8 @@ export function accountStarts(account: string): bigint[] {
  * the millésime only). Throws when the law holds no text for the day.
  */
 export function wholeEuros(cents: number, asOf: string): number {
-  if (textInForce(Cgi1649undecies, asOf) === null) throw new Error(`Kledg ne connaît pas la règle d’arrondi des bases d’imposition (CGI, art. 1649 undecies) en vigueur le ${asOf}.`)
-  const euros = centsOf(Cgi1649undecies.arrondiDeLaBase({ dateAppreciationIn: date(asOf), montantIn: money(cents) }).montantArrondi) / 100
+  if (textInForce(Cgi_1649_undecies, asOf) === null) throw new Error(`Kledg ne connaît pas la règle d’arrondi des bases d’imposition (CGI, art. 1649 undecies) en vigueur le ${asOf}.`)
+  const euros = centsOf(Cgi_1649_undecies.arrondiDeLaBase({ dateAppreciationIn: date(asOf), montantIn: money(cents) }).montantArrondi) / 100
   return euros === 0 ? 0 : euros
 }
 

@@ -16,11 +16,11 @@
  * art. 1788 A).
  */
 
-import * as Cgi286Quater from '@kledg/law/Cgi_286_quater'
-import * as CibsL21642 from '@kledg/law/Cibs_l216_42'
-import * as CibsL21643 from '@kledg/law/Cibs_l216_43'
-import * as Cgi1788A from '@kledg/law/Cgi_1788_a'
-import { registreDesBiensCirculant } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgi_286_quater from '@kledg/law/Cgi_286_quater'
+import * as Cibs_l216_42 from '@kledg/law/Cibs_l216_42'
+import * as Cibs_l216_43 from '@kledg/law/Cibs_l216_43'
+import * as Cgi_1788_a from '@kledg/law/Cgi_1788_a'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
 import type { TextSource } from '@/lib/law/text-source'
 
@@ -66,7 +66,7 @@ export function euGoodsRegisterEntries(rows: readonly EuGoodsMovementRow[]): EuG
   return rows.map((row) => ({ ...row, ...euGoodsRegisterOn(row.movedOn, row.situation) }))
 }
 
-const S = Cgi286Quater.Situation
+const S = Cgi_286_quater.Situation
 const SITUATION_286_QUATER = { sentForTemporaryUseOrWorks: S.BiensExpediesPourUtilisationTemporaireOuTravaux, callOffStockSent: S.StocksSousContratDeDepotTransferes, callOffStockReceived: S.StocksSousContratDeDepotRecus, processing: S.Faconnier, worksOnGoodsReceived: S.TravauxSurBiensRecusDUnAutreEtat }
 
 /**
@@ -77,25 +77,25 @@ const SITUATION_286_QUATER = { sentForTemporaryUseOrWorks: S.BiensExpediesPourUt
  */
 export function euGoodsRegisterOn(day: string, situation: EuRegisterSituation): { required: boolean | null; sources: TextSource[] } {
   const d = date(day)
-  const r = registreDesBiensCirculant({ dateAppreciationIn: d, situationIn: SITUATION_286_QUATER[situation](UNIT) })
+  const r = Ordonnance_2025_1247_49.registreDesBiensCirculant({ dateAppreciationIn: d, situationIn: SITUATION_286_QUATER[situation](UNIT) })
   if (r.code.tag === 'AucunCode') return { required: null, sources: [] }
   const articles = [
-    { due: r.duArticle286Quater, label: 'CGI, art. 286 quater', text: textInForce(Cgi286Quater, d) },
-    { due: r.duArticleL216_42, label: 'CIBS, art. L216-42', text: textInForce(CibsL21642, d) },
-    { due: r.duArticleL216_43, label: 'CIBS, art. L216-43', text: textInForce(CibsL21643, d) },
+    { due: r.duArticle286Quater, label: 'CGI, art. 286 quater', text: textInForce(Cgi_286_quater, d) },
+    { due: r.duArticleL216_42, label: 'CIBS, art. L216-42', text: textInForce(Cibs_l216_42, d) },
+    { due: r.duArticleL216_43, label: 'CIBS, art. L216-43', text: textInForce(Cibs_l216_43, d) },
   ]
   const sourceOf = (a: (typeof articles)[number]): TextSource => ({ label: a.label, url: a.text?.text?.url ?? '' })
   if (r.du) return { required: true, sources: articles.filter((a) => a.due).map(sourceOf) }
   return { required: false, sources: articles.filter((a) => a.text).map(sourceOf) }
 }
 
-const M = Cgi1788A.Manquement
+const M = Cgi_1788_a.Manquement
 
 /** The fine of CGI art. 1788 A for `count` breaches, in cents; null when the version of `day` has none (or before 2022). */
-function formalityFineCents(day: string, breach: Cgi1788A.Manquement, count = 0): number | null {
+function formalityFineCents(day: string, breach: Cgi_1788_a.Manquement, count = 0): number | null {
   const d = date(day)
-  if (!textInForce(Cgi1788A, d)) return null
-  const r = Cgi1788A.amende({ dateAppreciationIn: d, manquementIn: breach, miseEnDemeureSansEffetIn: false, nombreDeManquementsIn: BigInt(count), taxeCalculeeIn: money(0), sommeDeductibleIn: money(0), livraisonASoiMemeIn: false, coutsNonGrevesIn: money(0), baseDImpositionIn: money(0) })
+  if (!textInForce(Cgi_1788_a, d)) return null
+  const r = Cgi_1788_a.amende({ dateAppreciationIn: d, manquementIn: breach, miseEnDemeureSansEffetIn: false, nombreDeManquementsIn: BigInt(count), taxeCalculeeIn: money(0), sommeDeductibleIn: money(0), livraisonASoiMemeIn: false, coutsNonGrevesIn: money(0), baseDImpositionIn: money(0) })
   return r.prevue ? cents(r.amende) : null
 }
 
@@ -104,5 +104,5 @@ export function euGoodsRegisterFines(asOf: string): EuGoodsRegisterFines | null 
   const notKept = formalityFineCents(asOf, M.RegistresNonTenus(UNIT))
   const omission = formalityFineCents(asOf, M.OmissionDansLesRegistres(UNIT), 1)
   if (notKept === null || omission === null) return null
-  return { notKeptCents: notKept, perOmissionCents: omission, sources: [{ label: 'CGI, art. 1788 A', url: textInForce(Cgi1788A, asOf)?.text?.url ?? '' }] }
+  return { notKeptCents: notKept, perOmissionCents: omission, sources: [{ label: 'CGI, art. 1788 A', url: textInForce(Cgi_1788_a, asOf)?.text?.url ?? '' }] }
 }

@@ -22,7 +22,7 @@
  * the declarant. Pure, client-safe.
  */
 
-import * as Cir2069a from '@kledg/law/Cir2069a_credits'
+import * as Cir2069a_credits from '@kledg/law/Cir2069a_credits'
 import { formulaireOf, holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { cents, money } from '@kledg/law/valeurs'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
@@ -37,7 +37,7 @@ type Form2069AComputedLine = '6' | '7' | '14' | '17' | '18' | '21' | '22' | '26a
 
 /** The 2069-A-SD of the millésime and its notice (`formulaires` of Cir2069a_credits); empty when it is not held. */
 function form2069ASources(millesime: number): Array<{ label: string; url: string }> {
-  const form = formulaireOf(Cir2069a.formulaires, millesime)
+  const form = formulaireOf(Cir2069a_credits.formulaires, millesime)
   if (!form) return []
   return [
     { label: `Formulaire ${form.form} (cerfa n° ${form.cerfa})`, url: form.url },
@@ -46,7 +46,7 @@ function form2069ASources(millesime: number): Array<{ label: string; url: string
 }
 
 /** Every line the declarant fills on the 2069-A-SD (`creditsRecherche`), the ones Kledg does not fill at zero. */
-const INPUT_LINES = ['ligne1In', 'ligne1JusquAu14FevrierIn', 'ligne2In', 'ligne3aIn', 'ligne3aJusquAu14FevrierIn', 'ligne3bIn', 'ligne3bJusquAu14FevrierIn', 'ligne4In', 'ligne4JusquAu14FevrierIn', 'ligne5In', 'ligne8In', 'ligne9In', 'ligne10In', 'ligne11In', 'ligne12In', 'ligne13In', 'ligne15aIn', 'ligne15bIn', 'ligne16aIn', 'ligne16bIn', 'ligne23aIn', 'ligne23bIn', 'ligne24In', 'ligne25In', 'ligne26bIn', 'ligne27In', 'ligne28In', 'ligne30In', 'ligne31In', 'ligne32In', 'ligne33bIn', 'ligne37In', 'ligne41In', 'ligne78In', 'ligne89In', 'ligne43In', 'ligne65In', 'ligne66In', 'ligne67In', 'ligne68In', 'ligne69In', 'ligne72In', 'ligne73In', 'ligne74In', 'ligne75In', 'ligne76bIn', 'ligne76cIn', 'ligne76dIn', 'ligne81In', 'ligne82aIn', 'ligne82bIn', 'ligne84In', 'ligne85In', 'ligne87In'] as const satisfies ReadonlyArray<keyof Cir2069a.CreditsRechercheIn>
+const INPUT_LINES = ['ligne1In', 'ligne1JusquAu14FevrierIn', 'ligne2In', 'ligne3aIn', 'ligne3aJusquAu14FevrierIn', 'ligne3bIn', 'ligne3bJusquAu14FevrierIn', 'ligne4In', 'ligne4JusquAu14FevrierIn', 'ligne5In', 'ligne8In', 'ligne9In', 'ligne10In', 'ligne11In', 'ligne12In', 'ligne13In', 'ligne15aIn', 'ligne15bIn', 'ligne16aIn', 'ligne16bIn', 'ligne23aIn', 'ligne23bIn', 'ligne24In', 'ligne25In', 'ligne26bIn', 'ligne27In', 'ligne28In', 'ligne30In', 'ligne31In', 'ligne32In', 'ligne33bIn', 'ligne37In', 'ligne41In', 'ligne78In', 'ligne89In', 'ligne43In', 'ligne65In', 'ligne66In', 'ligne67In', 'ligne68In', 'ligne69In', 'ligne72In', 'ligne73In', 'ligne74In', 'ligne75In', 'ligne76bIn', 'ligne76cIn', 'ligne76dIn', 'ligne81In', 'ligne82aIn', 'ligne82bIn', 'ligne84In', 'ligne85In', 'ligne87In'] as const satisfies ReadonlyArray<keyof Cir2069a_credits.CreditsRechercheIn>
 
 /** The line of the form each research kind of the worksheet is typed on. */
 const LINE_OF_KIND: Record<'research-depreciation' | 'research-staff' | 'research-entrusted' | 'research-grants' | 'innovation', Form2069AInputLine> = {
@@ -116,11 +116,11 @@ export function form2069A(closing: string, lines: readonly ManualLine[]): Form20
     linesCents[target] = (linesCents[target] ?? 0) + Math.max(line.amountCents, 0)
   }
   if (Object.keys(linesCents).length === 0) return null
-  const held = nearestHeldMillesime(liasseMillesimeOf(closing), (millesime) => holdsMillesime(Cir2069a, millesime))
+  const held = nearestHeldMillesime(liasseMillesimeOf(closing), (millesime) => holdsMillesime(Cir2069a_credits, millesime))
   if (!held) return null
   const args = Object.fromEntries(INPUT_LINES.map((key) => [key, money(0)])) as Record<(typeof INPUT_LINES)[number], ReturnType<typeof money>>
   for (const [line, c] of Object.entries(linesCents) as Array<[Form2069AInputLine, number]>) args[`ligne${line}In`] = money(c, `linesCents.${line}`)
-  const r = Cir2069a.creditsRecherche({ millesimeIn: millesimeIn(Cir2069a, held.millesime, '2069-A-SD'), ...args })
+  const r = Cir2069a_credits.creditsRecherche({ millesimeIn: millesimeIn(Cir2069a_credits, held.millesime, '2069-A-SD'), ...args })
   const computed = (line: Form2069AComputedLine) => cents(r[`ligne${line}`]) / 100
   const rows = SHOWN.flatMap((line): Form2069ARow[] => {
     const typed = linesCents[line as Form2069AInputLine]

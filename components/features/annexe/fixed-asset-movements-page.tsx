@@ -19,11 +19,11 @@ import type { DisposalReport, FixedAssetReport } from '@/lib/annexe/fixed-asset-
 import type { FormRow } from '@/lib/annexe/movements'
 import type { LiasseGridId } from '@/lib/liasse/answers'
 import * as Cgi_200_a from '@kledg/law/Cgi_200_a'
-import { date, money, textInForce, UNIT, int, isoDate, percentOf } from '@kledg/law/valeurs'
-import * as Cgi219 from '@kledg/law/Cgi_219'
-import * as Cgi39duodecies from '@kledg/law/Cgi_39_duodecies'
-import * as Cgi39quindecies from '@kledg/law/Cgi_39_quindecies'
-import { percentOf4 } from '@/lib/law/numbers'
+import { date, money, textInForce, UNIT, int, isoDate } from '@kledg/law/valeurs'
+import * as Cgi_219 from '@kledg/law/Cgi_219'
+import * as Cgi_39_duodecies from '@kledg/law/Cgi_39_duodecies'
+import * as Cgi_39_quindecies from '@kledg/law/Cgi_39_quindecies'
+import { bpRound, percentOf4 } from '@/lib/law/numbers'
 import { formatBp, formatFraction } from '@/lib/utils/law-format'
 
 /** One form as a table: a row per line, the box code under each amount. */
@@ -159,25 +159,25 @@ function DisposalTable({ disposals }: { disposals: DisposalReport }) {
  * 15 % (venture capital units) and 0 % (titres de participation), CGI art. 219, I, a.
  */
 function gainRateLabels(asOf: string): { at19: string; at15: string; at0: string } {
-  const rate = (nature: Cgi219.NatureGain) => {
-    if (!textInForce(Cgi219, asOf)) return 'taux non disponible'
-    const r = Cgi219.tauxPlusValueLongTerme({ dateAppreciationIn: date(asOf), natureIn: nature })
-    return r.regimeLongTerme ? formatBp(Math.round(percentOf(r.taux) * 100)) : 'taux non disponible'
+  const rate = (nature: Cgi_219.NatureGain) => {
+    if (!textInForce(Cgi_219, asOf)) return 'taux non disponible'
+    const r = Cgi_219.tauxPlusValueLongTerme({ dateAppreciationIn: date(asOf), natureIn: nature })
+    return r.regimeLongTerme ? formatBp(bpRound(r.taux)) : 'taux non disponible'
   }
   // At the impôt sur le revenu the long-term gains bear the rate of CGI art. 200 A, 1 (art. 39 quindecies, I, 1), Cgi_200_a.impositionForfaitaire of @kledg/law
   const incomeTaxRate = textInForce(Cgi_200_a, asOf) ? formatFraction(percentOf4(Cgi_200_a.impositionForfaitaire({ dateAppreciationIn: date(asOf), revenusBrutsIn: money(0) }).taux) / 100) : 'taux non disponible'
   return {
-    at19: rate(Cgi219.NatureGain.TitresPreponderanceImmobiliereCotes(UNIT)),
-    at15: `${rate(Cgi219.NatureGain.PartsDeCapitalRisque(UNIT))} ou ${incomeTaxRate}`,
-    at0: rate(Cgi219.NatureGain.TitresDeParticipation(UNIT)),
+    at19: rate(Cgi_219.NatureGain.TitresPreponderanceImmobiliereCotes(UNIT)),
+    at15: `${rate(Cgi_219.NatureGain.PartsDeCapitalRisque(UNIT))} ou ${incomeTaxRate}`,
+    at0: rate(Cgi_219.NatureGain.TitresDeParticipation(UNIT)),
   }
 }
 
 /** How long an asset must be held for a long-term gain (CGI art. 39 duodecies), read from Cgi_39_duodecies.regimePlusOuMoinsValue on `asOf`: "deux ans au moins". */
 function longTermHoldingText(asOf: string): string {
   const acquiredOn = `${Number(asOf.slice(0, 4)) - 10}${asOf.slice(4)}`
-  if (!textInForce(Cgi39duodecies, asOf)) return 'depuis la durée légale (CGI, art. 39 duodecies, non disponible dans @kledg/law à cette date)'
-  const r = Cgi39duodecies.regimePlusOuMoinsValue({ dateAppreciationIn: date(asOf), dateAcquisitionIn: date(acquiredOn), bienAmortissableIn: false, resultatDeCessionIn: money(0), amortissementsDeduitsIn: money(0) })
+  if (!textInForce(Cgi_39_duodecies, asOf)) return 'depuis la durée légale (CGI, art. 39 duodecies, non disponible dans @kledg/law à cette date)'
+  const r = Cgi_39_duodecies.regimePlusOuMoinsValue({ dateAppreciationIn: date(asOf), dateAcquisitionIn: date(acquiredOn), bienAmortissableIn: false, resultatDeCessionIn: money(0), amortissementsDeduitsIn: money(0) })
   const years = Number(isoDate(r.finDesDeuxAns).slice(0, 4)) - Number(acquiredOn.slice(0, 4))
   const words = ['', 'un an', 'deux ans', 'trois ans', 'quatre ans', 'cinq ans']
   return `${words[years] ?? `${years} ans`} au moins`
@@ -185,8 +185,8 @@ function longTermHoldingText(asOf: string): string {
 
 /** The exercices on whose long-term gains a net long-term loss is set off, read from Cgi_39_quindecies.reportDesMoinsValues on `asOf` (CGI art. 39 quindecies, I, 2): "des dix exercices suivants". */
 function longTermLossCarryForwardText(asOf: string): string {
-  const r = Cgi39quindecies.reportDesMoinsValues({ dateAppreciationIn: date(asOf) })
-  if (!r.applicable || !textInForce(Cgi39quindecies, asOf)) return 'des exercices suivants, dans le délai légal (non disponible dans @kledg/law à cette date)'
+  const r = Cgi_39_quindecies.reportDesMoinsValues({ dateAppreciationIn: date(asOf) })
+  if (!r.applicable || !textInForce(Cgi_39_quindecies, asOf)) return 'des exercices suivants, dans le délai légal (non disponible dans @kledg/law à cette date)'
   const exercices = int(r.exercicesDeReport)
   const words: Record<number, string> = { 1: "de l'exercice", 5: 'des cinq exercices', 10: 'des dix exercices' }
   return `${words[exercices] ?? `des ${exercices} exercices`} suivant${exercices > 1 ? 's' : ''}`

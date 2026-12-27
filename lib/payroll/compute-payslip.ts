@@ -120,8 +120,8 @@ import * as Unedic_2017_4 from '@kledg/law/Unedic_2017_4'
 import * as Unedic_2024_convention_11 from '@kledg/law/Unedic_2024_convention_11'
 import * as Unedic_2024_reglement_49 from '@kledg/law/Unedic_2024_reglement_49'
 import * as Unedic_2024_reglement_50_1 from '@kledg/law/Unedic_2024_reglement_50_1'
-import { Decimal, UNIT, absent, cents, date, decimal, integer, int, isoDate, money, textInForce, type Versioned } from '@kledg/law/valeurs'
-import { bpOf as bpOfRate, bpRate, percentOf4, quantity } from '@/lib/law/numbers'
+import { Decimal, UNIT, absent, cents, date, decimal, integer, int, isoDate, money, textInForce, type Versioned, decimalOf } from '@kledg/law/valeurs'
+import { bpCut, bpOf as bpOfRate, bpRate, percentOf4, quantity } from '@/lib/law/numbers'
 import { textSources, type TextSource } from '@/lib/law/text-source'
 import { complementaryPension, type ComplementaryPension, type ComplementaryPensionRateShare, type ComplementaryPensionShare } from './complementary-pension'
 import { employerThresholds } from './headcount'
@@ -473,7 +473,6 @@ function rounded(d: Decimal, places = 4): number {
   return Number(n < BigInt(0) && n % (d.den * two) !== BigInt(0) ? q - BigInt(1) : q) / Number(scale)
 }
 /** A Catala decimal as the nearest number. */
-const ratio = (d: Decimal) => Number(d.num) / Number(d.den)
 
 /** A rate in percent as basis points, kept to three decimals (APEC: 0,024 % is 2,4 bp). */
 const bpOf = (percent: number) => Math.round(percent * 100_000) / 1_000
@@ -719,8 +718,8 @@ function legalWorkingTime(asOf: string): Rule & { weeklyHours: number; monthlyHo
   const day = date(asOf)
   return {
     ...law,
-    weeklyHours: ratio(Travail_l3121_27.dureeLegale({ dateAppreciationIn: day }).heuresParSemaine),
-    monthlyHours: ratio(Travail_l3242_1.mensualisation({ dateAppreciationIn: day, remunerationHoraireIn: money(0) }).heuresMensuelles),
+    weeklyHours: decimalOf(Travail_l3121_27.dureeLegale({ dateAppreciationIn: day }).heuresParSemaine),
+    monthlyHours: decimalOf(Travail_l3242_1.mensualisation({ dateAppreciationIn: day, remunerationHoraireIn: money(0) }).heuresMensuelles),
   }
 }
 
@@ -829,7 +828,7 @@ function transportPassRefund(asOf: string, passCostCents: number, partTime: { we
   const day = date(asOf)
   const cost = money(passCostCents, 'passCostCents')
   const full = Travail_r3261_1.priseEnCharge({ dateAppreciationIn: day, coutTitresIn: cost })
-  const rateBp = Number((full.taux.num * BigInt(10_000)) / full.taux.den)
+  const rateBp = bpCut(full.taux)
   if (partTime.weeklyHours === undefined || partTime.fullTimeHours === undefined) return { ...law, rateBp, refundCents: cents(full.priseEnCharge) }
   const part = rule(Travail_r3261_9, 'Code du travail, art. R3261-9', 'de la prise en charge des titres de transport (C. trav., art. R3261-9)', asOf)
   const r = Travail_r3261_9.priseEnChargeTempsPartiel({ dateAppreciationIn: day, coutTitresIn: cost, heuresSalarieIn: decimal(partTime.weeklyHours), dureeTempsCompletIn: decimal(partTime.fullTimeHours) })
@@ -1007,7 +1006,7 @@ export function computePayslip(input: PayslipInput): Payslip {
     } else {
       overtimeRule = rule(Travail_l3123_29, 'Code du travail, art. L3123-29', 'de la majoration des heures complémentaires (C. trav., art. L3123-29)', asOf)
       const premium = Travail_l3123_29.majorationHeuresComplementaires({ dateAppreciationIn: date(asOf), heuresContratIn: decimal(weeklyContractHours), heuresComplementairesIn: decimal(hours), tauxHoraireIn: money(hourlyRateCents, 'hourlyRateCents') })
-      const hoursAboveThird = ratio(premium.heuresAuDelaDuTiers)
+      const hoursAboveThird = decimalOf(premium.heuresAuDelaDuTiers)
       if (hoursAboveThird > 0) notes.push(`Heures complémentaires au-delà du tiers de la durée du contrat (C. trav., art. L3123-28) : ${frNumber(hoursAboveThird)} heures, que la loi n’autorise pas.`)
       overtimePayCents += Math.round(hours * hourlyRateCents) + cents(premium.majoration)
       overtimePremiumCents += cents(premium.majoration)

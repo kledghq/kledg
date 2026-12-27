@@ -58,7 +58,7 @@
  * imported by server code and the deadline engine only.
  */
 
-import * as Ts2502 from '@kledg/law/Ts2502_declaration'
+import * as Ts2502_declaration from '@kledg/law/Ts2502_declaration'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { cents, decimal, money, UNIT, date, integer, textInForce, isoDate, absent, cents as centsOf } from '@kledg/law/valeurs'
 import * as Cgi_1679 from '@kledg/law/Cgi_1679'
@@ -68,11 +68,11 @@ import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
 import * as Cgian2_142 from '@kledg/law/Cgian2_142'
 import * as Cgian2_143 from '@kledg/law/Cgian2_143'
 import * as Securite_sociale_l136_2 from '@kledg/law/Securite_sociale_l136_2'
-import * as Cgian369 from '@kledg/law/Cgian3_369'
-import * as CibsL2333 from '@kledg/law/Cibs_l233_3'
-import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgian3_369 from '@kledg/law/Cgian3_369'
+import * as Cibs_l233_3 from '@kledg/law/Cibs_l233_3'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
-import { natureDesVentes } from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import { percentOf4, quantity } from '@/lib/law/numbers'
 import { versionSource, type TextSource } from '@/lib/law/text-source'
 import { ValidationError } from '@/lib/accounting/errors'
@@ -302,10 +302,10 @@ interface Form2502Input {
 
 /** The 2502-SD of `year` (`liquidation`, `excedentDeVersement` of its module), whole euros; null for a millésime not held. */
 function payrollTax2502(year: number, input: Form2502Input) {
-  if (!holdsMillesime(Ts2502, year)) return null
+  if (!holdsMillesime(Ts2502_declaration, year)) return null
   const zero = money(0)
-  const r = Ts2502.liquidation({
-    millesimeIn: millesimeIn(Ts2502, year, '2502-SD'),
+  const r = Ts2502_declaration.liquidation({
+    millesimeIn: millesimeIn(Ts2502_declaration, year, '2502-SD'),
     baseAIn: money(input.baseACents ?? 0, 'baseACents'),
     baseA1In: money(input.baseA1Cents ?? 0, 'baseA1Cents'),
     baseA2In: money(input.baseA2Cents ?? 0, 'baseA2Cents'),
@@ -319,7 +319,7 @@ function payrollTax2502(year: number, input: Form2502Input) {
   })
   const euros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
   const e = input.surplus
-    ? Ts2502.excedentDeVersement({ millesimeIn: millesimeIn(Ts2502, year, '2502-SD'), ligneQIn: r.ligneQ, remboursementIn: money(input.surplus.refundCents, 'refundCents'), imputationIn: money(input.surplus.imputationCents, 'imputationCents'), reportIn: money(input.surplus.carryForwardCents, 'carryForwardCents') })
+    ? Ts2502_declaration.excedentDeVersement({ millesimeIn: millesimeIn(Ts2502_declaration, year, '2502-SD'), ligneQIn: r.ligneQ, remboursementIn: money(input.surplus.refundCents, 'refundCents'), imputationIn: money(input.surplus.imputationCents, 'imputationCents'), reportIn: money(input.surplus.carryForwardCents, 'carryForwardCents') })
     : null
   return {
     lineA: euros(r.ligneA), lineA1: euros(r.ligneA1), lineA2: euros(r.ligneA2), lineB: euros(r.ligneB), lineC: euros(r.ligneC),
@@ -494,7 +494,7 @@ function computeBySectors(input: {
   }
   const relief = reliefOf(year, totals.afterRatio, input.association)
   // Lines 18 to 23 on the total column. LAW-MISSING: the columns of several sectors of the 2502-SD (payrollTax2502 takes one column), notice 2502-SD, line H: the balance and the use of the surplus are read here
-  const known = holdsMillesime(Ts2502, year)
+  const known = holdsMillesime(Ts2502_declaration, year)
   const paid = roundEuro(Math.max(input.instalmentsPaidCents ?? 0, 0))
   const surplusCents = Math.max(paid - relief.dueCents, 0)
   const use = input.surplus
@@ -592,24 +592,24 @@ export type PayrollTaxFrequency = 'monthly' | 'quarterly' | 'annual'
 /** Frequency of the relevés 2501 of `year` from the tax of the year before (ann. III art. 369, 1, @kledg/law `Cgian3_369.periodiciteVersements`). */
 export function frequencyOf(year: number, previousYearTaxCents: number): PayrollTaxFrequency {
   const asOf = `${year}-01-01`
-  if (textInForce(Cgian369, asOf) === null) throw new Error(`No rule of CGI ann. III art. 369 held for ${year}`)
-  const law = Cgian369.periodiciteVersements({ dateAppreciationIn: date(asOf), taxeAnneePrecedenteIn: money(Math.max(previousYearTaxCents, 0)) })
+  if (textInForce(Cgian3_369, asOf) === null) throw new Error(`No rule of CGI ann. III art. 369 held for ${year}`)
+  const law = Cgian3_369.periodiciteVersements({ dateAppreciationIn: date(asOf), taxeAnneePrecedenteIn: money(Math.max(previousYearTaxCents, 0)) })
   return FREQUENCIES[law.periodicite.tag]
 }
 
-const FREQUENCIES: Record<Cgian369.Periodicite['tag'], PayrollTaxFrequency> = { Annuelle: 'annual', Trimestrielle: 'quarterly', Mensuelle: 'monthly' }
-const PERIODICITES: Record<PayrollTaxFrequency, Cgian369.Periodicite> = { annual: Cgian369.Periodicite.Annuelle(UNIT), quarterly: Cgian369.Periodicite.Trimestrielle(UNIT), monthly: Cgian369.Periodicite.Mensuelle(UNIT) }
+const FREQUENCIES: Record<Cgian3_369.Periodicite['tag'], PayrollTaxFrequency> = { Annuelle: 'annual', Trimestrielle: 'quarterly', Mensuelle: 'monthly' }
+const PERIODICITES: Record<PayrollTaxFrequency, Cgian3_369.Periodicite> = { annual: Cgian3_369.Periodicite.Annuelle(UNIT), quarterly: Cgian3_369.Periodicite.Trimestrielle(UNIT), monthly: Cgian3_369.Periodicite.Mensuelle(UNIT) }
 
 /** An event of ann. III art. 369, 4, b and c as the Catala reads it. */
-function evenementOf(event: PayrollTaxEvent | null | undefined): Cgian369.Evenement {
-  if (!event) return Cgian369.Evenement.Aucun(UNIT)
-  return event.kind === 'death' ? Cgian369.Evenement.Deces(date(event.date)) : Cgian369.Evenement.CessionOuCessation(date(event.date))
+function evenementOf(event: PayrollTaxEvent | null | undefined): Cgian3_369.Evenement {
+  if (!event) return Cgian3_369.Evenement.Aucun(UNIT)
+  return event.kind === 'death' ? Cgian3_369.Evenement.Deces(date(event.date)) : Cgian3_369.Evenement.CessionOuCessation(date(event.date))
 }
 
 /** The day a relevé of the period ending on `periodEnd` is due: the 15th day after it (ann. III art. 369, 1, @kledg/law `Cgian3_369.dateLimiteVersement`). */
 function releveDueDate(periodEnd: string): string {
-  if (textInForce(Cgian369, periodEnd) === null) throw new Error(`No rule of CGI ann. III art. 369 held on ${periodEnd}`)
-  return isoDate(Cgian369.dateLimiteVersement({ dateAppreciationIn: date(periodEnd), finPeriodeIn: date(periodEnd) }).dateLimite)
+  if (textInForce(Cgian3_369, periodEnd) === null) throw new Error(`No rule of CGI ann. III art. 369 held on ${periodEnd}`)
+  return isoDate(Cgian3_369.dateLimiteVersement({ dateAppreciationIn: date(periodEnd), finPeriodeIn: date(periodEnd) }).dateLimite)
 }
 
 /** A transfer or an end of business (ann. III art. 369, 4, b) or the death of the employer (4, c) during the year, and its day. */
@@ -640,8 +640,8 @@ export function releveDates(year: number, frequency: PayrollTaxFrequency, event?
         : []
   return periods
     .filter(({ end }) => {
-      if (textInForce(Cgian369, end) === null) throw new Error(`No rule of CGI ann. III art. 369 held on ${end}`)
-      return Cgian369.releveDeVersement({ dateAppreciationIn: date(end), periodiciteIn: PERIODICITES[frequency], finPeriodeIn: date(end), evenementIn: evenementOf(inYear) }).releveSelonLaDoctrine
+      if (textInForce(Cgian3_369, end) === null) throw new Error(`No rule of CGI ann. III art. 369 held on ${end}`)
+      return Cgian3_369.releveDeVersement({ dateAppreciationIn: date(end), periodiciteIn: PERIODICITES[frequency], finPeriodeIn: date(end), evenementIn: evenementOf(inYear) }).releveSelonLaDoctrine
     })
     .map(({ key, end }) => ({ key, period: key, date: releveDueDate(end) }))
 }
@@ -661,11 +661,11 @@ export function releveDates(year: number, frequency: PayrollTaxFrequency, event?
 export function annualDeclarationDate(year: number, event?: PayrollTaxEvent | null): { date: string; extendedDate: string | null; early: boolean } {
   const early = event !== null && event !== undefined && event.date.slice(0, 4) === String(year)
   const asOf = early ? event.date : `${year}-12-31`
-  if (textInForce(Cgian369, asOf) === null) throw new Error(`No rule of CGI ann. III art. 369 held for ${year}`)
+  if (textInForce(Cgian3_369, asOf) === null) throw new Error(`No rule of CGI ann. III art. 369 held for ${year}`)
   if (!Number.isInteger(year) || year < 1 || year > 9998) throw new RangeError(`year must be a calendar year, got ${year}`)
   const input = { dateAppreciationIn: date(asOf), anneeTaxeIn: integer(year), evenementIn: evenementOf(early ? event : null) }
-  const dueDate = isoDate(Cgian369.declarationAnnuelle(input).dateLimite)
-  const tolerance = Cgian369.toleranceDeclarationAnnuelle(input)
+  const dueDate = isoDate(Cgian3_369.declarationAnnuelle(input).dateLimite)
+  const tolerance = Cgian3_369.toleranceDeclarationAnnuelle(input)
   const admitted = tolerance.applicable ? isoDate(tolerance.dateAdmise) : null
   const extendedDate = admitted !== null && admitted > dueDate ? admitted : null
   return { date: dueDate, extendedDate, early }
@@ -721,7 +721,7 @@ const KLEDG_GOODS_REBATE_ROOTS = ['7093']
 function isSaleOfGoods(code: string, asOf: string): boolean {
   if (KLEDG_GOODS_REBATE_ROOTS.some((root) => code.startsWith(root))) return true
   const input = salesDigitsIn(code, asOf)
-  const listed = natureDesVentes(input)
+  const listed = Pcg_1121_1.natureDesVentes(input)
   const law = listed.applicable ? listed : Pcg2019_932_1.natureDesVentes(input)
   return law.applicable && law.nature.tag === 'VenteDeBiens'
 }
@@ -764,7 +764,7 @@ export function franchiseCeilingsForPay(year: number): { totalCents: number; ser
   const asOf = `${year}-12-31`
   const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
   const facts = { dateAppreciationIn: date(asOf), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, debutActiviteIn: absent }
-  const law = Tva.franchise({ ...facts, activiteIn: CibsL2333.Activite.Generale(UNIT) })
+  const law = Ordonnance_2025_1247_49.franchise({ ...facts, activiteIn: Cibs_l233_3.Activite.Generale(UNIT) })
   return law.code.tag !== 'AucunCode' ? { totalCents: centsOf(law.plafondPrincipal.anneeCivilePrecedente), servicesCents: centsOf(law.plafondSecondaire.anneeCivilePrecedente) } : null
 }
 
@@ -816,9 +816,9 @@ export function nothingToFile(tax: { year: number; liable: boolean; known: boole
   const relief = reliefAmounts(asOf)
   const rules = payrollTaxYearRules(tax.year)
   if (!relief || (tax.association && !rules)) return false
-  if (textInForce(Cgian369, asOf) === null) return false
+  if (textInForce(Cgian3_369, asOf) === null) return false
   const abatementCents = tax.association && rules ? rules.associationAbatementCents : undefined
-  return Cgian369.dispenseDepot({
+  return Cgian3_369.dispenseDepot({
     dateAppreciationIn: date(asOf),
     taxeAnnuelleIn: money(Math.max(tax.annualTaxCents, 0)),
     franchiseIn: money(relief.franchiseCents),

@@ -18,8 +18,8 @@
  * amount, Kledg checks it. Pure.
  */
 
-import * as Cgi1647d from '@kledg/law/Cgi_1647_d'
-import * as Cgi1679quinquies from '@kledg/law/Cgi_1679_quinquies'
+import * as Cgi_1647_d from '@kledg/law/Cgi_1647_d'
+import * as Cgi_1679_quinquies from '@kledg/law/Cgi_1679_quinquies'
 import { cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { CfeMinimum, CfeYearSituation } from './cfe'
@@ -138,7 +138,7 @@ export function checkCfe(input: {
     }
     if (avis.acompteCents !== null && previous) {
       const yearStart = `${year}-01-01`
-      const acompte = textInForce(Cgi1679quinquies, yearStart) ? Cgi1679quinquies.acompteCfe({ dateAppreciationIn: date(yearStart), cotisationAnneePrecedenteIn: money(Math.max(previous.totalCents, 0), 'previousYearCfeCents') }) : null
+      const acompte = textInForce(Cgi_1679_quinquies, yearStart) ? Cgi_1679_quinquies.acompteCfe({ dateAppreciationIn: date(yearStart), cotisationAnneePrecedenteIn: money(Math.max(previous.totalCents, 0), 'previousYearCfeCents') }) : null
       const law = acompte ? { due: acompte.acompteDu, instalmentCents: cents(acompte.acompte), thresholdCents: cents(acompte.seuil) } : null
       if (law && law.instalmentCents !== avis.acompteCents) {
         checks.push({
@@ -167,8 +167,8 @@ export function checkCfe(input: {
  */
 export function minimumBaseReachesInstalment(nextYear: number, ceilingCents: number): boolean | null {
   const yearStart = `${nextYear}-01-01`
-  if (!textInForce(Cgi1679quinquies, yearStart)) return null
-  const rules = Cgi1679quinquies.acompteCfe({ dateAppreciationIn: date(yearStart), cotisationAnneePrecedenteIn: money(0) })
+  if (!textInForce(Cgi_1679_quinquies, yearStart)) return null
+  const rules = Cgi_1679_quinquies.acompteCfe({ dateAppreciationIn: date(yearStart), cotisationAnneePrecedenteIn: money(0) })
   return ceilingCents * CFE_MAX_RATE_OF_BASE >= cents(rules.seuil)
 }
 
@@ -201,8 +201,8 @@ export function cfeInstalmentNotDueYears(input: {
     if (!beforeCreation && !calendar) continue
     const turnover = beforeCreation ? 0 : Math.max(input.salesCentsByYear[reference] ?? 0, 0)
     const asOf = `${taxed}-12-31`
-    if (!textInForce(Cgi1647d, asOf)) continue
-    const law = Cgi1647d.baseMinimum({ dateAppreciationIn: date(asOf), chiffreAffairesIn: money(turnover, 'turnoverCents'), dureeMoisIn: integer(12) })
+    if (!textInForce(Cgi_1647_d, asOf)) continue
+    const law = Cgi_1647_d.baseMinimum({ dateAppreciationIn: date(asOf), chiffreAffairesIn: money(turnover, 'turnoverCents'), dureeMoisIn: integer(12) })
     const reaches = law.exonerationPrevue && law.exonere ? false : minimumBaseReachesInstalment(y, cents(law.baseMinimumPlafond))
     if (reaches === false) out.push(y)
   }

@@ -53,13 +53,14 @@
 
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr } from '@/lib/utils/date'
-import * as Cgi293B from '@kledg/law/Cgi_293_b'
-import * as CibsL2333 from '@kledg/law/Cibs_l233_3'
-import * as CibsL2339 from '@kledg/law/Cibs_l233_9'
-import * as CibsL23310 from '@kledg/law/Cibs_l233_10'
-import * as CibsL23321 from '@kledg/law/Cibs_l233_21'
-import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgi_293_b from '@kledg/law/Cgi_293_b'
+import * as Cibs_l233_3 from '@kledg/law/Cibs_l233_3'
+import * as Cibs_l233_9 from '@kledg/law/Cibs_l233_9'
+import * as Cibs_l233_10 from '@kledg/law/Cibs_l233_10'
+import * as Cibs_l233_21 from '@kledg/law/Cibs_l233_21'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, absent, cents, date, integer, money, present, textInForce, type Version } from '@kledg/law/valeurs'
+import type { TextSource } from '@/lib/law/text-source'
 
 export type FranchiseActivity = 'general' | 'lawyer_author_performer'
 
@@ -78,7 +79,7 @@ export interface FranchiseCeilings {
   sources: Array<{ label: string; url: string }>
 }
 
-type Source = { label: string; url: string }
+type Source = TextSource
 
 /** A source shown to the user: the article's name, its Légifrance link from the module's versions. */
 const linked = (label: string, text: Version | null | undefined): Source => ({ label, url: text?.url ?? '' })
@@ -122,17 +123,17 @@ export function franchiseLawOn(day: string, activity: FranchiseActivity, previou
     debutActiviteIn: activityStart === undefined ? absent : present(date(activityStart)),
   }
   const pair = (p: { anneeCivilePrecedente: bigint; anneeEnCours: bigint }): CeilingPair => ({ previousCents: cents(p.anneeCivilePrecedente), currentCents: cents(p.anneeEnCours) })
-  const r = Tva.franchise({ ...facts, activiteIn: activity === 'general' ? CibsL2333.Activite.Generale(UNIT) : CibsL2333.Activite.AvocatAuteurArtisteInterprete(UNIT) })
+  const r = Ordonnance_2025_1247_49.franchise({ ...facts, activiteIn: activity === 'general' ? Cibs_l233_3.Activite.Generale(UNIT) : Cibs_l233_3.Activite.AvocatAuteurArtisteInterprete(UNIT) })
   if (r.code.tag === 'AucunCode') return null
   const sources =
     r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
       ? [
-          linked('CIBS, art. L233-3', textInForce(CibsL2333, day)?.text),
-          linked('CIBS, art. L233-9', textInForce(CibsL2339, day)?.text),
-          linked('CIBS, art. L233-10', textInForce(CibsL23310, day)?.text),
-          linked('CIBS, art. L233-21', textInForce(CibsL23321, day)?.text),
+          linked('CIBS, art. L233-3', textInForce(Cibs_l233_3, day)?.text),
+          linked('CIBS, art. L233-9', textInForce(Cibs_l233_9, day)?.text),
+          linked('CIBS, art. L233-10', textInForce(Cibs_l233_10, day)?.text),
+          linked('CIBS, art. L233-21', textInForce(Cibs_l233_21, day)?.text),
         ]
-      : [linked('CGI, art. 293 B, I, I bis et II', textInForce(Cgi293B, day)?.text)]
+      : [linked('CGI, art. 293 B, I, I bis et II', textInForce(Cgi_293_b, day)?.text)]
   return { exceededPreviousYear: r.depassementAnneePrecedente, exceededCurrentYear: r.depassementAnneeEnCours, main: pair(r.plafondPrincipal), secondary: pair(r.plafondSecondaire), vatPaymentWaived: r.dispenseDuPaiement, sources }
 }
 
@@ -157,7 +158,7 @@ export function franchiseCeilingsOn(activity: FranchiseActivity, day: string): F
 export function proratedCeiling(ceilingCents: number, year: number, activityStart: string | null): number {
   if (!activityStart || Number(activityStart.slice(0, 4)) !== year) return ceilingCents
   const asOf = `${year}-12-31`
-  const r = Tva.plafondAjusteFranchise({ dateAppreciationIn: date(asOf), anneeIn: integer(year), debutActiviteIn: date(activityStart), plafondIn: money(ceilingCents) })
+  const r = Ordonnance_2025_1247_49.plafondAjusteFranchise({ dateAppreciationIn: date(asOf), anneeIn: integer(year), debutActiviteIn: date(activityStart), plafondIn: money(ceilingCents) })
   if (r.code.tag === 'AucunCode') throw new Error(`No prorata of the franchise ceilings held for ${year}`)
   return cents(r.plafondAjuste)
 }
@@ -204,7 +205,7 @@ export function franchiseTurnover(days: TurnoverDay[], leftOut: TurnoverDay[], o
     const servicesCents = cap(d.servicesCents, less.servicesCents)
     // The books do not split the five categories of CGI art. 293 D, I, B, which all count alike: the national
     // operations go in as one amount; the disposals of capital goods (775) are not in class 70
-    const law = Tva.montantCompareAuPlafondFrancais({ dateAppreciationIn: date(d.day), operationsNationalesIn: money(nationalCents), operationsAutresEtatsMembresIn: money(otherMemberStatesCents) })
+    const law = Ordonnance_2025_1247_49.montantCompareAuPlafondFrancais({ dateAppreciationIn: date(d.day), operationsNationalesIn: money(nationalCents), operationsAutresEtatsMembresIn: money(otherMemberStatesCents) })
     return { day: d.day, totalCents: law.defini ? cents(law.montant) : nationalCents, servicesCents }
   })
 }

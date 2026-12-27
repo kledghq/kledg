@@ -37,11 +37,11 @@
 import { renderToStream } from '@react-pdf/renderer'
 import { z } from 'zod'
 import type { TextSource } from '@/lib/law/text-source'
-import * as Cgi1477 from '@kledg/law/Cgi_1477'
-import * as Cfe1447c from '@kledg/law/Cfe1447c_declaration'
-import { Occupation as Occupation1447C, OrigineDeLEtablissement } from '@kledg/law/Cfe1447c_declaration_types'
-import * as Cfe1447m from '@kledg/law/Cfe1447m_declaration'
-import { MotifDuDepot, Occupation as Occupation1447M } from '@kledg/law/Cfe1447m_declaration_types'
+import * as Cgi_1477 from '@kledg/law/Cgi_1477'
+import * as Cfe1447c_declaration from '@kledg/law/Cfe1447c_declaration'
+import * as Cfe1447c_declaration_types from '@kledg/law/Cfe1447c_declaration_types'
+import * as Cfe1447m_declaration from '@kledg/law/Cfe1447m_declaration'
+import * as Cfe1447m_declaration_types from '@kledg/law/Cfe1447m_declaration_types'
 import { formulaireOf, holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { UNIT, absent, cents, date, decimal, integer, isoDate, money, present, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
@@ -60,6 +60,7 @@ import { BOI_CFE_DECLA, BOI_CFE_MINIMUM, cfeBaseKind, cfeDeclarationFields } fro
 import { loadCfePremises } from './load-cfe-facts.service'
 import { loadLocalTaxes } from './load-local-taxes.service'
 import { LOCAL_TAX_SOURCES } from './sources'
+import { citeAll } from '@/lib/law/text-source'
 
 export const CfeDeclarationQuerySchema = z.object({
   /** The year of the creation or of the change. */
@@ -181,7 +182,7 @@ const day = (value: Date) => calendarDayOf(value) as string
 
 /** The form and the notice of a millésime of the 1447-C-SD or 1447-M-SD, as sources (`formulaires` of Cfe1447c_declaration and Cfe1447m_declaration); null when it is not held. */
 function form1447Sources(form: 'C' | 'M', millesime: number): TextSource[] | null {
-  const f = form === 'C' ? formulaireOf(Cfe1447c.formulaires, millesime) : formulaireOf(Cfe1447m.formulaires, millesime)
+  const f = form === 'C' ? formulaireOf(Cfe1447c_declaration.formulaires, millesime) : formulaireOf(Cfe1447m_declaration.formulaires, millesime)
   if (!f) return null
   return [
     { label: `Formulaire ${f.form} (cerfa n° ${f.cerfa})`, url: f.url },
@@ -191,18 +192,18 @@ function form1447Sources(form: 'C' | 'M', millesime: number): TextSource[] | nul
 
 /** Cadre C, lines 16 to 20 (1447-C) or 17 to 25 (1447-M): how the company occupies the premises. */
 const OCCUPATION_1447C = {
-  owned: Occupation1447C.Proprietaire,
-  lease: Occupation1447C.Locataire,
-  sublease: Occupation1447C.SousLocataire,
-  domiciliation: Occupation1447C.DomiciliationCommerciale,
-  free: Occupation1447C.DomiciliationGratuite,
+  owned: Cfe1447c_declaration_types.Occupation.Proprietaire,
+  lease: Cfe1447c_declaration_types.Occupation.Locataire,
+  sublease: Cfe1447c_declaration_types.Occupation.SousLocataire,
+  domiciliation: Cfe1447c_declaration_types.Occupation.DomiciliationCommerciale,
+  free: Cfe1447c_declaration_types.Occupation.DomiciliationGratuite,
 } satisfies Record<CfePremises['occupancy'], unknown>
 const OCCUPATION_1447M = {
-  owned: Occupation1447M.Proprietaire,
-  lease: Occupation1447M.Locataire,
-  sublease: Occupation1447M.SousLocataire,
-  domiciliation: Occupation1447M.Domiciliation,
-  free: Occupation1447M.Domiciliation,
+  owned: Cfe1447m_declaration_types.Occupation.Proprietaire,
+  lease: Cfe1447m_declaration_types.Occupation.Locataire,
+  sublease: Cfe1447m_declaration_types.Occupation.SousLocataire,
+  domiciliation: Cfe1447m_declaration_types.Occupation.Domiciliation,
+  free: Cfe1447m_declaration_types.Occupation.Domiciliation,
 } satisfies Record<CfePremises['occupancy'], unknown>
 
 /** Lines 6 and 8 to 15 of cadre C as the modules take them (the parking places, the SCM area, the furnished letting and the reduction are not Kledg's). */
@@ -228,11 +229,11 @@ function b1In(b1: Cfe1447B1) {
 
 /** The checks of the cadres of the 1447-C or of the 1447-M (`casesDeLaDeclaration`), with the module of the millésime. */
 function checksOf(millesime: number, cadres: Cfe1447Cadres): Cfe1447Checks {
-  const common = { millesimeIn: millesimeIn(cadres.form === 'C' ? Cfe1447c : Cfe1447m, millesime, `1447-${cadres.form}-SD`), inscriteAuRegistreDeLArtisanatIn: false, surfaceAuDomicileIn: absent, exonerationIn: absent }
+  const common = { millesimeIn: millesimeIn(cadres.form === 'C' ? Cfe1447c_declaration : Cfe1447m_declaration, millesime, `1447-${cadres.form}-SD`), inscriteAuRegistreDeLArtisanatIn: false, surfaceAuDomicileIn: absent, exonerationIn: absent }
   if (cadres.form === 'C') {
-    const r = Cfe1447c.casesDeLaDeclaration({
+    const r = Cfe1447c_declaration.casesDeLaDeclaration({
       ...common,
-      origineIn: (cadres.origin === 'creation' ? OrigineDeLEtablissement.CreationDEtablissement : OrigineDeLEtablissement.DebutDActivite)(UNIT),
+      origineIn: (cadres.origin === 'creation' ? Cfe1447c_declaration_types.OrigineDeLEtablissement.CreationDEtablissement : Cfe1447c_declaration_types.OrigineDeLEtablissement.DebutDActivite)(UNIT),
       cadreB1In: { ...b1In(cadres.b1), entrepriseCreee: cadres.b1.created },
       cadreB2In: {
         etablissementPrincipal: cadres.b2?.principal ?? false, salaries: decimal(cadres.b2?.employees ?? 0), dureeDExploitationEnSemaines: integer(0),
@@ -245,8 +246,8 @@ function checksOf(millesime: number, cadres: Cfe1447Cadres): Cfe1447Checks {
       seasonal: r.activiteSaisonniere, hydraulicPercentValid: r.prorataHydrauliqueValide, b2Due: r.cadreB2Du, propertiesConsistent: r.biensCoherents, exemptionValid: r.exonerationValide,
     }
   }
-  const M = MotifDuDepot
-  const r = Cfe1447m.casesDeLaDeclaration({
+  const M = Cfe1447m_declaration_types.MotifDuDepot
+  const r = Cfe1447m_declaration.casesDeLaDeclaration({
     ...common,
     motifsIn: cadres.reasons.map((m) =>
       m.kind === 'cessation' ? M.Cessation(date(m.date)) : m.kind === 'areaIncrease' ? M.AugmentationDeLaSurface(UNIT) : m.kind === 'areaDecrease' ? M.DiminutionDeLaSurface(UNIT) : M.VariationDuNombreDeSalaries(UNIT),
@@ -264,13 +265,13 @@ function checksOf(millesime: number, cadres: Cfe1447Cadres): Cfe1447Checks {
 
 /** The 1447 of a filing in `year`, else of the nearest millésime held, with the receipts and the exemption it prints (`recettesDeReference`), and the checks of the cadres given. */
 function form1447(year: number, form: 'C' | 'M', receiptsCents: number, cadres?: Cfe1447Cadres) {
-  const dispatch = form === 'C' ? Cfe1447c : Cfe1447m
+  const dispatch = form === 'C' ? Cfe1447c_declaration : Cfe1447m_declaration
   const held = nearestHeldMillesime(year, (m) => holdsMillesime(dispatch, m))
   const sources = held ? form1447Sources(form, held.millesime) : null
   if (!held || !sources) return null
   const millesime = held.millesime
   const receipts = { millesimeIn: millesimeIn(dispatch, millesime, `1447-${form}-SD`), recettesIn: money(Math.max(receiptsCents, 0), 'receiptsCents'), dureeEnMoisIn: integer(12) }
-  const r = form === 'C' ? Cfe1447c.recettesDeReference(receipts) : Cfe1447m.recettesDeReference(receipts)
+  const r = form === 'C' ? Cfe1447c_declaration.recettesDeReference(receipts) : Cfe1447m_declaration.recettesDeReference(receipts)
   return {
     ...held,
     sources: [...sources],
@@ -385,7 +386,7 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
   const minimum = view.cfe.minimum
   // CGI art. 1477: the 1447-C of a creation filed in the year, the 1447-M of changes filed the next year
   const filedIn = `${form === 'C' ? year : year + 1}-01-01`
-  const due = textInForce(Cgi1477, filedIn) ? Cgi1477.declarationsCfe({ dateAppreciationIn: date(filedIn) }) : null
+  const due = textInForce(Cgi_1477, filedIn) ? Cgi_1477.declarationsCfe({ dateAppreciationIn: date(filedIn) }) : null
   const dueOn = events[0]?.dueOn ?? (due ? isoDate(form === 'C' ? due.dateLimiteDeclarationProvisoire : due.dateLimiteDeclaration) : null)
 
   // The establishments the declaration describes: at the end of the year (CGI art. 1478, II: the base of the two years after
@@ -513,7 +514,7 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
       : null,
     fields: cfeDeclarationFields(form),
     missing,
-    sources: [S.cgi1477, S.cgi1478, S.cgi1647D, ...(law ? law.sources : [S.form1447C]), BOI_CFE_DECLA, BOI_CFE_MINIMUM],
+    sources: citeAll(`${year}-12-31`, [S.cgi1477, S.cgi1478, S.cgi1647D, ...(law ? law.sources : [S.form1447C]), BOI_CFE_DECLA, BOI_CFE_MINIMUM]),
   }
 }
 

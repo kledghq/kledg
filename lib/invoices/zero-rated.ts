@@ -12,7 +12,7 @@
  * the invoice sent to Qonto. Pure, client-safe.
  */
 
-import { Disposition, OperationAZero, referenceDeLExoneration, texteApplicable } from '@kledg/law/Cgian2_242_nonies_a'
+import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { ValidationError } from '@/lib/accounting/errors'
 import { EU_MEMBER_STATES } from './oss'
@@ -50,19 +50,19 @@ const OPERATION_LABELS: Record<Exclude<ZeroRatedOperation, 'service-outside-fran
  * the day.
  */
 /** The provision of the 12° as the invoice names it. */
-const PROVISIONS: Record<Exclude<Disposition['tag'], 'AucuneDisposition'>, string> = {
+const PROVISIONS: Record<Exclude<Cgian2_242_nonies_a.Disposition['tag'], 'AucuneDisposition'>, string> = {
   Cgi262TerI: 'CGI, art. 262 ter, I',
   Cgi262I: 'CGI, art. 262, I',
   CibsL213_12_1: 'CIBS, art. L. 213-12, 1°',
   CibsL213_12_2: 'CIBS, art. L. 213-12, 2°',
 }
 
-const OPERATIONS = { 'intra-eu-supply': OperationAZero.LivraisonIntracommunautaireExoneree, export: OperationAZero.ExportationExoneree, 'service-outside-france': OperationAZero.PrestationSitueeHorsDeFrance } as const
+const OPERATIONS = { 'intra-eu-supply': Cgian2_242_nonies_a.OperationAZero.LivraisonIntracommunautaireExoneree, export: Cgian2_242_nonies_a.OperationAZero.ExportationExoneree, 'service-outside-france': Cgian2_242_nonies_a.OperationAZero.PrestationSitueeHorsDeFrance } as const
 
 export function zeroRatedMention(operation: ZeroRatedOperation, issueDate: string): string | null {
   const dateAppreciationIn = date(issueDate)
-  if (texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') throw new ValidationError(`Kledg ne connaît pas la mention d’exonération des factures émises le ${issueDate} (CGI, annexe II, art. 242 nonies A, I, 12°).`)
-  const law = referenceDeLExoneration({ dateAppreciationIn, operationIn: OPERATIONS[operation](UNIT) })
+  if (Cgian2_242_nonies_a.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') throw new ValidationError(`Kledg ne connaît pas la mention d’exonération des factures émises le ${issueDate} (CGI, annexe II, art. 242 nonies A, I, 12°).`)
+  const law = Cgian2_242_nonies_a.referenceDeLExoneration({ dateAppreciationIn, operationIn: OPERATIONS[operation](UNIT) })
   if (!law.referenceDue || law.disposition.tag === 'AucuneDisposition' || operation === 'service-outside-france') return null
   return `Exonération de TVA, ${PROVISIONS[law.disposition.tag]} (${OPERATION_LABELS[operation]})`
 }

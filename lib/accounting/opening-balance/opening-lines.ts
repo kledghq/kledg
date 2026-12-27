@@ -17,7 +17,7 @@
  *   (Pcg_1031_1.ecriture of @kledg/law, PCG art. 1031-1).
  */
 
-import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
+import * as Pcg_1111_1 from '@kledg/law/Pcg_1111_1'
 import { entryBalance } from '../entry-balance'
 import { accountClassIn, classAccounts, listedAccount } from '../pcg-labels'
 
@@ -41,7 +41,7 @@ export function checkOpeningLines(lines: OpeningLineInput[]): OpeningCheck {
   filled.forEach((line, index) => {
     const n = index + 1
     const code = line.accountCode.trim()
-    if (!/^\d+$/.test(code) || classAccounts(classeDeCompte(accountClassIn(code))) !== 'Bilan') {
+    if (!/^\d+$/.test(code) || classAccounts(Pcg_1111_1.classeDeCompte(accountClassIn(code))) !== 'Bilan') {
       errors.push(`Ligne ${n} : le compte ${code || '(vide)'} n'est pas un compte de bilan (classes 1 à 5).`)
     }
     if (seen.has(code)) errors.push(`Ligne ${n} : le compte ${code} apparaît deux fois, regroupez ses montants.`)

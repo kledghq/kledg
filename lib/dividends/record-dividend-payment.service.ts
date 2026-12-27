@@ -25,7 +25,7 @@ import { ensureAccounts, ensureJournal } from '@/lib/accounting/fiscal-year-clos
 import { lockFiscalYearRow } from '@/lib/accounting/fiscal-year-closure/lock'
 import { bookingDayInTx } from '@/lib/accounting/period-lock/booking-day'
 import { writeAuditLog } from '@/lib/audit'
-import { LawNotHeldError } from '@/lib/corporate-tax/rules'
+import { LawNotHeldError } from '@/lib/law/held'
 import { resolveCodes } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
 import type { SettlementLine } from '@/lib/vat-returns/settlement'
 import { calendarDayOf, formatIsoDateFr, isoDateToUtc } from '@/lib/utils/date'

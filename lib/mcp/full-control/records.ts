@@ -50,25 +50,25 @@ import { fullControlTool, type RegisterTool } from './define'
 import { companyLock, expenseReportTarget, invoiceTarget, rowTargets } from './fingerprint'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { accountIdsByCode, ownedFiscalYear } from './resolve'
-import { Rubrique } from '@kledg/law/Pcg_1212_28'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
-import { ActifCede, cession } from '@kledg/law/Pcg_1214_46'
-import { dotation, Element } from '@kledg/law/Pcg_1221_68'
+import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_46 from '@kledg/law/Pcg_1214_46'
+import * as Pcg_1221_68 from '@kledg/law/Pcg_1221_68'
 import { optional, UNIT } from '@kledg/law/valeurs'
 import { listedAccountNumber } from '@/lib/mcp/law-copy'
 
 /** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-44, 1214-46, 1212-28). */
 const VAT_FIXED_ASSETS = (() => {
-  const accounts = compteDeTaxe({ taxeIn: Taxe.DeductibleSurImmobilisations(UNIT) })
+  const accounts = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.DeductibleSurImmobilisations(UNIT) })
   return String(optional(accounts.subdivision) ?? accounts.compte)
 })()
-const DISPOSAL = cession({ actifIn: ActifCede.ImmobilisationIncorporelleOuCorporelle(UNIT), profitIn: false })
+const DISPOSAL = Pcg_1214_46.cession({ actifIn: Pcg_1214_46.ActifCede.ImmobilisationIncorporelleOuCorporelle(UNIT), profitIn: false })
 // The counterparts of a VAT regularisation are Kledg's choice (no text fixes them); their numbers are those of the list of the PCG
 const OTHER_INCOME = listedAccountNumber('AutresProduitsDeGestion')
 const NON_RECOVERABLE_TAX = listedAccountNumber('TaxeSurLeChiffreDAffairesNonRecuperable')
 /** 261 Titres de participation, from the list of PCG art. 1121-1 (Pcg_1121_1.compteDuRole, through listedAccountNumber). */
 const PARTICIPATING_INTERESTS = listedAccountNumber('TitresDeParticipation')
-const DEPRECIATION_ACCOUNT = optional(dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn: Rubrique.Exploitation(UNIT) }).compteCredite)?.toString() ?? ''
+const DEPRECIATION_ACCOUNT = optional(Pcg_1221_68.dotation({ elementIn: Pcg_1221_68.Element.Amortissement(UNIT), rubriqueIn: Pcg_1212_28.Rubrique.Exploitation(UNIT) }).compteCredite)?.toString() ?? ''
 
 const need = (value: string | undefined | null, field: string): string => {
   if (!value) throw new ValidationError(`${field} est requis pour cette action.`)

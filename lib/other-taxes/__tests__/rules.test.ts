@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import * as CibsL42194 from '@kledg/law/Cibs_l421_94'
-import * as CibsL4211322 from '@kledg/law/Cibs_l421_132_2'
+import * as Cibs_l421_94 from '@kledg/law/Cibs_l421_94'
+import * as Cibs_l421_132_2 from '@kledg/law/Cibs_l421_132_2'
 import { cents, date, decimal, integer, textInForce } from '@kledg/law/valeurs'
 import { c3sOf, cryptoFineOf, insurancePremiumTaxOf } from '../law'
 import { printedAdvertisingTaxOf } from '../printed-advertising'
@@ -30,8 +30,8 @@ const held = <T,>(r: T | null): T => {
 /** The fleet tax of the year straight from CIBS art. L421-132-2, liable from the threshold of L421-94. */
 const fleetIncentiveTax = (i: { year: number; vehicles: number; fleetSize: number; touristLowEmission: number; touristLowCarbon: number; otherLowEmission: number; otherLowCarbon: number; integratedVehicles: number; shortLeaseDays: number; renewalFleetSize: number }) => {
   const asOf = `${i.year}-12-31`
-  const r = CibsL4211322.taxe({ dateAppreciationIn: date(asOf), tailleFlotteIn: decimal(i.fleetSize), tourismeFaiblesEmissionsIn: decimal(i.touristLowEmission), tourismeFaibleEmpreinteIn: decimal(i.touristLowCarbon), autreFaiblesEmissionsIn: decimal(i.otherLowEmission), autreFaibleEmpreinteIn: decimal(i.otherLowCarbon), vehiculesIntegresIn: integer(i.integratedVehicles), joursLocationsCourtesIn: decimal(i.shortLeaseDays), tailleFlotteRenouvellementIn: decimal(i.renewalFleetSize) })
-  const liable = textInForce(CibsL42194, asOf) !== null && CibsL42194.taxeFlotte({ dateAppreciationIn: date(asOf), vehiculesIn: integer(i.vehicles) }).soumise
+  const r = Cibs_l421_132_2.taxe({ dateAppreciationIn: date(asOf), tailleFlotteIn: decimal(i.fleetSize), tourismeFaiblesEmissionsIn: decimal(i.touristLowEmission), tourismeFaibleEmpreinteIn: decimal(i.touristLowCarbon), autreFaiblesEmissionsIn: decimal(i.otherLowEmission), autreFaibleEmpreinteIn: decimal(i.otherLowCarbon), vehiculesIntegresIn: integer(i.integratedVehicles), joursLocationsCourtesIn: decimal(i.shortLeaseDays), tailleFlotteRenouvellementIn: decimal(i.renewalFleetSize) })
+  const liable = textInForce(Cibs_l421_94, asOf) !== null && Cibs_l421_94.taxeFlotte({ dateAppreciationIn: date(asOf), vehiculesIn: integer(i.vehicles) }).soumise
   return { liable, taxCents: liable ? cents(r.taxe) : 0 }
 }
 

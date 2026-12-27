@@ -44,20 +44,20 @@ import { addEuGoodsMovement, deleteEuGoodsMovement, EuGoodsMovementBodySchema } 
 import { addStockRegularisation, deleteStockRegularisation, prepareStockRegularisationEntry, StockRegularisationBodySchema } from '@/lib/vat-returns/stock-regularisations.service'
 import { DISAPPEARANCE_CAUSES, STOCK_REGULARISATION_KINDS } from '@/lib/vat-returns/stock-regularisations'
 import { draftTool, type RegisterDraftTool } from './define'
-import * as Cgi287 from '@kledg/law/Cgi_287'
+import * as Cgi_287 from '@kledg/law/Cgi_287'
 import { absent, cents, date, money, optional, UNIT } from '@kledg/law/valeurs'
-import { compteDeTaxe, liquidation, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { typedBaseLineCodes } from '@/lib/vat-returns/adjustments'
 import { CA12_LINES, CA3_LINES } from '@/lib/vat-returns/forms'
 import { instalmentReduction } from '@/lib/vat-returns/law-missing'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** VAT accounts of the settlement, from the PCG in @kledg/law (art. 1214-44 and the list of art. 1121-1). */
-const vatAccount = (kind: Taxe['tag']) => {
-  const accounts = compteDeTaxe({ taxeIn: Taxe[kind](UNIT) })
+const vatAccount = (kind: Pcg_1214_44.Taxe['tag']) => {
+  const accounts = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe[kind](UNIT) })
   return String(optional(accounts.subdivision) ?? accounts.compte)
 }
-const SETTLEMENT = liquidation({})
+const SETTLEMENT = Pcg_1214_44.liquidation({})
 
 const prepareVatSettlementTool = draftTool({
   name: 'prepare_vat_settlement',
@@ -144,8 +144,8 @@ const setVatReturnAdjustmentsTool = draftTool({
 /** The exemption of the acomptes of the simplified regime (CGI art. 287, 3) and the margin of a reduction (law-missing.ts) on the day the server starts. */
 const INSTALMENT_EXEMPTION = (() => {
   const asOf = date(lawToday())
-  const inForce = Cgi287.texteApplicableRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent }).texte.tag !== 'AucunTexte'
-  const threshold = inForce ? optional(Cgi287.acomptesRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent, taxeDueExercicePrecedentIn: money(0) }).seuilDispense) : null
+  const inForce = Cgi_287.texteApplicableRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent }).texte.tag !== 'AucunTexte'
+  const threshold = inForce ? optional(Cgi_287.acomptesRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent, taxeDueExercicePrecedentIn: money(0) }).seuilDispense) : null
   return threshold !== null ? `${cents(threshold) / 100} euros` : 'the threshold of the law'
 })()
 const REDUCTION_MARGIN = (() => {

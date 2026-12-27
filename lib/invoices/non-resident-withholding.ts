@@ -42,7 +42,7 @@
 import * as Cgi_1671_a from '@kledg/law/Cgi_1671_a'
 import * as Cgi_182_a_bis from '@kledg/law/Cgi_182_a_bis'
 import * as Cgi_182_b from '@kledg/law/Cgi_182_b'
-import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
 import { UNIT, cents, date, isoDate, money, optional, textInForce } from '@kledg/law/valeurs'
 import { pcgCitation, subdivisionIn } from '@/lib/accounting/pcg-labels'
 import { percentOf4 } from '@/lib/law/numbers'
@@ -309,7 +309,7 @@ export function purchaseWithholdingOf(input: PurchaseWithholdingInput): Purchase
   const withheld = payment.withheld
   for (const s of payment.sources) if (!sources.some((o) => o.label === s.label)) sources.push(s)
   // 442 under the list of PCG art. 1121-1 and its subdivisions (art. 1131-1), on the day of the invoice
-  const account = compteDivisionnaire(subdivisionIn('442', input.day))
+  const account = Pcg_1131_1.compteDivisionnaire(subdivisionIn('442', input.day))
   if (account.applicable) for (const s of [pcgCitation('1121-1', 133), pcgCitation('1131-1', 149)]) if (!sources.some((o) => o.label === s.label)) sources.push(s)
   const booked = invoiceChoice === 'withhold' || choice === 'withhold' || choice === 'artist' || choice === 'sports'
   const base = {

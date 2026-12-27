@@ -10,8 +10,9 @@ import * as Agirc_arrco_32 from '@kledg/law/Agirc_arrco_32'
 import * as Agirc_arrco_35 from '@kledg/law/Agirc_arrco_35'
 import * as Agirc_arrco_37 from '@kledg/law/Agirc_arrco_37'
 import * as Agirc_arrco_circulaire_fiche_4 from '@kledg/law/Agirc_arrco_circulaire_fiche_4'
-import { cents, date, money, textInForce, type Decimal } from '@kledg/law/valeurs'
+import { cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { textSources, type TextSource } from '@/lib/law/text-source'
+import { percentOf4 } from '@/lib/law/numbers'
 
 export interface ComplementaryPensionShare {
   tranche1Cents: number
@@ -47,7 +48,6 @@ export interface ComplementaryPension {
 const ANI_2017 = 'Accord national interprofessionnel du 17 novembre 2017 relatif au régime AGIRC-ARRCO de retraite complémentaire'
 
 /** A rate as a percentage cut to four decimals: 0,0055 gives 0.55. */
-const percent = (d: Decimal): number => Number((d.num * BigInt(1_000_000)) / d.den) / 10_000
 
 /** The AGIRC-ARRCO contributions of a pay of `grossCents` under the ceiling of the period `ceilingCents`; null when the texts are not held on `asOf` (before 2019). */
 export function complementaryPension(asOf: string, grossCents: number, ceilingCents: number, executive: boolean): ComplementaryPension | null {
@@ -70,12 +70,12 @@ export function complementaryPension(asOf: string, grossCents: number, ceilingCe
     apecCents: cents(m.apec),
   })
   const rateShare = (s: 'employeur' | 'salarie'): ComplementaryPensionRateShare => ({
-    tranche1Percent: percent(rates.tranche1[s]),
-    tranche2Percent: percent(rates.tranche2[s]),
-    cegTranche1Percent: percent(rates.cegTranche1[s]),
-    cegTranche2Percent: percent(rates.cegTranche2[s]),
-    cetPercent: percent(rates.cet[s]),
-    apecPercent: percent(c.tauxApec[s]),
+    tranche1Percent: percentOf4(rates.tranche1[s]),
+    tranche2Percent: percentOf4(rates.tranche2[s]),
+    cegTranche1Percent: percentOf4(rates.cegTranche1[s]),
+    cegTranche2Percent: percentOf4(rates.cegTranche2[s]),
+    cetPercent: percentOf4(rates.cet[s]),
+    apecPercent: percentOf4(c.tauxApec[s]),
   })
   return {
     tranche1BaseCents: cents(c.assietteTranche1),
@@ -83,7 +83,7 @@ export function complementaryPension(asOf: string, grossCents: number, ceilingCe
     employer: share(c.employeur),
     employee: share(c.salarie),
     rates: { employer: rateShare('employeur'), employee: rateShare('salarie') },
-    generalReductionPercent: percent(c.tauxEmployeurTranche1),
+    generalReductionPercent: percentOf4(c.tauxEmployeurTranche1),
     version: scheme.version,
     sources: textSources(asOf, [
       [`${ANI_2017}, art. 32`, Agirc_arrco_32],

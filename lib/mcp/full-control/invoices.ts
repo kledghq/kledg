@@ -30,30 +30,30 @@ import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { companyLock, invoiceTarget } from './fingerprint'
 import { cancelInvoiceWriteOff, previewInvoiceWriteOff, writeOffInvoice, type WriteOffPreview } from '@/lib/invoices/write-off-invoice.service'
 import { WRITE_OFF_EVENTS } from '@/lib/invoices/write-off'
-import { Evenement } from '@kledg/law/Cgi_272'
-import { recuperationTaxeImpaye } from '@kledg/law/Ordonnance_2025_1247_49'
-import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
-import { factureDeVente } from '@kledg/law/Pcg_1214_41'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
-import { perteSurCreance } from '@kledg/law/Pcg_1221_65'
-import { compteDeLaPerte } from '@kledg/law/Pcg_1221_67'
+import * as Cgi_272 from '@kledg/law/Cgi_272'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Pcg_1214_40 from '@kledg/law/Pcg_1214_40'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1221_65 from '@kledg/law/Pcg_1221_65'
+import * as Pcg_1221_67 from '@kledg/law/Pcg_1221_67'
 import { date, money, optional, UNIT } from '@kledg/law/valeurs'
 import { pcgCitation } from '@/lib/accounting/pcg-labels'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-40, 1214-41, 1214-44, 1221-65). */
-const DEPOSIT_SALE = String(factureDeVente({}).compteDesAvancesRecues)
-const DEPOSIT_PURCHASE = String(factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)
+const DEPOSIT_SALE = String(Pcg_1214_41.factureDeVente({}).compteDesAvancesRecues)
+const DEPOSIT_PURCHASE = String(Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)
 const COLLECTED_VAT = (() => {
-  const accounts = compteDeTaxe({ taxeIn: Taxe.Collectee(UNIT) })
+  const accounts = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.Collectee(UNIT) })
   return String(optional(accounts.subdivision) ?? accounts.compte)
 })()
-const badDebt = (currentYear: boolean) => optional(perteSurCreance({ caractereHabituelIn: true, creanceDeLExerciceIn: currentYear }).subdivision)?.toString() ?? ''
+const badDebt = (currentYear: boolean) => optional(Pcg_1221_65.perteSurCreance({ caractereHabituelIn: true, creanceDeLExerciceIn: currentYear }).subdivision)?.toString() ?? ''
 const BAD_DEBT_CURRENT = badDebt(true)
 const BAD_DEBT_EARLIER = badDebt(false)
 const BAD_DEBT_ARTICLE = pcgCitation('1221-65', 177).label
 // A loss that is not habitual and exceptional by its nature: PCG art. 1221-65 then 1221-67
-const BAD_DEBT_EXCEPTIONAL = optional(compteDeLaPerte({ caractereHabituelIn: false, exceptionnelleIn: true, creanceDeLExerciceIn: true }).compte)?.toString() ?? ''
+const BAD_DEBT_EXCEPTIONAL = optional(Pcg_1221_67.compteDeLaPerte({ caractereHabituelIn: false, exceptionnelleIn: true, creanceDeLExerciceIn: true }).compte)?.toString() ?? ''
 
 const input = {
   direction: z.enum(['SALE', 'PURCHASE']).describe('SALE: invoice issued to a customer (journal VE); PURCHASE: invoice received from a supplier (journal AC).'),
@@ -308,7 +308,7 @@ function writeOffInEuros(plan: WriteOffPreview) {
 /** A late payment alone: whether @kledg/law gives the VAT back, even with the invoice corrected (Ordonnance_2025_1247_49.recuperationTaxeImpaye: CGI art. 272, 1 until 2026, CIBS art. L214-14 from 2027). */
 const LATE_PAYMENT_TEXT = (() => {
   const dateAppreciationIn = date(lawToday())
-  const r = recuperationTaxeImpaye({ dateAppreciationIn, evenementIn: Evenement.SimpleImpaye(UNIT), factureRectifieeIn: true, accordDesPartiesIn: false, constatDuJugeIn: false, taxeIn: money(0) })
+  const r = Ordonnance_2025_1247_49.recuperationTaxeImpaye({ dateAppreciationIn, evenementIn: Cgi_272.Evenement.SimpleImpaye(UNIT), factureRectifieeIn: true, accordDesPartiesIn: false, constatDuJugeIn: false, taxeIn: money(0) })
   if (r.code.tag === 'AucunCode') throw new Error(`régularisation de la TVA des créances impayées: aucune règle de @kledg/law au ${lawToday()}`)
   return r.recuperable
 })()

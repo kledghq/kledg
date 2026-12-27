@@ -31,9 +31,9 @@ import { SIZE_LABELS } from '@/lib/approval/size'
 import { STAKE_THRESHOLDS, stakeOutcome } from '@/lib/approval/stakes'
 import { legalReserveRule } from '@/components/features/accounting/legal-reserve-copy'
 import { formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
-import * as D123_200 from '@kledg/law/Ccom_d123_200'
-import * as L123_16 from '@kledg/law/Ccom_l123_16'
-import * as L123_16_1 from '@kledg/law/Ccom_l123_16_1'
+import * as Ccom_d123_200 from '@kledg/law/Ccom_d123_200'
+import * as Ccom_l123_16 from '@kledg/law/Ccom_l123_16'
+import * as Ccom_l123_16_1 from '@kledg/law/Ccom_l123_16_1'
 import { absent, cents, date, int, integer, money, optional, present, textInForce, UNIT } from '@kledg/law/valeurs'
 import { decisionDay, priorDividendsRule, saQuorums, sarlAmendmentRule, sarlSecondConsultationHint, sarlWrittenConsultationHint } from './approval-law-copy'
 
@@ -103,26 +103,26 @@ function PaymentDelaysSummary({ delays }: { delays: PaymentDelaysView }) {
  */
 function sizeRuleHelp(openedOn: string): string {
   const day = date(openedOn)
-  if (!textInForce(D123_200, openedOn) || !textInForce(L123_16, openedOn)) return 'Seuils de taille du Code de commerce (art. L123-16, D123-200) non disponibles dans @kledg/law pour cet exercice.'
-  const thresholds = D123_200.seuils({ dateAppreciationIn: day })
+  if (!textInForce(Ccom_d123_200, openedOn) || !textInForce(Ccom_l123_16, openedOn)) return 'Seuils de taille du Code de commerce (art. L123-16, D123-200) non disponibles dans @kledg/law pour cet exercice.'
+  const thresholds = Ccom_d123_200.seuils({ dateAppreciationIn: day })
   const micro = thresholds.micro
-  const exercice = (totalAssetsCents: number, revenueCents: number, employees: number): L123_16_1.Exercice => ({ totalBilan: money(totalAssetsCents), chiffreAffaires: money(revenueCents), salaries: integer(employees), dureeMois: integer(12) })
+  const exercice = (totalAssetsCents: number, revenueCents: number, employees: number): Ccom_l123_16_1.Exercice => ({ totalBilan: money(totalAssetsCents), chiffreAffaires: money(revenueCents), salaries: integer(employees), dureeMois: integer(12) })
   const zero = exercice(0, 0, 0)
   const above = (count: number) =>
     exercice(count >= 2 ? cents(micro.totalBilan) + 100 : 0, count >= 1 ? cents(micro.chiffreAffaires) + 100 : 0, count >= 3 ? int(micro.salaries) + 1 : 0)
-  const category = (exerciceIn: L123_16_1.Exercice, previous: L123_16_1.Exercice | null) =>
-    L123_16.categorieEntreprise({ dateAppreciationIn: day, exerciceIn, exercicePrecedentIn: previous === null ? absent : present(previous), categorieAnterieureIn: L123_16.Categorie.Micro(UNIT) })
+  const category = (exerciceIn: Ccom_l123_16_1.Exercice, previous: Ccom_l123_16_1.Exercice | null) =>
+    Ccom_l123_16.categorieEntreprise({ dateAppreciationIn: day, exerciceIn, exercicePrecedentIn: previous === null ? absent : present(previous), categorieAnterieureIn: Ccom_l123_16.Categorie.Micro(UNIT) })
   const needed = [1, 2, 3].find((count) => category(above(count), null).categorieDeLExercice.tag !== 'Micro')
   const consecutive = category(above(3), zero).categorie.tag === 'Micro' && category(above(3), above(3)).categorie.tag !== 'Micro'
   const count = needed === undefined ? 'Les' : `${['Un', 'Deux', 'Trois'][needed - 1]} des`
-  const set = (t: D123_200.Seuil) => `bilan ${formatEuros(cents(t.totalBilan))}, chiffre d'affaires ${formatEuros(cents(t.chiffreAffaires))}, ${t.salaries} salariés`
+  const set = (t: Ccom_d123_200.Seuil) => `bilan ${formatEuros(cents(t.totalBilan))}, chiffre d'affaires ${formatEuros(cents(t.chiffreAffaires))}, ${t.salaries} salariés`
   const medium = optional(thresholds.moyenne)
   const sets = [`micro\u00a0: ${set(micro)}`, `petite\u00a0: ${set(thresholds.petite)}`, medium ? `moyenne\u00a0: ${set(medium)}` : null].filter(Boolean).join('\u00a0; ')
   const texts = (
     [
-      ['Code de commerce, art. L123-16', L123_16],
-      ['Code de commerce, art. L123-16-1', L123_16_1],
-      ['Code de commerce, art. D123-200', D123_200],
+      ['Code de commerce, art. L123-16', Ccom_l123_16],
+      ['Code de commerce, art. L123-16-1', Ccom_l123_16_1],
+      ['Code de commerce, art. D123-200', Ccom_d123_200],
     ] as const
   )
     .filter(([, module]) => textInForce(module, openedOn))

@@ -13,8 +13,8 @@
  * client-safe.
  */
 
-import * as Cvae1329def from '@kledg/law/Cvae1329def_declaration'
-import * as Cvae1329ac from '@kledg/law/Cvae1329ac_releve'
+import * as Cvae1329def_declaration from '@kledg/law/Cvae1329def_declaration'
+import * as Cvae1329ac_releve from '@kledg/law/Cvae1329ac_releve'
 import { int, money, optional, percentOf, type Decimal } from '@kledg/law/valeurs'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
@@ -30,9 +30,9 @@ export interface CvaeFormBox {
   kind: 'amount' | 'rate' | 'checkbox' | 'reserved'
 }
 
-type DefBox = Cvae1329def.CasesDeLaDeclaration['cases'][number]['caseDuFormulaire']['tag']
-type AcBox = Cvae1329ac.CasesDuReleve['cases'][number]['caseDuFormulaire']['tag']
-type LawNature = Cvae1329def.CasesDeLaDeclaration['cases'][number]['nature']['tag']
+type DefBox = Cvae1329def_declaration.CasesDeLaDeclaration['cases'][number]['caseDuFormulaire']['tag']
+type AcBox = Cvae1329ac_releve.CasesDuReleve['cases'][number]['caseDuFormulaire']['tag']
+type LawNature = Cvae1329def_declaration.CasesDeLaDeclaration['cases'][number]['nature']['tag']
 
 /** What a box holds, from its `nature` in @kledg/law; the frais de gestion boxes are shaded like a cadre réservé. */
 const KIND_OF_NATURE: Record<LawNature, CvaeFormBox['kind']> = { Montant: 'amount', Taux: 'rate', CaseACocher: 'checkbox', CadreReserve: 'reserved', FraisDeGestion: 'reserved' }
@@ -51,7 +51,7 @@ const contributionRateOf = (c: WordingContext): string => {
   return c.contributionRate
 }
 
-// LAW-IN-KLEDG: the wording printed on each box of the 1329-DEF-SD (2024, 2025) and of the relevé 1329-AC-SD (2025, 2026), quoted from the forms, keyed by the letter of @kledg/law (the modules give no labels); which boxes a millésime has, their line and nature come from the law (casesDeLaDeclaration, casesDuReleve)
+// LABELS: the wording printed on each box of the 1329-DEF-SD (2024, 2025) and of the relevé 1329-AC-SD (2025, 2026), quoted from the forms, keyed by the letter of @kledg/law (the modules give no labels); which boxes a millésime has, their line and nature come from the law (casesDeLaDeclaration, casesDuReleve)
 const CA_WORDING = {
   A1: 'Montant du CA de la période de référence',
   A2: 'Montant du CA réel si la période de référence est différente de 12 mois',
@@ -135,8 +135,8 @@ function printedRates(form: CvaeForm, millesime: number): { chamber: string; con
   }
   const law =
     form === '1329-DEF'
-      ? Cvae1329def.liquidation({ ...common, millesimeIn: millesimeIn(Cvae1329def, millesime, '1329-DEF-SD'), acomptesCvaeIn: nil, acomptesTaxeAdditionnelleIn: nil, acompteContributionComplementaireIn: nil, caseJ0In: false })
-      : Cvae1329ac.releveDAcompte({ ...common, millesimeIn: millesimeIn(Cvae1329ac, millesime, '1329-AC-SD'), acompteDeSeptembreIn: false, augmentationIn: nil, diminutionIn: nil, caseM0In: false })
+      ? Cvae1329def_declaration.liquidation({ ...common, millesimeIn: millesimeIn(Cvae1329def_declaration, millesime, '1329-DEF-SD'), acomptesCvaeIn: nil, acomptesTaxeAdditionnelleIn: nil, acompteContributionComplementaireIn: nil, caseJ0In: false })
+      : Cvae1329ac_releve.releveDAcompte({ ...common, millesimeIn: millesimeIn(Cvae1329ac_releve, millesime, '1329-AC-SD'), acompteDeSeptembreIn: false, augmentationIn: nil, diminutionIn: nil, caseM0In: false })
   const contribution = optional(law.tauxContributionComplementaire)
   return { chamber: printedRate(law.tauxTaxeAdditionnelle), contribution: contribution === null ? null : printedRate(contribution) }
 }
@@ -146,8 +146,8 @@ function boxesOfMillesime(form: CvaeForm, millesime: number): CvaeFormBox[] {
   const rates = printedRates(form, millesime)
   const cases =
     form === '1329-DEF'
-      ? Cvae1329def.casesDeLaDeclaration({ millesimeIn: millesimeIn(Cvae1329def, millesime, '1329-DEF-SD') }).cases
-      : Cvae1329ac.casesDuReleve({ millesimeIn: millesimeIn(Cvae1329ac, millesime, '1329-AC-SD') }).cases
+      ? Cvae1329def_declaration.casesDeLaDeclaration({ millesimeIn: millesimeIn(Cvae1329def_declaration, millesime, '1329-DEF-SD') }).cases
+      : Cvae1329ac_releve.casesDuReleve({ millesimeIn: millesimeIn(Cvae1329ac_releve, millesime, '1329-AC-SD') }).cases
   const wording: Record<string, Wording> = form === '1329-DEF' ? DEF_WORDING : AC_WORDING
   // The contribution complémentaire is on the form when its first box holds an amount (L1 of the 1329-DEF, O of the 1329-AC)
   const contributionBox = form === '1329-DEF' ? 'L1' : 'O'
@@ -166,7 +166,7 @@ function boxesOfMillesime(form: CvaeForm, millesime: number): CvaeFormBox[] {
   })
 }
 
-const MODULES = { '1329-DEF': Cvae1329def, '1329-AC': Cvae1329ac } as const satisfies Record<CvaeForm, unknown>
+const MODULES = { '1329-DEF': Cvae1329def_declaration, '1329-AC': Cvae1329ac_releve } as const satisfies Record<CvaeForm, unknown>
 
 const cache = new Map<string, CvaeFormBox[] | null>()
 

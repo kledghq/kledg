@@ -29,21 +29,21 @@
  * returns of the years already booked do not change.
  */
 
-import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { UNIT } from '@kledg/law/valeurs'
 import { chartAccount, currentChartDay, listed, subdivisionIn, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
 import { EU_MEMBER_STATES } from './oss'
 
 export type SelfAssessedKind = 'intraCommunity' | 'foreignServices' | 'domestic' | 'imports' | 'art2831'
 
-const intraCommunity = listed(compteDeTaxe({ taxeIn: Taxe.DueIntracommunautaire(UNIT) }).compte)
-const payable = compteDeTaxe({ taxeIn: Taxe.AutoliquideeAPayer(UNIT) })
+const intraCommunity = listed(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.DueIntracommunautaire(UNIT) }).compte)
+const payable = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.AutoliquideeAPayer(UNIT) })
 
 /** A sub-account of 4457 Kledg opens, checked against art. 1131-1 (`Pcg_1131_1.compteDivisionnaire`). */
 function payableSubAccount(digit: string, label: string): ChartAccountRef {
   const code = `${payable.compte}${digit}`
-  const account = compteDivisionnaire(subdivisionIn(code, currentChartDay()))
+  const account = Pcg_1131_1.compteDivisionnaire(subdivisionIn(code, currentChartDay()))
   if (!payable.sousCompteAOuvrir || !account.applicable || account.dansLaListe || !account.subdivisionAdmise) throw new Error(`${code} is not a sub-account of ${payable.compte} to open`)
   return { code, label }
 }

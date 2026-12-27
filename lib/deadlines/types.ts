@@ -3,6 +3,8 @@
  * engine, the API, the dashboard widget and the Échéances page. Types only.
  */
 
+import type { TextSource } from '@/lib/law/text-source'
+
 export const DEADLINE_CATEGORIES = ['tva', 'is', 'liasse', 'cfe', 'cvae', 'paie', 'salaires', 'formation', 'juridique', 'dividendes', 'facturation', 'comptabilite', 'immobilier', 'taxes'] as const
 export type DeadlineCategory = (typeof DEADLINE_CATEGORIES)[number]
 
@@ -24,11 +26,7 @@ export const DEADLINE_CATEGORY_LABELS: Record<DeadlineCategory, string> = {
 }
 
 /** An official text a rule comes from. */
-export interface DeadlineSource {
-  /** "CGI, art. 1668", "BOI-IS-DECLA-20-10-10", "impots.gouv.fr"... */
-  label: string
-  url: string
-}
+export type DeadlineSource = TextSource
 
 /** A rule of the calendar: where a family of deadlines comes from. */
 export interface DeadlineRule {

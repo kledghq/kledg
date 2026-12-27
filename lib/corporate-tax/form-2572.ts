@@ -48,15 +48,16 @@
  * notice https://www.impots.gouv.fr/sites/default/files/formulaires/2572-sd/2026/2572-sd_5286.pdf.
  */
 
-import * as Cgi1668d from '@kledg/law/Cgi_1668_d'
-import * as Cgi234quindecies from '@kledg/law/Cgi_234_quindecies'
-import * as Solde2572 from '@kledg/law/Solde2572_releve'
-import { LigneDuReleve } from '@kledg/law/Solde2572_releve_types'
+import * as Cgi_1668_d from '@kledg/law/Cgi_1668_d'
+import * as Cgi_234_quindecies from '@kledg/law/Cgi_234_quindecies'
+import * as Solde2572_releve from '@kledg/law/Solde2572_releve'
+import * as Solde2572_releve_types from '@kledg/law/Solde2572_releve_types'
 import { UNIT, cents, date, decimal, isoDate, money, optional, percentOf, textInForce } from '@kledg/law/valeurs'
 import { formatBp } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
-import { corporateTaxRates, LawInputError, LawNotHeldError, socialContributionRateBp } from './rules'
+import { corporateTaxRates, socialContributionRateBp } from './rules'
+import { LawInputError, LawNotHeldError } from '@/lib/law/held'
 
 
 export interface Balance2572Input {
@@ -119,12 +120,12 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
   const socialPaidCents = Math.min(Math.max(input.socialContributionInstalmentsPaidCents ?? 0, 0), Math.max(input.acomptesPaidCents, 0))
   const rentalInstalmentCents = Math.min(Math.max(input.rentalContributionInstalmentPaidCents ?? 0, 0), Math.max(input.acomptesPaidCents, 0) - socialPaidCents)
   const social =
-    textInForce(Cgi1668d, input.closingDate) === null
+    textInForce(Cgi_1668_d, input.closingDate) === null
       ? null
-      : Cgi1668d.soldeDeLaContribution({ dateAppreciationIn: date(input.closingDate), contributionIn: money(Math.max(input.socialContributionCents ?? 0, 0)), versementsAnticipesPayesIn: money(socialPaidCents) })
+      : Cgi_1668_d.soldeDeLaContribution({ dateAppreciationIn: date(input.closingDate), contributionIn: money(Math.max(input.socialContributionCents ?? 0, 0)), versementsAnticipesPayesIn: money(socialPaidCents) })
   const exceptional = input.exceptional ?? null
   // The form of the filing year, else the nearest millésime held (`published` false): its relevé comes out during that year
-  const choice = nearestHeldMillesime(input.filingYear, (millesime) => holdsMillesime(Solde2572, millesime))
+  const choice = nearestHeldMillesime(input.filingYear, (millesime) => holdsMillesime(Solde2572_releve, millesime))
   if (!choice) return null
   const pos = (c: number | undefined, name: string) => money(Math.max(c ?? 0, 0), name)
   const common = {
@@ -160,9 +161,9 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
     assietteCtmIn: money(0),
     versementAnticipeCtmIn: money(0),
   }
-  const args = { ...common, ...cadreV, millesimeIn: millesimeIn(Solde2572, choice.millesime, '2572-SD') }
-  const r = Solde2572.releveDeSolde(args)
-  const l = Solde2572.lignesComplementaires({ ...args, ...extra, chiffreDAffairesCesIn: withCadreV ? pos(exceptional?.turnoverCents, 'exceptionalTurnoverCents') : money(0), chiffreDAffairesCtmIn: money(0) })
+  const args = { ...common, ...cadreV, millesimeIn: millesimeIn(Solde2572_releve, choice.millesime, '2572-SD') }
+  const r = Solde2572_releve.releveDeSolde(args)
+  const l = Solde2572_releve.lignesComplementaires({ ...args, ...extra, chiffreDAffairesCesIn: withCadreV ? pos(exceptional?.turnoverCents, 'exceptionalTurnoverCents') : money(0), chiffreDAffairesCtmIn: money(0) })
   // The lines of cadre V, absent on the 2025 form
   const cadreVLines = { vA01: optional(l.vA01), vA04: optional(r.vA04), vA07: optional(l.vA07), caseA0: optional(r.caseA0), caseA3: optional(r.caseA3) }
   const v = cadreVLines.vA01 !== null && cadreVLines.vA04 !== null && cadreVLines.vA07 !== null && cadreVLines.caseA0 !== null && cadreVLines.caseA3 !== null ? { vA01: cadreVLines.vA01, vA04: cadreVLines.vA04, vA07: cadreVLines.vA07, caseA0: cadreVLines.caseA0, caseA3: cadreVLines.caseA3 } : null
@@ -170,12 +171,12 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
   // The rates the lines cite, those of the closing day (CGI art. 219, I; 235 ter ZC; 234 quindecies)
   const rates = corporateTaxRates(input.closingDate)
   const socialBp = socialContributionRateBp(input.closingDate)
-  const rental = Cgi234quindecies.contribution({ dateAppreciationIn: date(input.closingDate), baseIn: money(Math.max(input.rentalIncomeCents ?? 0, 0)) })
+  const rental = Cgi_234_quindecies.contribution({ dateAppreciationIn: date(input.closingDate), baseIn: money(Math.max(input.rentalIncomeCents ?? 0, 0)) })
   if (!rental.applicable) throw new LawNotHeldError('la contribution sur les revenus locatifs (CGI, art. 234 quindecies)', input.closingDate)
   const rentalPercent = percentOf(rental.taux)
   // The code the millésime prints for a line (`codeDeLaLigne`): the 2572-SD 2025 has one more line in II-A and in II-C
   const millesime = choice.millesime
-  const code = (line: Line2572) => Solde2572.codeDeLaLigne({ millesimeIn: millesimeIn(Solde2572, millesime, '2572-SD'), ligneIn: LigneDuReleve[`R${line}`](UNIT) }).code.tag.replace(/^(IV|III|II|I)([A-D])(\d\d)$/, '$1-$2$3')
+  const code = (line: Line2572) => Solde2572_releve.codeDeLaLigne({ millesimeIn: millesimeIn(Solde2572_releve, millesime, '2572-SD'), ligneIn: Solde2572_releve_types.LigneDuReleve[`R${line}`](UNIT) }).code.tag.replace(/^(IV|III|II|I)([A-D])(\d\d)$/, '$1-$2$3')
   const lines: Balance2572Line[] = [
     { code: code('IA01'), label: `Impôt au taux normal de ${formatBp(rates.normalBp)}`, euros: euros(r.iA01) },
     { code: code('IA02'), label: `Impôt au taux réduit de ${formatBp(rates.reducedBp)}`, euros: euros(r.iA02) },

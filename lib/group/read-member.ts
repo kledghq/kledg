@@ -11,7 +11,7 @@
 
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { comptesCourants } from '@kledg/law/Pcg_1214_45'
+import * as Pcg_1214_45 from '@kledg/law/Pcg_1214_45'
 import { isCashAccount } from '@/lib/dashboard/cash-accounts'
 import { ledgerCashByMonth, type CashPoint } from '@/lib/dashboard/ledger-cash'
 import { IS_CLOSING } from '@/lib/reports/ledger/aggregate'
@@ -81,7 +81,7 @@ export async function readMemberBooks(companyId: string, fiscalYear: MemberFisca
 }
 
 /** Accounts read for intragroup balances, and their category. */
-const CURRENT_ACCOUNTS = comptesCourants({})
+const CURRENT_ACCOUNTS = Pcg_1214_45.comptesCourants({})
 const BALANCE_CATEGORIES: Array<[string, FlowCategory]> = [
   ['401', 'trade'],
   ['403', 'trade'],

@@ -16,7 +16,7 @@
  * Every query is scoped by the company.
  */
 
-import * as CibsL23321 from '@kledg/law/Cibs_l233_21'
+import * as Cibs_l233_21 from '@kledg/law/Cibs_l233_21'
 import { date, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { calendarDayOf } from '@/lib/utils/date'
@@ -52,7 +52,7 @@ interface CompanyVat {
  * 293 E has no rule in @kledg/law.
  */
 function franchiseDeductsNothing(day: string): boolean {
-  if (textInForce(CibsL23321, day)) return CibsL23321.operationFranchisee({ dateAppreciationIn: date(day), soumiseALaFranchiseFrancaiseIn: true }).exonerationDerogatoire
+  if (textInForce(Cibs_l233_21, day)) return Cibs_l233_21.operationFranchisee({ dateAppreciationIn: date(day), soumiseALaFranchiseFrancaiseIn: true }).exonerationDerogatoire
   // LAW-MISSING: no deduction under the franchise before 2027, CGI art. 293 E, I ("ne peuvent opérer aucune déduction de la taxe sur la valeur ajoutée")
   return true
 }

@@ -4,7 +4,7 @@
  * the supplier's for the purchases from it (`paymentSector`, none by
  * default). Computed by the Catala rule `Ccom_l441_11.delaiSectoriel` of
  * @kledg/law with the version in force on the issue day
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048639492,
+ * (`Ccom_l441_11`,
  * from 2027-01-01 LEGIARTI000053151438). Server only: client components
  * use the local copy in lib/reports/third-parties/payment-terms.ts.
  *

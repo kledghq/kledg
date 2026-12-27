@@ -26,7 +26,7 @@ import * as Decret_2025_1228_1 from '@kledg/law/Decret_2025_1228_1'
 import * as Arrete_2026_05_22_126589_1 from '@kledg/law/Arrete_2026_05_22_126589_1'
 import * as Decret_2026_1082_1 from '@kledg/law/Decret_2026_1082_1'
 import * as Travail_l3242_1 from '@kledg/law/Travail_l3242_1'
-import { cents, date, isoDate, type Versioned } from '@kledg/law/valeurs'
+import { cents, date, isoDate, type Versioned, decimalOf } from '@kledg/law/valeurs'
 import { textSource, type TextSource } from '@/lib/law/text-source'
 
 interface SmicText {
@@ -94,7 +94,7 @@ export function minimumWage(asOf: string, mayotte = false): MinimumWage | null {
   return {
     hourlyCents: cents(r.montantHoraire),
     monthlyCents: r.mensuelConnu ? cents(r.montantMensuel) : null,
-    monthlyHours: r.mensuelConnu ? Number(r.heuresMensuelles.num) / Number(r.heuresMensuelles.den) : null,
+    monthlyHours: r.mensuelConnu ? decimalOf(r.heuresMensuelles) : null,
     effectiveFrom: isoDate(r.dateEffet),
     text: t.label,
     version: Object.keys(t.module.versions)[0] ?? t.label,

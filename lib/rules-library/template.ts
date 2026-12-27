@@ -17,29 +17,29 @@
  * balances the entry on the bank account of the transaction.
  */
 
-import * as CibsL21131 from '@kledg/law/Cibs_l211_31'
-import * as CibsL2155 from '@kledg/law/Cibs_l215_5'
-import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
-import { date, UNIT, type Decimal, optional } from '@kledg/law/valeurs'
-import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Cibs_l211_31 from '@kledg/law/Cibs_l211_31'
+import * as Cibs_l215_5 from '@kledg/law/Cibs_l215_5'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, UNIT, optional } from '@kledg/law/valeurs'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { accountNumberIn, listLabel } from '@/lib/accounting/pcg-labels'
 import { z } from 'zod'
 import { accountCode } from '@/lib/api/zod-fields'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
+import { bpCut } from '@/lib/law/numbers'
 
 /** A Catala rate in basis points (0.2 is 2000). */
-const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
 
 /**
  * The mainland normal and intermediate VAT rates of `day` in percent, with
  * the article of the normal rate, or null on a day no rule is held for.
  */
 function mainlandRates(asOf: string): { normal: number; intermediate: number; normalArticle: string } | null {
-  const r = Tva.niveauxDeTaux({ dateAppreciationIn: date(asOf), territoireIn: Tva.TerritoireDesTaux.Metropole(UNIT) })
+  const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: date(asOf), territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const intermediate = optional(r.intermediaire)
   if (r.code.tag === 'AucunCode' || intermediate === null) return null
-  return { normal: bp(r.normal) / 100, intermediate: bp(intermediate) / 100, normalArticle: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L213-151' : 'CGI, art. 278' }
+  return { normal: bpCut(r.normal) / 100, intermediate: bpCut(intermediate) / 100, normalArticle: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L213-151' : 'CGI, art. 278' }
 }
 
 /**
@@ -66,15 +66,15 @@ export function normalRateArticle(asOf: string = new Date().toISOString().slice(
  * null when no rule makes the customer liable that day.
  */
 function serviceReverseChargeArticles(asOf: string): string[] | null {
-  const r = Tva.redevableFournisseurNonEtabli({ dateAppreciationIn: date(asOf), operationIn: Tva.OperationFournieDeLEtranger.PrestationDeServices(UNIT), destinataireIn: CibsL2155.Destinataire.Assujetti(UNIT), destinataireIdentifieEnFranceIn: true })
+  const r = Ordonnance_2025_1247_49.redevableFournisseurNonEtabli({ dateAppreciationIn: date(asOf), operationIn: Ordonnance_2025_1247_49.OperationFournieDeLEtranger.PrestationDeServices(UNIT), destinataireIn: Cibs_l215_5.Destinataire.Assujetti(UNIT), destinataireIdentifieEnFranceIn: true })
   if (r.code.tag === 'AucunCode' || !r.destinataireRedevable) return null
   return r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? ['CIBS, art. L215-5', 'CIBS, art. L215-4'] : ['CGI, art. 283, 2']
 }
 
 /** A service supplied to a taxable customer whose seat is in France is located in France on `asOf` (CGI art. 259, 1°; CIBS art. L211-92 from 2027); null on a day no rule is held for. */
 function b2bServiceInFrance(asOf: string): boolean | null {
-  const I = CibsL21131.Implantation
-  const r = Tva.lieuPrestationAUnAssujetti({ dateAppreciationIn: date(asOf), siegeIn: I.SurLeTerritoireDeTaxation(UNIT), etablissementStableIn: I.Aucune(UNIT), residenceSurLeTerritoireIn: false })
+  const I = Cibs_l211_31.Implantation
+  const r = Ordonnance_2025_1247_49.lieuPrestationAUnAssujetti({ dateAppreciationIn: date(asOf), siegeIn: I.SurLeTerritoireDeTaxation(UNIT), etablissementStableIn: I.Aucune(UNIT), residenceSurLeTerritoireIn: false })
   return r.code.tag === 'AucunCode' ? null : r.situeEnFrance
 }
 
@@ -92,7 +92,7 @@ export function frenchPercent(rate: number): string {
 
 /** The subdivision of the list for a VAT movement (Pcg_1214_44.compteDeTaxe of @kledg/law, PCG art. 1214-44 and 1121-1). */
 function vatSubdivision(kind: 'DeductibleSurAutresBiensEtServices' | 'Collectee'): string {
-  const subdivision = optional(compteDeTaxe({ taxeIn: Taxe[kind](UNIT) }).subdivision)
+  const subdivision = optional(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe[kind](UNIT) }).subdivision)
   if (subdivision === null) throw new Error(`PCG art. 1214-44 names no subdivision for ${kind}`)
   return String(subdivision)
 }
@@ -107,7 +107,7 @@ function vatSubdivision(kind: 'DeductibleSurAutresBiensEtServices' | 'Collectee'
 export const TEMPLATE_VAT_ACCOUNTS = {
   deductible: vatSubdivision('DeductibleSurAutresBiensEtServices'),
   collected: vatSubdivision('Collectee'),
-  intraCommunityDue: String(compteDeTaxe({ taxeIn: Taxe.DueIntracommunautaire(UNIT) }).compte),
+  intraCommunityDue: String(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.DueIntracommunautaire(UNIT) }).compte),
   foreignServicesDue: SELF_ASSESSED_DUE_ACCOUNTS.foreignServices.code,
 } as const
 
@@ -116,7 +116,7 @@ const PCG_LIST_DAY = '2025-01-01'
 
 /** An account of the list of PCG art. 1121-1 and its label there (Pcg_1121_1.compteDuPlan of @kledg/law); throws when it is not in the list. */
 export function pcgListAccount(code: string): { code: string; label: string } {
-  const account = compteDuPlan({ dateAppreciationIn: date(PCG_LIST_DAY), numeroIn: accountNumberIn(code) })
+  const account = Pcg_1121_1.compteDuPlan({ dateAppreciationIn: date(PCG_LIST_DAY), numeroIn: accountNumberIn(code) })
   const label = listLabel(code)
   if (!account.applicable || !account.dansLaListe || label === null) throw new Error(`${code} is not in the list of PCG art. 1121-1`)
   return { code, label }
@@ -333,8 +333,8 @@ const EXEMPTION_PROVISIONS: Record<VatExemptOperation['kind'], { cgi: string; ci
 }
 
 /** The operation of Ordonnance_2025_1247_49.exoneration for an exempt operation of the templates. */
-function exemptOperation(operation: VatExemptOperation): Tva.OperationExoneree {
-  const O = Tva.OperationExoneree
+function exemptOperation(operation: VatExemptOperation): Ordonnance_2025_1247_49.OperationExoneree {
+  const O = Ordonnance_2025_1247_49.OperationExoneree
   switch (operation.kind) {
     case 'credit':
       return O.Credit(UNIT)
@@ -353,7 +353,7 @@ function exemptOperation(operation: VatExemptOperation): Tva.OperationExoneree {
 
 /** Whether an operation is exempt on `asOf` and under which provision (Ordonnance_2025_1247_49.exoneration); null on a day no wording is held. */
 function exemptionOn(operation: VatExemptOperation, asOf: string): Exemption | null {
-  const r = Tva.exoneration({ dateAppreciationIn: date(asOf), operationIn: exemptOperation(operation) })
+  const r = Ordonnance_2025_1247_49.exoneration({ dateAppreciationIn: date(asOf), operationIn: exemptOperation(operation) })
   if (r.code.tag === 'AucunCode') return null
   const cibs = r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
   const p = EXEMPTION_PROVISIONS[operation.kind]

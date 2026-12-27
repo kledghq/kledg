@@ -21,7 +21,7 @@
  * the exercice brought to twelve months.
  */
 
-import { Preteur, type Pret } from '@kledg/law/Cgi_212'
+import * as Cgi_212 from '@kledg/law/Cgi_212'
 import { decimal, money, UNIT } from '@kledg/law/valeurs'
 import { loanInstalments } from '@/lib/loans/rules'
 import type { LenderLink, LoanKind, Repayment } from '@/lib/loans/law-missing'
@@ -153,9 +153,9 @@ export function withinBookedInterest(related: readonly RelatedLoanFigures[], boo
 }
 
 /** The loans as CGI art. 212, I reads them (`Cgi_212.Pret`; rates between 0 and 1). */
-export function lawRelatedLoans(related: readonly RelatedLoanFigures[]): Pret[] {
+export function lawRelatedLoans(related: readonly RelatedLoanFigures[]): Cgi_212.Pret[] {
   return related.map((l) => ({
-    preteur: l.lender === 'related' ? Preteur.EntrepriseLiee(UNIT) : Preteur.EntrepriseAssociee(UNIT),
+    preteur: l.lender === 'related' ? Cgi_212.Preteur.EntrepriseLiee(UNIT) : Cgi_212.Preteur.EntrepriseAssociee(UNIT),
     interetsServis: positiveMoney(l.interestPaidCents, 'interestPaidCents'),
     sommesMisesADisposition: positiveMoney(l.averageSumsCents, 'averageSumsCents'),
     fractionAnnee: decimal(l.yearFraction),

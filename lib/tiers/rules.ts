@@ -12,11 +12,11 @@
  *   supplier, revenue (class 7) for a customer.
  */
 
-import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
-import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1111_1 from '@kledg/law/Pcg_1111_1'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
-import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
-import { factureDeVente } from '@kledg/law/Pcg_1214_41'
+import * as Pcg_1214_40 from '@kledg/law/Pcg_1214_40'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { accountClassIn, classDigit, roleAccount } from '@/lib/accounting/pcg-labels'
 
@@ -49,8 +49,8 @@ export const TIERS_KIND_LABELS: Record<TiersKindValue, string> = { CUSTOMER: 'Cl
  * (PCG art. 1214-40).
  */
 export const DEFAULT_COLLECTIVE: Record<TiersKindValue, string> = {
-  CUSTOMER: String(factureDeVente({}).compteClient),
-  SUPPLIER: String(factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteFournisseur),
+  CUSTOMER: String(Pcg_1214_41.factureDeVente({}).compteClient),
+  SUPPLIER: String(Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.BiensOuServices(UNIT) }).compteFournisseur),
 }
 
 /** The calendar day in France, the day the list of accounts is read on when no date is given. */
@@ -67,7 +67,7 @@ function parisToday(): string {
  */
 export function collectivePrefixOf(kind: TiersKindValue, asOf: string = parisToday()): string | null {
   const day = date(asOf)
-  const heading = roleAccount(compteDuRole({ dateAppreciationIn: day, roleIn: kind === 'CUSTOMER' ? Role.Clients(UNIT) : Role.Fournisseurs(UNIT) }), () =>
+  const heading = roleAccount(Pcg_1121_1.compteDuRole({ dateAppreciationIn: day, roleIn: kind === 'CUSTOMER' ? Pcg_1121_1.Role.Clients(UNIT) : Pcg_1121_1.Role.Fournisseurs(UNIT) }), () =>
     Pcg2019_932_1.compteDuRole({ dateAppreciationIn: day, roleIn: kind === 'CUSTOMER' ? Pcg2019_932_1.Role.Clients(UNIT) : Pcg2019_932_1.Role.Fournisseurs(UNIT) }),
   )
   return heading ? heading.number : null
@@ -87,7 +87,7 @@ export function auxiliaryNumberError(value: string): string | null {
 /** Why an account code does not fit this kind of tiers, null when it does. */
 export function accountCodeError(kind: TiersKindValue, role: 'collective' | 'line', code: string, asOf?: string): string | null {
   // A class of the cadre comptable (PCG art. 1111-1, Pcg_1111_1.classeDeCompte)
-  const number = /^[0-9][0-9A-Z]{1,19}$/.test(code) ? { inFramework: classeDeCompte(accountClassIn(code)).dansLeCadreComptable, accountClass: classDigit(code) } : null
+  const number = /^[0-9][0-9A-Z]{1,19}$/.test(code) ? { inFramework: Pcg_1111_1.classeDeCompte(accountClassIn(code)).dansLeCadreComptable, accountClass: classDigit(code) } : null
   if (!number?.inFramework) return `Le compte ${code} n'est pas un numéro de compte valide.`
   if (role === 'collective') {
     const prefix = collectivePrefixOf(kind, asOf)

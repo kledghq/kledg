@@ -10,7 +10,7 @@ import * as Ccom_l223_27 from '@kledg/law/Ccom_l223_27'
 import * as Ccom_l225_96 from '@kledg/law/Ccom_l225_96'
 import * as Ccom_l225_98 from '@kledg/law/Ccom_l225_98'
 import { date, textInForce, int, money } from '@kledg/law/valeurs'
-import * as Cgi243Bis from '@kledg/law/Cgi_243_bis'
+import * as Cgi_243_bis from '@kledg/law/Cgi_243_bis'
 import { saMeetingIn, saMeetingVote, sarlOrdinaryAdopted, sarlStatutesAmendment } from '@/lib/approval/meeting-law'
 import { percentOf4 } from '@/lib/law/numbers'
 import { sarlFormerRuleLastFormationDay } from '@/lib/approval/votes'
@@ -88,9 +88,9 @@ export function saQuorums(asOf: string): SaQuorums | null {
 
 /** How many prior exercices the minutes recall and the allowance rate of the eligible part (CGI art. 243 bis, 158, 3, 2°). */
 export function priorDividendsRule(asOf: string): { exercices: number; allowance: string; source: string } | null {
-  const source = textSource('CGI, art. 243 bis', Cgi243Bis, asOf)
-  if (!source || !textInForce(Cgi243Bis, asOf)) return null
-  const recall = Cgi243Bis.rappelDividendes({ dateAppreciationIn: date(asOf), dividendesDistribuesIn: money(0), revenusEligiblesIn: money(0) })
+  const source = textSource('CGI, art. 243 bis', Cgi_243_bis, asOf)
+  if (!source || !textInForce(Cgi_243_bis, asOf)) return null
+  const recall = Cgi_243_bis.rappelDividendes({ dateAppreciationIn: date(asOf), dividendesDistribuesIn: money(0), revenusEligiblesIn: money(0) })
   return { exercices: int(recall.exercicesARappeler), allowance: formatBp(bpOf(recall.tauxAbattement)), source: source.label }
 }
 

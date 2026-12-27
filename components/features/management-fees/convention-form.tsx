@@ -16,7 +16,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { EmptyState, Field, HelpTip } from '@/components/shared'
 import { commonVatRatesBp, formatVatRate } from '@/lib/invoices/amounts'
-import { niveauxDeTaux, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 import {
@@ -35,6 +35,7 @@ import {
   type ManagementFeePricing,
 } from '@/lib/management-fees/rules'
 import { request, type ConventionView, type SubsidiaryCandidate } from './api'
+import { bpCut } from '@/lib/law/numbers'
 
 interface PartyForm {
   subsidiaryId: string
@@ -123,9 +124,9 @@ function initialState(convention?: ConventionView): FormState {
 /** The normal VAT rate of mainland France on `day`, basis points; null on a day no rule is held for. */
 function normalRateBp(day: string): number | null {
   const d = date(day)
-  const levels = niveauxDeTaux({ dateAppreciationIn: d, territoireIn: TerritoireDesTaux.Metropole(UNIT) })
+  const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
-  return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den)
+  return rate === null ? null : bpCut(rate)
 }
 
 /** Creates or edits a convention of the holding. */

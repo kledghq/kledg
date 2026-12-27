@@ -7,7 +7,7 @@
 import { readFileSync } from 'fs'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
-import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import * as Lpf_a47_a_1 from '@kledg/law/Lpf_a47_a_1'
 import { date } from '@kledg/law/valeurs'
 import { FEC_DEBIT_CREDIT, fecFields } from '../law'
 import { buildFec, entriesWithoutPieceReference, fecEntriesOfYear, fecRecords, sortFecEntries } from '../export'
@@ -55,7 +55,7 @@ describe('FEC export', () => {
     const rows = content.split('\r\n')
     expect(rows.pop()).toBe('') // every record ends with CR/LF
     // The header is the fields of LPF art. A47 A-1 as @kledg/law lists them (Lpf_a47_a_1.champs), Kledg's record type matching them
-    const fields = fecFields(Fec.champs({ dateAppreciationIn: date('2025-12-31'), ...FEC_DEBIT_CREDIT }))
+    const fields = fecFields(Lpf_a47_a_1.champs({ dateAppreciationIn: date('2025-12-31'), ...FEC_DEBIT_CREDIT }))
     expect(rows[0]).toBe(fields.map((f) => f.name).join('\t'))
     expect(fields.map((f) => f.name)).toEqual([...FEC_FIELDS])
     for (const row of rows) expect(row.split('\t')).toHaveLength(18)

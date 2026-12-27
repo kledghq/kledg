@@ -21,7 +21,7 @@
  *   from the day of the grant; any other use is a derogation of the last
  *   paragraph ("circonstances particulières"), a judgment of the company.
  *   A grant whose asset is in the register uses `ASSET`.
- * - CGI art. 42 septies, 1 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046868472),
+ * - CGI art. 42 septies, 1 (`Cgi_42_septies`),
  *   on option of the company: the same spreading for a depreciable asset
  *   and for an inalienable one, but without an inalienability clause the
  *   grant is added "au bénéfice des dix années suivant celle de
@@ -40,10 +40,10 @@
  *   account can be changed per grant.
  */
 
-import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
-import { octroi, reprise } from '@kledg/law/Pcg_1211_13'
-import { repriseDeSubvention } from '@kledg/law/Pcg_312_1'
-import * as Cgi42septies from '@kledg/law/Cgi_42_septies'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
+import * as Pcg_1211_13 from '@kledg/law/Pcg_1211_13'
+import * as Pcg_312_1 from '@kledg/law/Pcg_312_1'
+import * as Cgi_42_septies from '@kledg/law/Cgi_42_septies'
 import { absent, cents, date, integer, money, present, textInForce, UNIT } from '@kledg/law/valeurs'
 import { listedOrNull, listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 // Kept: the linear plan of a grant whose asset is not in the register is lib/fixed-assets' (another agent's area)
@@ -148,7 +148,7 @@ export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, c
     case 'LINEAR': {
       const asset = depreciationOf(terms, year, context)
       if (!asset) return 0
-      return cents(repriseDeSubvention({ montantIn: money(amount, 'amountCents'), immobilisationAmortissableIn: true, baseAmortissableIn: money(asset.baseCents, 'baseCents'), amortissementsCumulesIn: money(asset.depreciatedCents, 'depreciatedCents'), dureeDInalienabiliteIn: absent, exercicesEcoulesIn: integer(0) }).repriseCumulee)
+      return cents(Pcg_312_1.repriseDeSubvention({ montantIn: money(amount, 'amountCents'), immobilisationAmortissableIn: true, baseAmortissableIn: money(asset.baseCents, 'baseCents'), amortissementsCumulesIn: money(asset.depreciatedCents, 'depreciatedCents'), dureeDInalienabiliteIn: absent, exercicesEcoulesIn: integer(0) }).repriseCumulee)
     }
     case 'INALIENABILITY':
     case 'TENTHS': {
@@ -156,7 +156,7 @@ export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, c
       if (inalienabilityYears !== null && inalienabilityYears <= 0) return 0
       const yearsElapsed = year.year - context.grantYear + 1
       if (yearsElapsed <= 0) return 0
-      return cents(repriseDeSubvention({ montantIn: money(amount, 'amountCents'), immobilisationAmortissableIn: false, baseAmortissableIn: money(0), amortissementsCumulesIn: money(0), dureeDInalienabiliteIn: inalienabilityYears === null ? absent : present(integer(inalienabilityYears, 'inalienabilityYears')), exercicesEcoulesIn: integer(yearsElapsed, 'yearsElapsed') }).repriseCumulee)
+      return cents(Pcg_312_1.repriseDeSubvention({ montantIn: money(amount, 'amountCents'), immobilisationAmortissableIn: false, baseAmortissableIn: money(0), amortissementsCumulesIn: money(0), dureeDInalienabiliteIn: inalienabilityYears === null ? absent : present(integer(inalienabilityYears, 'inalienabilityYears')), exercicesEcoulesIn: integer(yearsElapsed, 'yearsElapsed') }).repriseCumulee)
     }
   }
 }
@@ -181,7 +181,7 @@ export function taxCumulativeTransferCents(terms: GrantTerms, year: ScheduleYear
   if (terms.amountCents <= 0 || terms.grantedOn > year.endDate) return 0
   if (terms.spreading === 'ASSET' || terms.spreading === 'LINEAR') return taxDepreciableCumulativeCents(terms, year, context)
   if (terms.spreading === 'INALIENABILITY' && (terms.durationYears ?? 0) <= 0) return 0
-  const asset = terms.spreading === 'INALIENABILITY' ? Cgi42septies.Immobilisation.NonAmortissableInalienable(positiveCount(terms.durationYears as number, 'asset.years')) : Cgi42septies.Immobilisation.NonAmortissableSansClause(UNIT)
+  const asset = terms.spreading === 'INALIENABILITY' ? Cgi_42_septies.Immobilisation.NonAmortissableInalienable(positiveCount(terms.durationYears as number, 'asset.years')) : Cgi_42_septies.Immobilisation.NonAmortissableSansClause(UNIT)
   // The year of the sale; a disposal known only by the flag is taken in the year closed
   const disposalYear = context.disposalYear ?? (context.asset?.disposed ? year.year : null)
   let taxed = 0
@@ -243,8 +243,8 @@ export function transferLines(
  * can change them per grant.
  */
 export const GRANT_ACCOUNT_CODES = (() => {
-  const share = reprise({ quotePartIn: money(0) })
-  return { grant: String(octroi({}).compteCredite), transfer: String(share.compteDebite), income: String(share.compteCredite) } as const
+  const share = Pcg_1211_13.reprise({ quotePartIn: money(0) })
+  return { grant: String(Pcg_1211_13.octroi({}).compteCredite), transfer: String(share.compteDebite), income: String(share.compteCredite) } as const
 })()
 
 /**
@@ -255,7 +255,7 @@ export const GRANT_ACCOUNT_CODES = (() => {
  * before 2025) or for a number outside it, "Compte n".
  */
 export function grantAccountLabel(code: string, fiscalYearStart: string): string {
-  const account = compteDivisionnaire(subdivisionIn(code, fiscalYearStart))
+  const account = Pcg_1131_1.compteDivisionnaire(subdivisionIn(code, fiscalYearStart))
   if (!account.applicable) return `Compte ${code}`
   return (account.dansLaListe ? listLabel(code) : null) ?? listedOrNull(account.compteSubdivise)?.label ?? `Compte ${code}`
 }
@@ -274,7 +274,7 @@ function taxDepreciableCumulativeCents(terms: GrantTerms, year: ScheduleYear, co
   if (!disposed && !asset) return 0
   return grantShareOf(year.endDate, {
     grantCents: terms.amountCents,
-    asset: Cgi42septies.Immobilisation.Amortissable(UNIT),
+    asset: Cgi_42_septies.Immobilisation.Amortissable(UNIT),
     costCents: asset?.baseCents ?? terms.amountCents,
     depreciationCents: disposed ? 0 : (asset?.depreciatedCents ?? 0),
     grantYear: context.grantYear,
@@ -287,11 +287,11 @@ function taxDepreciableCumulativeCents(terms: GrantTerms, year: ScheduleYear, co
 /** What one exercice takes of a grant (Cgi_42_septies.subventionRapportee), in cents; a closing before the text throws. */
 function grantShareOf(
   asOf: string,
-  g: { grantCents: number; asset: Cgi42septies.Immobilisation; costCents: number; depreciationCents: number; grantYear: number; exerciceYear: number; disposedDuringExercice: boolean; alreadyTaxedCents: number },
+  g: { grantCents: number; asset: Cgi_42_septies.Immobilisation; costCents: number; depreciationCents: number; grantYear: number; exerciceYear: number; disposedDuringExercice: boolean; alreadyTaxedCents: number },
 ): number {
-  if (textInForce(Cgi42septies, asOf) === null) throw new RangeError(`No rule of CGI art. 42 septies on ${asOf}`)
+  if (textInForce(Cgi_42_septies, asOf) === null) throw new RangeError(`No rule of CGI art. 42 septies on ${asOf}`)
   return cents(
-    Cgi42septies.subventionRapportee({
+    Cgi_42_septies.subventionRapportee({
       dateAppreciationIn: date(asOf),
       subventionIn: positiveMoney(g.grantCents, 'grantCents'),
       immobilisationIn: g.asset,

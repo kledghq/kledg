@@ -9,7 +9,7 @@
  * heading it continues (« Production vendue { Biens ») has the heading first.
  */
 
-// LAW-IN-KLEDG: the labels of the boxes of the 2050-SD to 2053-SD, millésimes 2025 and 2026 (2050-LIASSE, cerfa 15949*07 and 15949*08)
+// LABELS: the labels of the boxes of the 2050-SD to 2053-SD, millésimes 2025 and 2026 (2050-LIASSE, cerfa 15949*07 and 15949*08)
 
 export const FORM_BOX_LABEL_PARTS: Readonly<Record<'2050' | '2051' | '2052' | '2053', Readonly<Record<number, Readonly<Record<string, readonly string[]>>>>>> = {
   '2050': {

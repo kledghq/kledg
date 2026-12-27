@@ -54,13 +54,13 @@ import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-wit
 import { plural, pluralWord } from '@/lib/utils/plural'
 import { docsUrl } from '@/lib/docs-links'
 import { defaultFiscalYearDates } from '@/lib/accounting/default-fiscal-year-dates'
-import { FormeDeLEntite, soldeDuResultat } from '@kledg/law/Pcg_1211_12'
+import * as Pcg_1211_12 from '@kledg/law/Pcg_1211_12'
 import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
 import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** Result accounts the closing credits or debits (PCG art. 1211-12), through @kledg/law. */
-const resultAccount = (beneficeIn: boolean) => String(soldeDuResultat({ formeIn: FormeDeLEntite.Societe(UNIT), beneficeIn, comptes120Et129In: true, comptes110Et119In: true }).compteDuResultat)
+const resultAccount = (beneficeIn: boolean) => String(Pcg_1211_12.soldeDuResultat({ formeIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), beneficeIn, comptes120Et129In: true, comptes110Et119In: true }).compteDuResultat)
 const PROFIT_ACCOUNT = resultAccount(true)
 const LOSS_ACCOUNT = resultAccount(false)
 

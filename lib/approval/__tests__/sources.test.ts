@@ -7,9 +7,9 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import * as CcomD123200 from '@kledg/law/Ccom_d123_200'
-import * as CcomL12316 from '@kledg/law/Ccom_l123_16'
-import * as CcomL123161 from '@kledg/law/Ccom_l123_16_1'
+import * as Ccom_d123_200 from '@kledg/law/Ccom_d123_200'
+import * as Ccom_l123_16 from '@kledg/law/Ccom_l123_16'
+import * as Ccom_l123_16_1 from '@kledg/law/Ccom_l123_16_1'
 import { textInForce, type Versioned } from '@kledg/law/valeurs'
 import * as Ccom_l223_26 from '@kledg/law/Ccom_l223_26'
 import * as Ccom_l223_27 from '@kledg/law/Ccom_l223_27'
@@ -34,7 +34,7 @@ import * as Ccom_l233_16 from '@kledg/law/Ccom_l233_16'
 import * as Civil_1852 from '@kledg/law/Civil_1852'
 import * as Civil_1853 from '@kledg/law/Civil_1853'
 import { RULES } from '@/lib/deadlines/rules'
-import * as Cgi243Bis from '@kledg/law/Cgi_243_bis'
+import * as Cgi_243_bis from '@kledg/law/Cgi_243_bis'
 import { textSource } from '@/lib/law/text-source'
 import { buildApprovalPack } from '../pack'
 import { ApprovalDetailsSchema } from '../schemas'
@@ -100,11 +100,11 @@ describe('citations of company law (GAPS 58)', () => {
     }
     // The size categories: the versions of the modules of L123-16, L123-16-1 and D123-200 in force on the day
     const inForceIds = (day: string, modules: Versioned<string>[]) => modules.map((m) => idOf(textInForce(m, day)?.text?.url ?? ''))
-    expect(['L123_16', 'L123_16_1'].map((k) => idOf(SOURCES[k as SourceKey].url))).toEqual(inForceIds(asOf, [CcomL12316, CcomL123161]))
-    expect([idOf(SOURCES.D123_200_2020.url)]).toEqual(inForceIds('2023-12-31', [CcomD123200]))
+    expect(['L123_16', 'L123_16_1'].map((k) => idOf(SOURCES[k as SourceKey].url))).toEqual(inForceIds(asOf, [Ccom_l123_16, Ccom_l123_16_1]))
+    expect([idOf(SOURCES.D123_200_2020.url)]).toEqual(inForceIds('2023-12-31', [Ccom_d123_200]))
     // D123-200 in force since 2024 (LEGIARTI000049216681): the version Ccom2024 of the module carries the link of the 2020 version
-    expect(textInForce(CcomD123200, asOf)?.version).toBe('Ccom2024')
-    expect([idOf(SOURCES.CGI_243_BIS.url)], 'CGI_243_BIS').toEqual([textSource('CGI, art. 243 bis', Cgi243Bis, asOf)?.url].map((u) => idOf(u ?? '')))
+    expect(textInForce(Ccom_d123_200, asOf)?.version).toBe('Ccom2024')
+    expect([idOf(SOURCES.CGI_243_BIS.url)], 'CGI_243_BIS').toEqual([textSource('CGI, art. 243 bis', Cgi_243_bis, asOf)?.url].map((u) => idOf(u ?? '')))
   })
 
   it('cites the same versions in the deadline calendar', () => {
@@ -137,7 +137,7 @@ describe('citations of company law (GAPS 58)', () => {
         }
       })
       // The current entry of SOURCES is the version in force on the day the citations were checked
-      expect(sourceOn(key, asOf)).toBe(SOURCES[key])
+      expect(sourceOn(key, asOf)).toEqual(SOURCES[key])
       // A day before the first version held cites that first version
       expect(sourceOn(key, '1990-01-01')).toBe(versions[0].source)
     }

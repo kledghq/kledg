@@ -37,8 +37,8 @@ import { isPostableTransaction } from '@/lib/banking/postable'
 import { normalizeBankSide, signedBankCents } from '@/lib/banking/side'
 import { centsToDecimal, toCents } from '@/lib/utils/money'
 import { addIsoDays, calendarDayOf, isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
-import { caractereDefinitif } from '@kledg/law/Pcg_1031_3'
-import { dateDEnregistrement } from '@kledg/law/Pcg_1031_4'
+import * as Pcg_1031_3 from '@kledg/law/Pcg_1031_3'
+import * as Pcg_1031_4 from '@kledg/law/Pcg_1031_4'
 import { date } from '@kledg/law/valeurs'
 
 /** Statuses of an accounting entry (AccountingEntry.status). */
@@ -177,7 +177,7 @@ interface MovedTransaction {
 export async function followMovedTransactions(db: Tx, companyId: string, moved: readonly MovedTransaction[]): Promise<number> {
   if (moved.length === 0) return 0
   // Statuses whose entry may still change (PCG art. 1031-3, @kledg/law Pcg_1031_3.caractereDefinitif): drafts only.
-  const changeable = ENTRY_STATUSES.filter((status) => caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: status === 'validated' }).modificationPermise)
+  const changeable = ENTRY_STATUSES.filter((status) => Pcg_1031_3.caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: status === 'validated' }).modificationPermise)
   const candidates = await db.$queryRaw<Array<{ entryId: string; toDate: Date; lockedThrough: Date | null }>>`
     SELECT e."id" AS "entryId", m.to_date AS "toDate", f."periodLockedThrough" AS "lockedThrough"
     FROM unnest(${moved.map((m) => m.id)}::text[], ${moved.map((m) => m.from)}::timestamp[], ${moved.map((m) => m.to)}::timestamp[]) AS m(transaction_id, from_date, to_date),
@@ -196,7 +196,7 @@ export async function followMovedTransactions(db: Tx, companyId: string, moved: 
   const follow = candidates.filter((c) => {
     const locked = calendarDayOf(c.lockedThrough)
     if (!locked) return true
-    return !dateDEnregistrement({ dateDeLOperationIn: date(toIsoDateUtc(c.toDate)), premierJourNonClotureIn: date(addIsoDays(locked, 1)) }).mentionDeLaDateDeSurvenance
+    return !Pcg_1031_4.dateDEnregistrement({ dateDeLOperationIn: date(toIsoDateUtc(c.toDate)), premierJourNonClotureIn: date(addIsoDays(locked, 1)) }).mentionDeLaDateDeSurvenance
   })
   if (follow.length === 0) return 0
   return db.$executeRaw`

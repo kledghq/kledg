@@ -23,7 +23,7 @@ import { earliestVatFilingDay, vatFilingDayRange } from './vat-filing-day'
  * of Ile-de-France.
  *
  * Sources:
- * - https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051359495
+ * - `Cibs_a161_29`
  * - https://bofip.impots.gouv.fr/bofip/1001-PGP.html/identifiant=BOI-TVA-DECLA-20-20-10-10-20230118
  */
 const today = () => new Date().toISOString().slice(0, 10)

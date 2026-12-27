@@ -18,10 +18,10 @@
 import { loadVehicleAllocationStatement } from '@/lib/corporate-tax/export-vehicle-allocation-statement.service'
 import { vehicleStatementWarnings } from '@/lib/corporate-tax/vehicle-allocation-statement'
 import { z } from 'zod'
-import { comptesCourants } from '@kledg/law/Pcg_1214_45'
-import * as Loi202512748 from '@kledg/law/Loi_2025_127_48'
+import * as Pcg_1214_45 from '@kledg/law/Pcg_1214_45'
+import * as Loi_2025_127_48 from '@kledg/law/Loi_2025_127_48'
 import { cents as centsOf, date, integer, money, textInForce } from '@kledg/law/valeurs'
-import * as Cgi302SeptiesABis from '@kledg/law/Cgi_302_septies_a_bis'
+import * as Cgi_302_septies_a_bis from '@kledg/law/Cgi_302_septies_a_bis'
 import { eligibleToDividendAllowance } from '@/lib/corporate-tax/law-missing'
 import { parseBeneficiaries } from '@/lib/dividends/schemas'
 import { prisma } from '@/lib/prisma'
@@ -369,7 +369,7 @@ function simplifiedRegimeCeilingsOf(year: YearTurnover | null, asOf: string, act
   if (!start) return ceilings
   const prorate = (thresholdCents: number) => {
     const facts = { dateAppreciationIn: date(asOf), anneeIn: integer(calendarYear), debutExploitationIn: date(start), finExploitationIn: date(`${String(calendarYear).padStart(4, '0')}-12-31`), seuilIn: money(thresholdCents) }
-    const law = Cgi302SeptiesABis.seuilAjuste(facts)
+    const law = Cgi_302_septies_a_bis.seuilAjuste(facts)
     return law.applicable ? centsOf(law.seuilAjuste) : null
   }
   const salesCents = prorate(ceilings.salesCents)
@@ -388,9 +388,9 @@ function simplifiedRegimeCeilingsOf(year: YearTurnover | null, asOf: string, act
  */
 function contributionTurnover(year: YearTurnover | null, closing: string): number | null {
   if (!year) return null
-  if (textInForce(Loi202512748, closing) === null) return null
-  const length = year.duration.months !== null ? Loi202512748.DureeExercice.MoisEntiers(integer(year.duration.months)) : Loi202512748.DureeExercice.Jours(integer(year.duration.days))
-  return centsOf(Loi202512748.chiffreDAffaires({ dateAppreciationIn: date(closing), chiffreAffairesIn: money(year.cents), dureeExerciceIn: length }).chiffreAffairesDouzeMois)
+  if (textInForce(Loi_2025_127_48, closing) === null) return null
+  const length = year.duration.months !== null ? Loi_2025_127_48.DureeExercice.MoisEntiers(integer(year.duration.months)) : Loi_2025_127_48.DureeExercice.Jours(integer(year.duration.days))
+  return centsOf(Loi_2025_127_48.chiffreDAffaires({ dateAppreciationIn: date(closing), chiffreAffairesIn: money(year.cents), dureeExerciceIn: length }).chiffreAffairesDouzeMois)
 }
 
 /** IS at the rates of art. 219 of the fiscal year before this one, as filed (page Impôt sur les sociétés); null when its return is not recorded. */
@@ -506,7 +506,7 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
   const titresCents = accounts.filter((a) => a.code.startsWith('261')).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
   const salariesCents = accounts.filter((a) => a.code.startsWith('641')).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
   // Sums lent to the associés: the debit balance of their current accounts (455, Pcg_1214_45.comptesCourants, PCG art. 1214-45)
-  const partnerLoansCents = accounts.filter((a) => a.code.startsWith(String(comptesCourants({}).compteDesAssocies))).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
+  const partnerLoansCents = accounts.filter((a) => a.code.startsWith(String(Pcg_1214_45.comptesCourants({}).compteDesAssocies))).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
   const distributions = await loadDistributionsPaid(companyId, fy.startDate, fy.endDate)
 
   const [[previousYear, yearBefore], previousCorporateTaxCents] = await Promise.all([loadPreviousTurnovers(companyId, fy.startDate), loadPreviousCorporateTax(companyId, fy.startDate)])

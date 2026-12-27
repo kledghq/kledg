@@ -33,9 +33,9 @@ import {
   type MethodTopic,
 } from '@/lib/annexe/methods/rules'
 import type { AccountingChangeView, AccountingMethodView } from '@/lib/annexe/methods/manage-accounting-methods.service'
-import { traitementDuChangementDeMethode, type Imputation } from '@kledg/law/Pcg_122_3'
-import { changementDEstimation } from '@kledg/law/Pcg_122_5'
-import { correctionDErreur, type Comptabilisation, type Presentation } from '@kledg/law/Pcg_122_6'
+import * as Pcg_122_3 from '@kledg/law/Pcg_122_3'
+import * as Pcg_122_5 from '@kledg/law/Pcg_122_5'
+import * as Pcg_122_6 from '@kledg/law/Pcg_122_6'
 import { cents, money } from '@kledg/law/valeurs'
 
 interface Register {
@@ -43,17 +43,17 @@ interface Register {
   changes: AccountingChangeView[]
 }
 
-const IMPUTATION_LABELS: Record<Imputation['tag'], string> = {
+const IMPUTATION_LABELS: Record<Pcg_122_3.Imputation['tag'], string> = {
   ReportANouveau: 'impact calculé à l’ouverture, en report à nouveau',
   ResultatHorsResultatCourant: 'en résultat, hors résultat courant',
   AucuneALOuverture: 'sur l’exercice en cours et les suivants',
 }
 const CURRENT_AND_FUTURE_YEARS = IMPUTATION_LABELS.AucuneALOuverture
-const COMPTABILISATION_LABELS: Record<Comptabilisation['tag'], string> = {
+const COMPTABILISATION_LABELS: Record<Pcg_122_6.Comptabilisation['tag'], string> = {
   ResultatDeLExercice: 'en résultat de l’exercice',
   CapitauxPropres: 'en capitaux propres',
 }
-const PRESENTATION_LABELS: Record<Presentation['tag'], string> = {
+const PRESENTATION_LABELS: Record<Pcg_122_6.Presentation['tag'], string> = {
   LigneSepareeHorsResultatCourant: 'sur une ligne distincte hors résultat courant',
   LigneSepareeDuReportANouveau: 'sur une ligne distincte du report à nouveau',
   SansLigneSeparee: '',
@@ -63,13 +63,13 @@ const applicationOf = (prospective: boolean) => (prospective ? 'prospectif' : 'r
 /** Help of the treatment field, from the treatments of a method change, an estimate change and an error correction (PCG art. 122-3, 122-5, 122-6). */
 function treatmentHelp(): string {
   const change = (effetALOuvertureCalculableIn: boolean, reglesFiscalesImposentLeResultatIn: boolean, effectCents: number, taxCents: number) =>
-    traitementDuChangementDeMethode({ effetALOuvertureCalculableIn, reglesFiscalesImposentLeResultatIn, effetAvantImpotIn: money(effectCents), impotIn: money(taxCents) })
+    Pcg_122_3.traitementDuChangementDeMethode({ effetALOuvertureCalculableIn, reglesFiscalesImposentLeResultatIn, effetAvantImpotIn: money(effectCents), impotIn: money(taxCents) })
   const method = change(true, false, 100, 25)
   const taxRule = change(true, true, 0, 0)
   const notComputable = change(false, false, 0, 0)
-  const estimate = changementDEstimation({ donneesAnterieuresManifestementErroneesIn: false })
-  const error = correctionDErreur({ ecritureImputeeSurLesCapitauxPropresIn: false, significativeIn: true })
-  const equityError = correctionDErreur({ ecritureImputeeSurLesCapitauxPropresIn: true, significativeIn: true })
+  const estimate = Pcg_122_5.changementDEstimation({ donneesAnterieuresManifestementErroneesIn: false })
+  const error = Pcg_122_6.correctionDErreur({ ecritureImputeeSurLesCapitauxPropresIn: false, significativeIn: true })
+  const equityError = Pcg_122_6.correctionDErreur({ ecritureImputeeSurLesCapitauxPropresIn: true, significativeIn: true })
   const afterTax = method.application.tag === 'Retrospective' && cents(method.impactApresImpot) !== 100 ? ', après impôt' : ''
   const significant = PRESENTATION_LABELS[error.presentation.tag]
   return (

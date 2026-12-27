@@ -30,7 +30,7 @@ import { loadForeignCurrencyClosing, type ConversionReversalDue, type CurrencyCl
 import { linesSignature, type ClosingLine } from './foreign-currency'
 import { accrualReference, accrualSideOf, planAccruals, type AccrualItem, type AccrualSide, type AccrualSkip } from './accruals'
 import { todayParis } from '@/lib/accounting/entry-date'
-import type { TextSource } from '@/lib/law/text-source'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
 import * as Ccom_r123_177 from '@kledg/law/Ccom_r123_177'
 import { date, isoDate, textInForce } from '@kledg/law/valeurs'
@@ -180,10 +180,10 @@ function inventoryRecord(closingDate: string): YearEndInventory['record'] {
   if (!inForce) return null
   const rule = Ccom_r123_177.inventaire({ dateAppreciationIn: date(closingDate), dateDInventaireIn: date(closingDate) })
   // The articles: R123-177 (Ccom_r123_177) and the ten years of L123-22 it refers to (Ccom_l123_22)
-  const sources = [
-    { label: 'Code de commerce, art. R123-177', url: inForce.text?.url ?? '' },
-    { label: 'Code de commerce, art. L123-22', url: textInForce(Ccom_l123_22, closingDate)?.text?.url ?? 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006219327' },
-  ]
+  const sources = textSources(closingDate, [
+    ['Code de commerce, art. R123-177', Ccom_r123_177],
+    ['Code de commerce, art. L123-22', Ccom_l123_22],
+  ])
   return { atClosingDate: rule.aLaDateDeCloture, keepUntil: isoDate(rule.finDeConservation), sources }
 }
 

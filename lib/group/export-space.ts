@@ -4,7 +4,7 @@
  * Pure: the service loads, these lay out.
  */
 
-import * as Cgi145 from '@kledg/law/Cgi_145'
+import * as Cgi_145 from '@kledg/law/Cgi_145'
 import { date, percentOf, textInForce } from '@kledg/law/valeurs'
 import { DEADLINE_CATEGORY_LABELS } from '@/lib/deadlines/types'
 import { INDICATOR_SECTIONS } from '@/lib/reports/financial-indicators/rows'
@@ -254,8 +254,8 @@ export function structureDoc(report: GroupStructureReport, year: number): Export
 
 /** "Seuil de 5 %": the capital share of the régime mère-fille on the closing day (CGI art. 145, Cgi_145.parametresRegimeSocietesMeres). */
 function parentSubsidiaryThresholdHeader(asOf: string): string {
-  if (!textInForce(Cgi145, asOf)) return 'Seuil du régime mère-fille'
-  return `Seuil de ${formatPercent(percentOf(Cgi145.parametresRegimeSocietesMeres({ dateAppreciationIn: date(asOf) }).seuilCapital))}`
+  if (!textInForce(Cgi_145, asOf)) return 'Seuil du régime mère-fille'
+  return `Seuil de ${formatPercent(percentOf(Cgi_145.parametresRegimeSocietesMeres({ dateAppreciationIn: date(asOf) }).seuilCapital))}`
 }
 
 const CHECK_LABELS = { ok: 'Remplie', ko: 'Non remplie', check: 'À vérifier' } as const

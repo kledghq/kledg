@@ -1,4 +1,4 @@
-import * as Loi202512738 from '@kledg/law/Loi_2025_127_38'
+import * as Loi_2025_127_38 from '@kledg/law/Loi_2025_127_38'
 import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { formatLawDay } from '@/lib/utils/law-format'
 
@@ -26,7 +26,7 @@ export interface SimplifiedVatRegimeAvailability {
  */
 export function simplifiedVatRegimeAvailability(input: { start: string; asOf?: string; exerciceEnd?: string | null }): SimplifiedVatRegimeAvailability {
   const day = input.asOf && input.asOf > input.start ? input.asOf : input.start
-  if (!textInForce(Loi202512738, input.start)) return { offered: true, lastDay: null, note: null }
+  if (!textInForce(Loi_2025_127_38, input.start)) return { offered: true, lastDay: null, note: null }
   const plain = regimeEnd(input.start)
   const source = 'Loi n° 2025-127 du 14 février 2025, art. 38, VI'
   // The regime can only continue past its plain end, never start after it
@@ -37,7 +37,7 @@ export function simplifiedVatRegimeAvailability(input: { start: string; asOf?: s
       note: `Le réel simplifié de TVA n'existe plus à compter du ${formatLawDay(plain.firstDayAfter)} (${source}) : une période qui commence après le ${formatLawDay(plain.lastDay)} relève du régime normal ou de la franchise en base.`,
     }
   }
-  const shifted = input.exerciceEnd && textInForce(Loi202512738, day) ? regimeEnd(day, input.exerciceEnd) : plain
+  const shifted = input.exerciceEnd && textInForce(Loi_2025_127_38, day) ? regimeEnd(day, input.exerciceEnd) : plain
   const lastDay = shifted.lastDay
   if (day > lastDay) {
     return {
@@ -59,7 +59,7 @@ export function simplifiedVatRegimeAvailability(input: { start: string; asOf?: s
 
 /** First day without the simplified regime and its last day (loi n° 2025-127, art. 38, VI), for a calendar exercice or one closing on `shiftedExerciceEnd`. */
 function regimeEnd(asOf: string, shiftedExerciceEnd?: string): { firstDayAfter: string; lastDay: string } {
-  const r = Loi202512738.entreeEnVigueur({
+  const r = Loi_2025_127_38.entreeEnVigueur({
     dateAppreciationIn: date(asOf),
     exerciceDecaleAuRegimeSimplifieIn: shiftedExerciceEnd !== undefined,
     finExerciceComprenant31Decembre2026In: date(shiftedExerciceEnd ?? '2026-12-31'),

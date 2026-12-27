@@ -30,7 +30,7 @@ import { useHideZeroLines } from '@/hooks/use-hide-zero-lines'
 import { IncludeDraftsToggle, ProvisionalBanner, includeDraftsParams, useIncludeDrafts } from '@/components/features/reports/draft-preview'
 import { cn } from '@/lib/utils'
 import { plural } from '@/lib/utils/plural'
-import { resultatEnInstance } from '@kledg/law/Pcg_1211_12'
+import * as Pcg_1211_12 from '@kledg/law/Pcg_1211_12'
 import { cents, money } from '@kledg/law/valeurs'
 import { resultFormCodes } from '@/lib/reports/statements/result-box'
 
@@ -224,7 +224,7 @@ export default function BalanceSheetPage() {
   const pendingAllocation =
     resultLine && netResultCents !== null
       ? cents(
-          resultatEnInstance({
+          Pcg_1211_12.resultatEnInstance({
             soldeDuCompte12In: money(Math.round(resultLine.net * 100)),
             totalDesProduitsIn: money(Math.max(netResultCents, 0)),
             totalDesChargesIn: money(Math.max(-netResultCents, 0)),

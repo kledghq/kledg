@@ -12,7 +12,7 @@
  * same fact is never entered twice and never disagrees.
  */
 
-import { paiementAuDepot } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, isoDate, optional } from '@kledg/law/valeurs'
 import type { Deadline } from '@/lib/deadlines/types'
 
@@ -75,7 +75,7 @@ const DECLARATION_KINDS: Record<string, DeclarationKind> = {
  * on filing; null when it is not or when the law holds no rule on `asOf`.
  */
 export function vatPaidOnFiling(asOf: string, filedOn: string): string | null {
-  const r = paiementAuDepot({ dateAppreciationIn: date(asOf), dateDepotDeclarationIn: date(filedOn) })
+  const r = Ordonnance_2025_1247_49.paiementAuDepot({ dateAppreciationIn: date(asOf), dateDepotDeclarationIn: date(filedOn) })
   const paid = optional(r.datePaiement)
   return r.code.tag !== 'AucunCode' && r.paiementAuDepot && paid ? isoDate(paid) : null
 }

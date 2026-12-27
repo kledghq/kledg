@@ -135,7 +135,7 @@ const trimmed = (value: string | null | undefined) => (value && value.trim() ? v
  * a société civile none, outside the article and the simple case.
  */
 const F = Ccom_r123_238.FormeDeSociete
-// LAW-IN-KLEDG: the words and initials R123-238, 1° to 4°, a, puts next to the name (the module says only that the form is stated), C. com. R123-238
+// LABELS: the words and initials R123-238, 1° to 4°, a, puts next to the name (the module says only that the form is stated), C. com. R123-238
 const PAPERS_FORMS: Record<string, { forme: Ccom_r123_238.FormeDeSociete; words: string; initials: string }> = {
   SAS: { forme: F.SocieteParActionsSimplifiee(UNIT), words: 'société par actions simplifiées', initials: 'SAS' },
   SASU: { forme: F.SocieteParActionsSimplifiee(UNIT), words: 'société par actions simplifiées', initials: 'SAS' },

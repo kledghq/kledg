@@ -18,7 +18,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { dateDEnregistrement } from '@kledg/law/Pcg_1031_4'
+import * as Pcg_1031_4 from '@kledg/law/Pcg_1031_4'
 import { date, isoDate } from '@kledg/law/valeurs'
 import { addIsoDays, calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 
@@ -55,7 +55,7 @@ export async function bookingDayInTx(tx: Pick<Prisma.TransactionClient, 'fiscalY
   const lockedThrough = calendarDayOf(year?.periodLockedThrough ?? null)
   if (!lockedThrough) return { date: day, pieceDate: null }
   // Its own day, or the first day of the period not yet closed with its day stated (Pcg_1031_4.dateDEnregistrement, PCG art. 1031-4)
-  const recording = dateDEnregistrement({ dateDeLOperationIn: date(day), premierJourNonClotureIn: date(addIsoDays(lockedThrough, 1)) })
+  const recording = Pcg_1031_4.dateDEnregistrement({ dateDeLOperationIn: date(day), premierJourNonClotureIn: date(addIsoDays(lockedThrough, 1)) })
   return { date: isoDate(recording.dateDEnregistrement), pieceDate: recording.mentionDeLaDateDeSurvenance ? day : null }
 }
 

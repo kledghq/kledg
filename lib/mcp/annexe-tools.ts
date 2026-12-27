@@ -24,14 +24,14 @@ import { getAccountingRegister } from '@/lib/annexe/methods/manage-accounting-me
 import type { FormRow } from '@/lib/annexe/movements'
 import type { Block } from '@/lib/approval/documents/model'
 import { fromCents } from '@/lib/utils/money'
-import { annexeSelonLEntite, type Annexe as Pcg811_6Annexe } from '@kledg/law/Pcg_811_6'
-import type { Mention } from '@kledg/law/Pcg_811_7'
+import * as Pcg_811_6 from '@kledg/law/Pcg_811_6'
+import type * as Pcg_811_7 from '@kledg/law/Pcg_811_7'
 import { pcgCitation } from '@/lib/accounting/pcg-labels'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
 
 /** The mentions after the balance sheet of PCG art. 811-7, as the tool description names them. */
-const MENTIONS: Record<Mention['tag'], string> = {
+const MENTIONS: Record<Pcg_811_7.Mention['tag'], string> = {
   ReferenceAuReglement: 'regulationReference',
   EngagementsFinanciersGarantiesSuretes: 'offBalanceSheetCommitments',
   EngagementsDeRetraite: 'pensionCommitments',
@@ -41,7 +41,7 @@ const MENTIONS: Record<Mention['tag'], string> = {
 }
 
 /** The texts cited for each annex of `Pcg_811_6.annexeSelonLEntite`. */
-const ANNEX_SOURCES: Record<Pcg811_6Annexe['tag'], { label: string }[]> = {
+const ANNEX_SOURCES: Record<Pcg_811_6.Annexe['tag'], { label: string }[]> = {
   SansAnnexe: [{ label: 'Code de commerce, art. L123-16-1' }, pcgCitation('811-7', 93)],
   ListeDuRegimeSimplifie: [{ label: 'Code de commerce, art. L123-25' }, pcgCitation('811-8', 93)],
   ListeDeLaPetiteEntreprise: [{ label: 'Code de commerce, art. L123-16' }, pcgCitation('811-9', 93)],
@@ -55,7 +55,7 @@ const ANNEX_SOURCES: Record<Pcg811_6Annexe['tag'], { label: string }[]> = {
  * cited for it.
  */
 function annexOf(category: 'micro' | 'small' | 'medium', simplifiedRegime: boolean, securitiesHolding = false): { optional: boolean; mentions: string[]; sources: { label: string }[] } {
-  const r = annexeSelonLEntite({ dispenseeDAnnexeIn: category === 'micro' && !securitiesHolding, sansAnnexeIn: true, regimeReelSimplifieIn: simplifiedRegime, petiteEntrepriseIn: category === 'micro' || category === 'small' })
+  const r = Pcg_811_6.annexeSelonLEntite({ dispenseeDAnnexeIn: category === 'micro' && !securitiesHolding, sansAnnexeIn: true, regimeReelSimplifieIn: simplifiedRegime, petiteEntrepriseIn: category === 'micro' || category === 'small' })
   return { optional: r.annexeFacultative, mentions: r.mentionsALaSuiteDuBilan.map((m) => MENTIONS[m.tag]), sources: ANNEX_SOURCES[r.annexe.tag] }
 }
 

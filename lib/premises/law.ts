@@ -7,28 +7,27 @@
  * null when a text the result needs holds no version that day.
  */
 
-import * as Cgi1530 from '@kledg/law/Cgi_1530'
-import * as Cgi1635QuaterG from '@kledg/law/Cgi_1635_quater_g'
-import * as Cgi1635QuaterH from '@kledg/law/Cgi_1635_quater_h'
-import * as Cgi1635QuaterI from '@kledg/law/Cgi_1635_quater_i'
-import * as Cgi1635QuaterL from '@kledg/law/Cgi_1635_quater_l'
-import * as Cgi1635QuaterM from '@kledg/law/Cgi_1635_quater_m'
-import * as Cgi1635QuaterN from '@kledg/law/Cgi_1635_quater_n'
-import * as Cgi1635QuaterP from '@kledg/law/Cgi_1635_quater_p'
-import * as Cgi235TerZg from '@kledg/law/Cgi_235_ter_zg'
-import * as Decret95851 from '@kledg/law/Decret_95_85_1'
-import * as Decret95853 from '@kledg/law/Decret_95_85_3'
-import * as Loi726573 from '@kledg/law/Loi_72_657_3'
-import * as Loi726574 from '@kledg/law/Loi_72_657_4'
+import * as Cgi_1530 from '@kledg/law/Cgi_1530'
+import * as Cgi_1635_quater_g from '@kledg/law/Cgi_1635_quater_g'
+import * as Cgi_1635_quater_h from '@kledg/law/Cgi_1635_quater_h'
+import * as Cgi_1635_quater_i from '@kledg/law/Cgi_1635_quater_i'
+import * as Cgi_1635_quater_l from '@kledg/law/Cgi_1635_quater_l'
+import * as Cgi_1635_quater_m from '@kledg/law/Cgi_1635_quater_m'
+import * as Cgi_1635_quater_n from '@kledg/law/Cgi_1635_quater_n'
+import * as Cgi_1635_quater_p from '@kledg/law/Cgi_1635_quater_p'
+import * as Cgi_235_ter_zg from '@kledg/law/Cgi_235_ter_zg'
+import * as Decret_95_85_1 from '@kledg/law/Decret_95_85_1'
+import * as Decret_95_85_3 from '@kledg/law/Decret_95_85_3'
+import * as Loi_72_657_3 from '@kledg/law/Loi_72_657_3'
+import * as Loi_72_657_4 from '@kledg/law/Loi_72_657_4'
 import { UNIT, absent, cents, date, decimal, decimalOf, integer, isoDate, money, percentOf, present, textInForce, type Decimal } from '@kledg/law/valeurs'
-import { bpRate } from '@/lib/law/numbers'
+import { bpRate, bpRound } from '@/lib/law/numbers'
 import { textSource, textSources, type TextSource } from '@/lib/law/text-source'
 
 const nonNegative = (x: number, name: string): Decimal => {
   if (!Number.isFinite(x) || x < 0) throw new RangeError(`${name} must be a number at least 0, got ${x}`)
   return decimal(String(x))
 }
-const bpOfRate = (d: Decimal): number => Math.round(decimalOf(d) * 10_000)
 
 // ---------------------------------------------------------------- TASCOM
 
@@ -75,9 +74,9 @@ export interface Tascom {
 /** The TASCOM of an establishment for a year. */
 export function tascomOf(input: TascomInput): Tascom | null {
   const asOf = `${String(input.year).padStart(4, '0')}-01-01`
-  if (!textInForce(Loi726573, asOf) || !textInForce(Loi726574, asOf)) return null
+  if (!textInForce(Loi_72_657_3, asOf) || !textInForce(Loi_72_657_4, asOf)) return null
   const d = date(asOf)
-  const r = Loi726573.taxe({
+  const r = Loi_72_657_3.taxe({
     dateAppreciationIn: d,
     surfaceDeVenteIn: nonNegative(input.salesAreaM2, 'salesAreaM2'),
     ouvertAPartirDe1960In: input.openedFrom1960,
@@ -90,7 +89,7 @@ export function tascomOf(input: TascomInput): Tascom | null {
     quartierPrioritaireIn: input.priorityDistrict ?? false,
     coefficientModulationIn: nonNegative(input.modulationCoefficient ?? 1, 'modulationCoefficient'),
   })
-  const due = Loi726574.echeance({ dateAppreciationIn: d, taxeMajoreeIn: r.majorationAdditionnelle > BigInt(0), montantDeLaTaxeIn: r.taxe })
+  const due = Loi_72_657_4.echeance({ dateAppreciationIn: d, taxeMajoreeIn: r.majorationAdditionnelle > BigInt(0), montantDeLaTaxeIn: r.taxe })
   return {
     liable: r.assujetti,
     taxableAreaM2: decimalOf(r.surfaceTaxable),
@@ -106,10 +105,10 @@ export function tascomOf(input: TascomInput): Tascom | null {
     instalmentCents: cents(due.acompte),
     form: '3350-SD',
     sources: textSources(asOf, [
-      ['Loi n° 72-657 du 13 juillet 1972, art. 3', Loi726573],
-      ['Loi n° 72-657 du 13 juillet 1972, art. 4', Loi726574],
-      ['Décret n° 95-85 du 26 janvier 1995, art. 1', Decret95851],
-      ['Décret n° 95-85 du 26 janvier 1995, art. 3', Decret95853],
+      ['Loi n° 72-657 du 13 juillet 1972, art. 3', Loi_72_657_3],
+      ['Loi n° 72-657 du 13 juillet 1972, art. 4', Loi_72_657_4],
+      ['Décret n° 95-85 du 26 janvier 1995, art. 1', Decret_95_85_1],
+      ['Décret n° 95-85 du 26 janvier 1995, art. 3', Decret_95_85_3],
     ]),
   }
 }
@@ -134,9 +133,9 @@ export interface WastelandTaxInput {
 
 /** The annual tax on commercial wasteland (CGI 1530): 10 %, 15 %, then 20 % of the rental value (times the voted coefficient). */
 export function wastelandTaxOf(input: WastelandTaxInput): { due: boolean; ratePercent: number; taxCents: number; sources: TextSource[] } | null {
-  const source = textSource('CGI, art. 1530', Cgi1530, input.asOf)
+  const source = textSource('CGI, art. 1530', Cgi_1530, input.asOf)
   if (!source) return null
-  const r = Cgi1530.taxeFriches({
+  const r = Cgi_1530.taxeFriches({
     dateAppreciationIn: date(input.asOf),
     institueeIn: input.instituted,
     evalueArticle1498In: input.valuedUnder1498,
@@ -154,7 +153,7 @@ export function wastelandTaxOf(input: WastelandTaxInput): { due: boolean; ratePe
 
 export type DevelopmentTaxPremises = 'other' | 'assistedHousing' | 'mainResidence' | 'industrialWarehouseOrParking' | 'convertedHousing'
 
-const PREMISES: Record<DevelopmentTaxPremises, keyof typeof Cgi1635QuaterI.Locaux> = {
+const PREMISES: Record<DevelopmentTaxPremises, keyof typeof Cgi_1635_quater_i.Locaux> = {
   other: 'AutresLocaux',
   assistedHousing: 'HabitationAidee',
   mainResidence: 'HabitationPrincipale',
@@ -197,23 +196,23 @@ export interface DevelopmentTax {
 /** The base of the taxe d'aménagement, its taxe d'archéologie préventive, the rate bounds and the declaration deadline (90 days from completion). */
 export function developmentTaxOf(input: DevelopmentTaxInput): DevelopmentTax | null {
   const exigibility = input.reportDate ?? input.completionDate
-  const onPermit = [Cgi1635QuaterH, Cgi1635QuaterI, Cgi1635QuaterM, Cgi235TerZg] as const
-  if (onPermit.some((m) => !textInForce(m, input.permitDate)) || !textInForce(Cgi1635QuaterG, exigibility) || !textInForce(Cgi1635QuaterP, exigibility)) return null
+  const onPermit = [Cgi_1635_quater_h, Cgi_1635_quater_i, Cgi_1635_quater_m, Cgi_235_ter_zg] as const
+  if (onPermit.some((m) => !textInForce(m, input.permitDate)) || !textInForce(Cgi_1635_quater_g, exigibility) || !textInForce(Cgi_1635_quater_p, exigibility)) return null
   const permit = date(input.permitDate)
   const completion = date(input.completionDate)
   const due = date(exigibility)
   const area = nonNegative(input.areaM2, 'areaM2')
-  const value = Cgi1635QuaterH.valeurForfaitaire({ dateAppreciationIn: permit, ileDeFranceIn: input.ileDeFrance, surfaceIn: area })
-  const base = Cgi1635QuaterI.assietteConstruction({ dateAppreciationIn: permit, ileDeFranceIn: input.ileDeFrance, surfaceIn: area, locauxIn: Cgi1635QuaterI.Locaux[PREMISES[input.premises]](UNIT) })
-  const rates = Cgi1635QuaterM.limitesDesTaux({
+  const value = Cgi_1635_quater_h.valeurForfaitaire({ dateAppreciationIn: permit, ileDeFranceIn: input.ileDeFrance, surfaceIn: area })
+  const base = Cgi_1635_quater_i.assietteConstruction({ dateAppreciationIn: permit, ileDeFranceIn: input.ileDeFrance, surfaceIn: area, locauxIn: Cgi_1635_quater_i.Locaux[PREMISES[input.premises]](UNIT) })
+  const rates = Cgi_1635_quater_m.limitesDesTaux({
     dateAppreciationIn: permit,
     tauxCommuneIn: nonNegative(input.communalRatePercent / 100, 'communalRatePercent'),
     tauxDepartementIn: nonNegative(input.departmentalRatePercent / 100, 'departmentalRatePercent'),
     tauxRegionIn: nonNegative((input.regionRatePercent ?? 0) / 100, 'regionRatePercent'),
   })
-  const archaeology = Cgi235TerZg.taxe({ dateAppreciationIn: permit, affecteLeSousSolIn: input.affectsSubsoil, exonereeIn: input.archaeologyExempt ?? false, assietteIn: base.assiette, redevanceDeduiteIn: money(input.archaeologyFeeDeductedCents ?? 0, 'archaeologyFeeDeductedCents') })
-  const exigible = Cgi1635QuaterG.exigibilite({ dateAppreciationIn: due, dateAchevementIn: completion, constateParProcesVerbalIn: input.reportDate !== undefined, dateProcesVerbalIn: due })
-  const filing = Cgi1635QuaterP.declaration({ dateAppreciationIn: due, dateExigibiliteIn: exigible.exigibleLe, redevableDesAcomptesIn: input.instalments ?? false, dateAutorisationIn: permit })
+  const archaeology = Cgi_235_ter_zg.taxe({ dateAppreciationIn: permit, affecteLeSousSolIn: input.affectsSubsoil, exonereeIn: input.archaeologyExempt ?? false, assietteIn: base.assiette, redevanceDeduiteIn: money(input.archaeologyFeeDeductedCents ?? 0, 'archaeologyFeeDeductedCents') })
+  const exigible = Cgi_1635_quater_g.exigibilite({ dateAppreciationIn: due, dateAchevementIn: completion, constateParProcesVerbalIn: input.reportDate !== undefined, dateProcesVerbalIn: due })
+  const filing = Cgi_1635_quater_p.declaration({ dateAppreciationIn: due, dateExigibiliteIn: exigible.exigibleLe, redevableDesAcomptesIn: input.instalments ?? false, dateAutorisationIn: permit })
   return {
     valuePerM2Cents: cents(value.valeurParMetreCarre),
     reducedValuePerM2Cents: cents(base.valeurAbattue),
@@ -224,10 +223,10 @@ export function developmentTaxOf(input: DevelopmentTaxInput): DevelopmentTax | n
     declarationDeadline: isoDate(filing.dateLimite),
     instalmentDeclarationDeadline: input.instalments ? isoDate(filing.dateLimiteAcomptes) : null,
     sources: [
-      ...textSources(exigibility, [['CGI, art. 1635 quater G', Cgi1635QuaterG]]),
-      ...textSources(input.permitDate, [['CGI, art. 1635 quater H', Cgi1635QuaterH], ['CGI, art. 1635 quater I', Cgi1635QuaterI], ['CGI, art. 1635 quater M', Cgi1635QuaterM]]),
-      ...textSources(exigibility, [['CGI, art. 1635 quater P', Cgi1635QuaterP]]),
-      ...textSources(input.permitDate, [['CGI, art. 235 ter ZG', Cgi235TerZg]]),
+      ...textSources(exigibility, [['CGI, art. 1635 quater G', Cgi_1635_quater_g]]),
+      ...textSources(input.permitDate, [['CGI, art. 1635 quater H', Cgi_1635_quater_h], ['CGI, art. 1635 quater I', Cgi_1635_quater_i], ['CGI, art. 1635 quater M', Cgi_1635_quater_m]]),
+      ...textSources(exigibility, [['CGI, art. 1635 quater P', Cgi_1635_quater_p]]),
+      ...textSources(input.permitDate, [['CGI, art. 235 ter ZG', Cgi_235_ter_zg]]),
     ],
   }
 }
@@ -262,9 +261,9 @@ export interface DevelopmentTaxAmount {
 /** The taxe d'aménagement of a construction: each part is the base by the rate voted (CGI 1635 quater L), with the bounds of the rates (M and N). */
 export function developmentTaxAmountOf(input: DevelopmentTaxAmountInput): DevelopmentTaxAmount | null {
   const asOf = input.permitDate
-  if (!textInForce(Cgi1635QuaterL, asOf)) return null
+  if (!textInForce(Cgi_1635_quater_l, asOf)) return null
   const communal = input.communalRateBp ?? null
-  const r = Cgi1635QuaterL.montantDeLaTaxe({
+  const r = Cgi_1635_quater_l.montantDeLaTaxe({
     dateAppreciationIn: date(asOf),
     assietteIn: money(input.baseCents, 'baseCents'),
     tauxCommuneVoteIn: communal === null ? absent : present(bpRate(communal, 'communalRateBp')),
@@ -274,16 +273,16 @@ export function developmentTaxAmountOf(input: DevelopmentTaxAmountInput): Develo
     tauxRegionIn: bpRate(input.regionalRateBp ?? 0, 'regionalRateBp'),
   })
   return {
-    communalRateBp: bpOfRate(r.tauxCommune),
+    communalRateBp: bpRound(r.tauxCommune),
     communalTaxCents: cents(r.partCommunale),
     departmentalTaxCents: cents(r.partDepartementale),
     regionalTaxCents: cents(r.partRegionale),
     taxCents: cents(r.taxe),
-    communalMinRateBp: bpOfRate(r.tauxCommuneMinimal),
-    communalMaxRateBp: bpOfRate(r.tauxCommuneMaximal),
-    departmentalMaxRateBp: bpOfRate(r.tauxDepartementMaximal),
-    regionalMaxRateBp: bpOfRate(r.tauxRegionMaximal),
+    communalMinRateBp: bpRound(r.tauxCommuneMinimal),
+    communalMaxRateBp: bpRound(r.tauxCommuneMaximal),
+    departmentalMaxRateBp: bpRound(r.tauxDepartementMaximal),
+    regionalMaxRateBp: bpRound(r.tauxRegionMaximal),
     ratesWithinBounds: r.dansLesBornes,
-    sources: textSources(asOf, [['CGI, art. 1635 quater L', Cgi1635QuaterL], ['CGI, art. 1635 quater M', Cgi1635QuaterM], ...(input.raisedSector ? ([['CGI, art. 1635 quater N', Cgi1635QuaterN]] as const) : [])]),
+    sources: textSources(asOf, [['CGI, art. 1635 quater L', Cgi_1635_quater_l], ['CGI, art. 1635 quater M', Cgi_1635_quater_m], ...(input.raisedSector ? ([['CGI, art. 1635 quater N', Cgi_1635_quater_n]] as const) : [])]),
   }
 }

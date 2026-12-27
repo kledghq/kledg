@@ -37,7 +37,7 @@
  */
 
 import { FOREIGN_VAT_ACCOUNT, euVatRefundClaimOn } from '@/lib/invoices/foreign-vat'
-import * as Cgi1788A from '@kledg/law/Cgi_1788_a'
+import * as Cgi_1788_a from '@kledg/law/Cgi_1788_a'
 import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { euGoodsRegisterOn, type EuRegisterSituation } from './eu-goods-register'
 import { vatOnBaseCents } from '@/lib/invoices/amounts'
@@ -174,11 +174,11 @@ const REGISTER_LABELS: Record<EuRegisterSituation, string> = {
 const STATEMENT_LABELS = { goods: 'État récapitulatif des livraisons intracommunautaires de biens', services: 'Déclaration européenne de services' } as const
 
 /** The fine of CGI art. 1788 A on `day`, in cents, and the article; null when the version of the day has none (or before 2022). */
-function formalityFine(day: string, manquement: Cgi1788A.Manquement, over: { count?: number; deductibleCents?: number } = {}): { fineCents: number; sources: Array<{ label: string; url: string }> } | null {
+function formalityFine(day: string, manquement: Cgi_1788_a.Manquement, over: { count?: number; deductibleCents?: number } = {}): { fineCents: number; sources: Array<{ label: string; url: string }> } | null {
   const d = date(day)
-  const text = textInForce(Cgi1788A, d)
+  const text = textInForce(Cgi_1788_a, d)
   if (!text) return null
-  const r = Cgi1788A.amende({ dateAppreciationIn: d, manquementIn: manquement, miseEnDemeureSansEffetIn: false, nombreDeManquementsIn: BigInt(over.count ?? 0), taxeCalculeeIn: money(0), sommeDeductibleIn: money(over.deductibleCents ?? 0, 'deductibleCents'), livraisonASoiMemeIn: false, coutsNonGrevesIn: money(0), baseDImpositionIn: money(0) })
+  const r = Cgi_1788_a.amende({ dateAppreciationIn: d, manquementIn: manquement, miseEnDemeureSansEffetIn: false, nombreDeManquementsIn: BigInt(over.count ?? 0), taxeCalculeeIn: money(0), sommeDeductibleIn: money(over.deductibleCents ?? 0, 'deductibleCents'), livraisonASoiMemeIn: false, coutsNonGrevesIn: money(0), baseDImpositionIn: money(0) })
   return r.prevue ? { fineCents: cents(r.amende), sources: [{ label: 'CGI, art. 1788 A', url: text.text?.url ?? '' }] } : null
 }
 
@@ -197,7 +197,7 @@ export function euTradeChecks(facts: EuTradeFacts & { periodEnd: string }): VatC
   if (facts.notSelfAssessed.length > 0) {
     // The VAT left off, at the normal rate of the day of each purchase: what the fine of 1788 A, 4 is computed on
     const deductibleCents = facts.notSelfAssessed.reduce((t, p) => t + vatOnBaseCents(p.baseCents, reverseChargeDefaultRateBp(p.day) ?? 0), 0)
-    const fine = formalityFine(end, Cgi1788A.Manquement.TaxeNonMentionnee(UNIT), { deductibleCents })
+    const fine = formalityFine(end, Cgi_1788_a.Manquement.TaxeNonMentionnee(UNIT), { deductibleCents })
     const fineText =
       fine
         ? ` Si la société en est redevable et ne la déclare pas, la TVA déductible omise est sanctionnée d’une amende de 5 % (${fine.sources.map((s) => s.label).join(', ')}) : ${euros(fine.fineCents)} ici pour ${euros(deductibleCents)} de TVA au taux normal.`
@@ -253,8 +253,8 @@ export function euTradeChecks(facts: EuTradeFacts & { periodEnd: string }): VatC
   if (facts.goodsTrade || (facts.registerMovements ?? 0) > 0) {
     const situations = (Object.keys(REGISTER_LABELS) as EuRegisterSituation[]).filter((situation) => euGoodsRegisterOn(end, situation).required === true)
     if (situations.length > 0) {
-      const fine = formalityFine(end, Cgi1788A.Manquement.RegistresNonTenus(UNIT))
-      const omission = formalityFine(end, Cgi1788A.Manquement.OmissionDansLesRegistres(UNIT), { count: 1 })
+      const fine = formalityFine(end, Cgi_1788_a.Manquement.RegistresNonTenus(UNIT))
+      const omission = formalityFine(end, Cgi_1788_a.Manquement.OmissionDansLesRegistres(UNIT), { count: 1 })
       const fineText =
         fine ? ` Des registres non tenus ou non présentés coûtent ${euros(fine.fineCents)}${omission ? `, chaque omission ${euros(omission.fineCents)}` : ''} (${fine.sources.map((s) => s.label).join(', ')}).` : ''
       const sources = euGoodsRegisterOn(end, situations[0])

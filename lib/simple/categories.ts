@@ -39,15 +39,16 @@
  * (banking and insurance operations) and 261, 4, 5° (postal universal service).
  */
 
-import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
-import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
-import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
+import * as Cibs_l221_38 from '@kledg/law/Cibs_l221_38'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { cents, date, money, optional, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
-import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
-import { bienDeFaibleValeur, NatureDuBien } from '@kledg/law/Pcg_212_6'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import * as Pcg_212_6 from '@kledg/law/Pcg_212_6'
 import { accountNumberIn, listLabel } from '@/lib/accounting/pcg-labels'
 import type { VatRule } from '@/lib/expense-reports/categories'
 import { vatCitationBoth } from '@/lib/invoices/vat-citations'
+import { bpCut, percentCut } from '@/lib/law/numbers'
 
 /**
  * Expense (a debit, usually), income (a credit), a movement that is neither
@@ -121,7 +122,7 @@ export interface Question {
    * it is an asset when using it is the object of the business (§ 1) or when
    * office furniture is part of a first fit-out or a complete renewal (§ 30).
    */
-  lowValueAsset?: NatureDuBien['tag']
+  lowValueAsset?: Pcg_212_6.NatureDuBien['tag']
   /** An earlier answer for the same counterparty is reused (a vehicle stays a vehicle; a purchase is new each time). */
   reusable: boolean
   /**
@@ -167,7 +168,7 @@ export const LOW_VALUE_EXPENSED_ANSWER = 'consumable'
 const today = () => new Date().toISOString().slice(0, 10)
 
 /** A Catala rate in basis points (0.2 is 2000). */
-const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
+const bp = (r: Decimal): number => bpCut(r)
 
 /**
  * The general rates of mainland France today (CGI art. 278, 279, 278-0 bis,
@@ -176,7 +177,7 @@ const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
  */
 const RATES = (() => {
   const d = date(today())
-  const r = Tva.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Tva.TerritoireDesTaux.Metropole(UNIT) })
+  const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const intermediate = optional(r.intermediaire)
   if (r.code.tag === 'AucunCode' || intermediate === null) throw new RangeError(`No VAT rates on ${today()}`)
   const superReduced = optional(r.tresReduit)
@@ -194,14 +195,14 @@ interface Exemption {
 /** Stamps and registered letters: the universal postal service supplied by La Poste (CGI art. 261, 4, 11° until 2026; CIBS art. L213-121 from 2027). */
 const POSTAL = ((): Exemption => {
   const d = date(today())
-  const r = Tva.exoneration({ dateAppreciationIn: d, operationIn: Tva.OperationExoneree.ServiceUniverselPostal(true) })
+  const r = Ordonnance_2025_1247_49.exoneration({ dateAppreciationIn: d, operationIn: Ordonnance_2025_1247_49.OperationExoneree.ServiceUniverselPostal(true) })
   if (r.code.tag === 'AucunCode') throw new RangeError(`No VAT exemption rule for universal_postal_service on ${today()}`)
   return { exempt: r.exoneree, provision: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'article L. 213-121 du CIBS' : 'article 261, 4, 11° du CGI', optionPossible: r.optionPossible }
 })()
 /** Rent of bare business premises (not land, not parking), with the lessor's option (CGI art. 261 D, 2° and 260, 2° until 2026; CIBS art. L231-28 and L231-27 from 2027). */
 const BARE_RENTAL = ((): Exemption => {
   const d = date(today())
-  const r = Tva.exoneration({ dateAppreciationIn: d, operationIn: Tva.OperationExoneree.LocationNue(UNIT) })
+  const r = Ordonnance_2025_1247_49.exoneration({ dateAppreciationIn: d, operationIn: Ordonnance_2025_1247_49.OperationExoneree.LocationNue(UNIT) })
   if (r.code.tag === 'AucunCode') throw new RangeError(`No VAT exemption rule for bare_rental on ${today()}`)
   return { exempt: r.exoneree, provision: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'article L. 231-28 du CIBS' : 'article 261 D, 2° du CGI', optionPossible: r.optionPossible }
 })()
@@ -219,25 +220,25 @@ const ratePercent = (bp: number) => `${String(bp / 100).replace('.', ',')}\u00a0
 /** Today's deductible share of the VAT on the petrol and diesel of a passenger car (CGI art. 298, 4, 1°, a; CIBS art. L221-38 from 2027). */
 const FUEL_SHARE = (() => {
   const d = date(today())
-  const share = (f: Decimal) => `${100 - Number((f.num * BigInt(100)) / f.den)}\u00a0%`
-  const r = Tva.deductionCarburant({ dateAppreciationIn: d, categorieIn: CibsL22138.CategorieCarburant.Essences(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) })
+  const share = (f: Decimal) => `${100 - percentCut(f)}\u00a0%`
+  const r = Ordonnance_2025_1247_49.deductionCarburant({ dateAppreciationIn: d, categorieIn: Cibs_l221_38.CategorieCarburant.Essences(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) })
   return r.code.tag === 'AucunCode' ? 'une partie' : share(r.fractionNonDeductible)
 })()
 
 /** Today's ceiling of gifts of very low value, TTC per beneficiary and per year (CGI ann. IV art. 28-00 A; @kledg/law Cgian4_28_00_a). */
 const GIFT_CEILING = (() => {
   const d = date(today())
-  if (!textInForce(Cgian42800A, d)) return 'le plafond des biens de très faible valeur'
-  return `${Math.round(cents(Cgian42800A.cadeauTresFaibleValeur({ dateAppreciationIn: d, valeurToutesTaxesComprisesIn: money(0) }).plafond) / 100)}\u00a0€ TTC`
+  if (!textInForce(Cgian4_28_00_a, d)) return 'le plafond des biens de très faible valeur'
+  return `${Math.round(cents(Cgian4_28_00_a.cadeauTresFaibleValeur({ dateAppreciationIn: d, valeurToutesTaxesComprisesIn: money(0) }).plafond) / 100)}\u00a0€ TTC`
 })()
 
 /** Today's unit value excluding VAT up to which small equipment may be expensed (BOI-BIC-CHG-20-30-10; @kledg/law Pcg_212_6.bienDeFaibleValeur). */
 const LOW_VALUE_CEILING = (() => {
-  const law = bienDeFaibleValeur({ dateAppreciationIn: date(today()), natureIn: NatureDuBien.MaterielEtOutillage(UNIT), valeurUnitaireHorsTaxesIn: money(0), objetMemeDeLActiviteIn: false, equipementInitialOuRenouvellementCompletIn: false, valeurDeLEnsembleHorsTaxesIn: money(0) })
+  const law = Pcg_212_6.bienDeFaibleValeur({ dateAppreciationIn: date(today()), natureIn: Pcg_212_6.NatureDuBien.MaterielEtOutillage(UNIT), valeurUnitaireHorsTaxesIn: money(0), objetMemeDeLActiviteIn: false, equipementInitialOuRenouvellementCompletIn: false, valeurDeLEnsembleHorsTaxesIn: money(0) })
   return law.applicable ? `${Math.round(cents(law.plafond) / 100)} € HT` : 'le seuil des biens de faible valeur'
 })()
 
-const durable = (assetAccount: string, yes: string, no: string, kind: NatureDuBien['tag']): Question => ({
+const durable = (assetAccount: string, yes: string, no: string, kind: Pcg_212_6.NatureDuBien['tag']): Question => ({
   id: 'durable',
   text: "Allez-vous l'utiliser plus d'un an ?",
   help:
@@ -381,7 +382,7 @@ const OWNER_MONEY: Question = {
 
 /** An account of the list of PCG art. 1121-1 with its label there (@kledg/law Pcg_1121_1.compteDuPlan), as a source. */
 const pcg = (account: string) => {
-  const listed = compteDuPlan({ dateAppreciationIn: date('2025-01-01'), numeroIn: accountNumberIn(account) })
+  const listed = Pcg_1121_1.compteDuPlan({ dateAppreciationIn: date('2025-01-01'), numeroIn: accountNumberIn(account) })
   if (!listed.applicable || !listed.dansLaListe) throw new Error(`${account} is not in the list of PCG art. 1121-1`)
   return `PCG art. 1121-1, compte ${account} ${listLabel(account)}`
 }

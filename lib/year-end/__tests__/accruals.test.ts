@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { passifARetenir } from '@kledg/law/Ccom_l123_20'
+import * as Ccom_l123_20 from '@kledg/law/Ccom_l123_20'
 import { date } from '@kledg/law/valeurs'
 import { accrualReference, accrualSideOf, planAccruals, type AccrualInvoice } from '../accruals'
 import { incomeRealisedAtClosing } from '../law-missing'
@@ -50,7 +50,7 @@ describe('charges à payer (C. com. L123-20, al. 3, Ccom_l123_20.passifARetenir)
   })
 
   it('follows the law on the day the debt became known', () => {
-    const known = passifARetenir({ dateAppreciationIn: date(YEAR.endDate), naissanceDuPassifIn: date('2026-12-20'), connaissanceDuPassifIn: date('2027-04-01'), etablissementDesComptesIn: date(DRAWN_UP) })
+    const known = Ccom_l123_20.passifARetenir({ dateAppreciationIn: date(YEAR.endDate), naissanceDuPassifIn: date('2026-12-20'), connaissanceDuPassifIn: date('2027-04-01'), etablissementDesComptesIn: date(DRAWN_UP) })
     expect(known.aRetenir).toBe(false)
     expect(planAccruals([invoice({ knownOn: '2027-04-01' })], YEAR, DRAWN_UP).items).toEqual([])
   })

@@ -39,6 +39,7 @@ import {
 import { annualize, cvaePeriodOf } from '../period'
 import { valueAddedFromBooks } from '../value-added'
 import { LOCAL_TAX_SOURCES } from '../sources'
+import { citeAll } from '@/lib/law/text-source'
 
 const e = (euros: number) => Math.round(euros * 100)
 
@@ -301,7 +302,7 @@ describe('plafonnement of the CET (CGI art. 1647 B sexies)', () => {
 
 describe('sources', () => {
   it('cites official texts only, in French without dashes', () => {
-    for (const source of Object.values(LOCAL_TAX_SOURCES)) {
+    for (const source of citeAll('2026-12-31', Object.values(LOCAL_TAX_SOURCES))) {
       expect(source.url).toMatch(/^https:\/\/(www\.legifrance\.gouv\.fr|bofip\.impots\.gouv\.fr|www\.impots\.gouv\.fr)\//)
       expect(source.label).not.toMatch(/[–—]| :/)
     }
