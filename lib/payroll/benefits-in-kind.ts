@@ -10,13 +10,13 @@
  * other benefit is typed by the user at its value. Pure.
  */
 
-import * as Meal from '@kledg/law/Arrete_2025_02_25_254024_1'
-import * as Housing from '@kledg/law/Arrete_2025_02_25_254024_2'
-import * as Vehicle from '@kledg/law/Arrete_2025_02_25_254024_3'
-import * as Ntic from '@kledg/law/Arrete_2025_02_25_254024_5'
-import * as Minimum from '@kledg/law/Arrete_2025_02_25_254024_6'
-import * as Revaluation from '@kledg/law/Arrete_2025_02_25_254024_8'
-import * as Application from '@kledg/law/Arrete_2025_02_25_254024_10'
+import * as Arrete_2025_02_25_254024_1 from '@kledg/law/Arrete_2025_02_25_254024_1'
+import * as Arrete_2025_02_25_254024_2 from '@kledg/law/Arrete_2025_02_25_254024_2'
+import * as Arrete_2025_02_25_254024_3 from '@kledg/law/Arrete_2025_02_25_254024_3'
+import * as Arrete_2025_02_25_254024_5 from '@kledg/law/Arrete_2025_02_25_254024_5'
+import * as Arrete_2025_02_25_254024_6 from '@kledg/law/Arrete_2025_02_25_254024_6'
+import * as Arrete_2025_02_25_254024_8 from '@kledg/law/Arrete_2025_02_25_254024_8'
+import * as Arrete_2025_02_25_254024_10 from '@kledg/law/Arrete_2025_02_25_254024_10'
 import { cents, date, decimal, integer, money, textInForce, type Decimal, type Versioned } from '@kledg/law/valeurs'
 import { textSource, type TextSource } from '@/lib/law/text-source'
 import { socialSecurityCeiling } from './social-security-ceiling'
@@ -100,9 +100,9 @@ function articleSource(asOf: string, article: string, module: Versioned<string>)
  */
 const sourcesOf = (asOf: string, article: string, module: Versioned<string>): TextSource[] => [
   ...articleSource(asOf, article, module),
-  ...(article === '1' ? [] : articleSource(asOf, '6', Minimum)),
-  ...articleSource(asOf, '8', Revaluation),
-  ...articleSource(asOf, '10', Application),
+  ...(article === '1' ? [] : articleSource(asOf, '6', Arrete_2025_02_25_254024_6)),
+  ...articleSource(asOf, '8', Arrete_2025_02_25_254024_8),
+  ...articleSource(asOf, '10', Arrete_2025_02_25_254024_10),
 ]
 
 const NOT_APPLICABLE = 'Les avantages en nature se calculent selon l’arrêté du 25 février 2025, applicable depuis le 1er février 2025.'
@@ -116,30 +116,30 @@ export function valueBenefits(input: { asOf: string; revaluationRatesBp: number[
   const { asOf, revaluationRatesBp, meals, benefits } = input
   const out: ValuedBenefit[] = []
   if (meals && meals.count > 0) {
-    const text = textInForce(Meal, asOf)
+    const text = textInForce(Arrete_2025_02_25_254024_1, asOf)
     // The employee's contribution is deducted, and in a canteen the benefit is disregarded when it is at least half the forfait (`avantageNourritureDuMois`, URSSAF doctrine); count and contribution are at least 0 (the payroll schema checks them)
-    const r = Meal.avantageNourritureDuMois({ dateAppreciationIn: date(asOf), tauxRevalorisationIn: rates(asOf, revaluationRatesBp), nombreRepasIn: integer(meals.count, 'meals'), participationParRepasIn: money(meals.contributionPerMealCents, 'contributionPerMealCents'), cantineIn: meals.canteen })
+    const r = Arrete_2025_02_25_254024_1.avantageNourritureDuMois({ dateAppreciationIn: date(asOf), tauxRevalorisationIn: rates(asOf, revaluationRatesBp), nombreRepasIn: integer(meals.count, 'meals'), participationParRepasIn: money(meals.contributionPerMealCents, 'contributionPerMealCents'), cantineIn: meals.canteen })
     if (!text || !r.applicable) throw new ValidationError(NOT_APPLICABLE)
     const benefitPerMeal = cents(r.avantageParRepas)
     const monthly = cents(r.mensuel)
-    if (monthly > 0) out.push({ key: 'avantage-repas', label: meals.canteen ? 'Avantage en nature repas (cantine)' : 'Avantage en nature repas', quantity: meals.count, rateCents: benefitPerMeal, amountCents: monthly, version: text.version, sources: sourcesOf(asOf, '1', Meal) })
+    if (monthly > 0) out.push({ key: 'avantage-repas', label: meals.canteen ? 'Avantage en nature repas (cantine)' : 'Avantage en nature repas', quantity: meals.count, rateCents: benefitPerMeal, amountCents: monthly, version: text.version, sources: sourcesOf(asOf, '1', Arrete_2025_02_25_254024_1) })
   }
   if (benefits?.housing) {
     const rooms = benefits.housing.rooms
-    const text = textInForce(Housing, asOf)
+    const text = textInForce(Arrete_2025_02_25_254024_2, asOf)
     const ceiling = socialSecurityCeiling(asOf)
     if (!text || !ceiling) throw new ValidationError(NOT_APPLICABLE)
-    const r = Housing.forfaitLogement({ dateAppreciationIn: date(asOf), tauxRevalorisationIn: rates(asOf, revaluationRatesBp), remunerationBruteMensuelleIn: money(input.grossBeforeBenefitsCents, 'grossBeforeBenefitsCents'), plafondMensuelIn: money(ceiling.monthlyCents), nombrePiecesIn: integer(rooms, 'rooms') })
+    const r = Arrete_2025_02_25_254024_2.forfaitLogement({ dateAppreciationIn: date(asOf), tauxRevalorisationIn: rates(asOf, revaluationRatesBp), remunerationBruteMensuelleIn: money(input.grossBeforeBenefitsCents, 'grossBeforeBenefitsCents'), plafondMensuelIn: money(ceiling.monthlyCents), nombrePiecesIn: integer(rooms, 'rooms') })
     if (!r.applicable) throw new ValidationError(NOT_APPLICABLE)
-    out.push({ key: 'avantage-logement', label: `Avantage en nature logement (${rooms} pièce${rooms > 1 ? 's' : ''})`, quantity: null, rateCents: null, amountCents: cents(r.mensuel), version: text.version, sources: [...sourcesOf(asOf, '2', Housing), ...ceiling.sources] })
+    out.push({ key: 'avantage-logement', label: `Avantage en nature logement (${rooms} pièce${rooms > 1 ? 's' : ''})`, quantity: null, rateCents: null, amountCents: cents(r.mensuel), version: text.version, sources: [...sourcesOf(asOf, '2', Arrete_2025_02_25_254024_2), ...ceiling.sources] })
   }
   if (benefits?.vehicle) {
     const v = benefits.vehicle
-    const text = textInForce(Vehicle, asOf)
+    const text = textInForce(Arrete_2025_02_25_254024_3, asOf)
     const electric = v.electricEligible ?? false
     // The forecast rates revalue only the caps of the electric reduction of the forfait (art. 3 and 8)
     const revaluation = electric && v.method === 'flat' ? rates(asOf, revaluationRatesBp) : revaluationRatesBp.map((bp) => decimal(`${bp}/10000`))
-    const r = Vehicle.avantageVehicule({
+    const r = Arrete_2025_02_25_254024_3.avantageVehicule({
       dateAppreciationIn: date(asOf),
       tauxRevalorisationIn: revaluation,
       dateMiseADispositionIn: date(v.providedOn),
@@ -155,14 +155,14 @@ export function valueBenefits(input: { asOf: string; revaluationRatesBp: number[
       assuranceEntretienAnnuelsIn: money(v.yearlyInsuranceAndMaintenanceCents ?? 0, 'yearlyInsuranceAndMaintenanceCents'),
     })
     if (!text || !r.applicable) throw new ValidationError(NOT_APPLICABLE)
-    out.push({ key: 'avantage-vehicule', label: v.method === 'flat' ? 'Avantage en nature véhicule (forfait)' : 'Avantage en nature véhicule (dépenses réelles)', quantity: null, rateCents: null, amountCents: cents(r.mensuel), version: text.version, sources: sourcesOf(asOf, '3', Vehicle) })
+    out.push({ key: 'avantage-vehicule', label: v.method === 'flat' ? 'Avantage en nature véhicule (forfait)' : 'Avantage en nature véhicule (dépenses réelles)', quantity: null, rateCents: null, amountCents: cents(r.mensuel), version: text.version, sources: sourcesOf(asOf, '3', Arrete_2025_02_25_254024_3) })
   }
   if (benefits?.ntic) {
     const n = benefits.ntic
-    const text = textInForce(Ntic, asOf)
-    const r = Ntic.avantageOutilsNtic({ dateAppreciationIn: date(asOf), forfaitIn: n.method === 'flat', coutIn: money(n.costCents, 'costCents'), depensesReellesIn: money(n.actualYearlyCents ?? 0, 'actualYearlyCents') })
+    const text = textInForce(Arrete_2025_02_25_254024_5, asOf)
+    const r = Arrete_2025_02_25_254024_5.avantageOutilsNtic({ dateAppreciationIn: date(asOf), forfaitIn: n.method === 'flat', coutIn: money(n.costCents, 'costCents'), depensesReellesIn: money(n.actualYearlyCents ?? 0, 'actualYearlyCents') })
     if (!text || !r.applicable) throw new ValidationError(NOT_APPLICABLE)
-    out.push({ key: 'avantage-ntic', label: 'Avantage en nature outils numériques', quantity: null, rateCents: null, amountCents: cents(r.mensuel), version: text.version, sources: sourcesOf(asOf, '5', Ntic) })
+    out.push({ key: 'avantage-ntic', label: 'Avantage en nature outils numériques', quantity: null, rateCents: null, amountCents: cents(r.mensuel), version: text.version, sources: sourcesOf(asOf, '5', Arrete_2025_02_25_254024_5) })
   }
   return out
 }

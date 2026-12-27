@@ -101,14 +101,14 @@
  *   2572-SD line V-A07.
  */
 
-import * as Cgi209 from '@kledg/law/Cgi_209'
-import * as Cgi219 from '@kledg/law/Cgi_219'
-import * as Cgi238bis from '@kledg/law/Cgi_238_bis'
-import * as Cgi244quaterb from '@kledg/law/Cgi_244_quater_b'
-import * as Cgi244quaterf from '@kledg/law/Cgi_244_quater_f'
-import * as Cgi39 from '@kledg/law/Cgi_39'
-import { AutreImpot, autresImpots, impotSurLesBenefices } from '@kledg/law/Pcg_1214_44'
-import { impotsSurLesBenefices } from '@kledg/law/Pcg_1221_69'
+import * as Cgi_209 from '@kledg/law/Cgi_209'
+import * as Cgi_219 from '@kledg/law/Cgi_219'
+import * as Cgi_238_bis from '@kledg/law/Cgi_238_bis'
+import * as Cgi_244_quater_b from '@kledg/law/Cgi_244_quater_b'
+import * as Cgi_244_quater_f from '@kledg/law/Cgi_244_quater_f'
+import * as Cgi_39 from '@kledg/law/Cgi_39'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1221_69 from '@kledg/law/Pcg_1221_69'
 import { cents, date, integer, isoDate, money, percentOf, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
 import type { ProvisionTaxYear } from '@/lib/provisions/tax'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
@@ -125,9 +125,9 @@ const debitBalance = (accounts: readonly AccountTotals[], test: (code: string) =
   accounts.filter((a) => test(a.code)).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
 
 // Charge of the IS and carry-back claim (PCG art. 1214-44, `Pcg_1214_44.impotSurLesBenefices`), charge of the taxe annuelle sur les véhicules (`Pcg_1214_44.autresImpots`)
-const IS_LAW = impotSurLesBenefices({})
+const IS_LAW = Pcg_1214_44.impotSurLesBenefices({})
 const IS_ACCOUNTS = { charge: { number: String(IS_LAW.compteDeCharge) }, carryBack: { number: String(IS_LAW.compteDuReportEnArriere) } }
-const VEHICLE_TAX_ACCOUNT = String(autresImpots({ impotIn: AutreImpot.TaxeSurLesVehiculesDesSocietes(UNIT) }).compteDeCharge)
+const VEHICLE_TAX_ACCOUNT = String(Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.TaxeSurLesVehiculesDesSocietes(UNIT) }).compteDeCharge)
 // Not in the texts: which of these accounts is not deductible. CGI art. 213 and 39, 2 name no account, the notice
 // 2032-NOT-SD maps none; the list of PCG art. 1121-1 (pcgAccount, through listedAccount) only gives their titles:
 // 696 « Suppléments d'impôt sur les sociétés liés aux distributions », 6954 « Impôts dus à l'étranger » (left out: a
@@ -135,7 +135,7 @@ const VEHICLE_TAX_ACCOUNT = String(autresImpots({ impotIn: AutreImpot.TaxeSurLes
 // of the list of art. 932-1 (fiscal years opened before 2025). Which one feeds which line is Kledg's reading.
 const LIST_DAY = '2025-01-01'
 // 696 « Suppléments d'impôt sur les sociétés liés aux distributions » (PCG art. 1221-69, `Pcg_1221_69.impotsSurLesBenefices`)
-const SUPPLEMENTARY_TAX = String(impotsSurLesBenefices({}).compteSupplementDistributions)
+const SUPPLEMENTARY_TAX = String(Pcg_1221_69.impotsSurLesBenefices({}).compteSupplementDistributions)
 /** 6954 « Impôts dus à l'étranger », a subdivision of 695 in the list of PCG art. 1121-1 (and of art. 932-1 before 2025): `listedAccount`. */
 export const FOREIGN_TAX_ACCOUNT = listedAccount('6954', LIST_DAY).code
 const PENALTIES = listedAccount('6582', LIST_DAY).code
@@ -255,14 +255,14 @@ export interface GoodwillAsset {
  * amortisation of a fonds acquired after 2025.
  */
 export function isDeductibleGoodwill(acquisitionDate: string, closing: string): boolean {
-  if (textInForce(Cgi39, closing) === null) return false
-  return Cgi39.amortissementFondsCommercial({ dateAppreciationIn: date(closing), dateAcquisitionIn: date(acquisitionDate), acquisAupresEntrepriseLieeIn: false }).deductible
+  if (textInForce(Cgi_39, closing) === null) return false
+  return Cgi_39.amortissementFondsCommercial({ dateAppreciationIn: date(closing), dateAcquisitionIn: date(acquisitionDate), acquisAupresEntrepriseLieeIn: false }).deductible
 }
 
 /** Acquisition window of the deductible fonds in the text in force at the closing (`Cgi_39.amortissementFondsCommercial`); null before the rule existed. */
 export function goodwillWindow(closing: string): { start: string; end: string } | null {
-  if (textInForce(Cgi39, closing) === null) return null
-  const rule = Cgi39.amortissementFondsCommercial({ dateAppreciationIn: date(closing), dateAcquisitionIn: date(closing), acquisAupresEntrepriseLieeIn: false })
+  if (textInForce(Cgi_39, closing) === null) return null
+  const rule = Cgi_39.amortissementFondsCommercial({ dateAppreciationIn: date(closing), dateAcquisitionIn: date(closing), acquisAupresEntrepriseLieeIn: false })
   return rule.reglePrevue ? { start: isoDate(rule.debutPeriodeAcquisition), end: isoDate(rule.finPeriodeAcquisition) } : null
 }
 
@@ -592,8 +592,8 @@ function familyCreditOf(lines: readonly ManualLine[], closing: string): FamilyCr
     personalServicesGrantsCents: sumOf(lines, 'family-personal-services-grants'),
     trainingAndLeaveGrantsCents: sumOf(lines, 'family-training-leave-grants'),
   }
-  if (textInForce(Cgi244quaterf, closing) === null) return null
-  const rule = Cgi244quaterf.creditImpotFamille({
+  if (textInForce(Cgi_244_quater_f, closing) === null) return null
+  const rule = Cgi_244_quater_f.creditImpotFamille({
     dateAppreciationIn: date(closing),
     depensesEtablissementsIn: money(input.childcareCents),
     depensesAideFinanciereIn: money(input.personalServicesAidCents),
@@ -617,10 +617,10 @@ function familyCreditOf(lines: readonly ManualLine[], closing: string): FamilyCr
   }
 }
 
-const RESEARCH_SIZES: Record<ResearchCompanySize, () => Cgi244quaterb.TailleEntreprise> = {
-  small: () => Cgi244quaterb.TailleEntreprise.PetiteEntreprise(UNIT),
-  medium: () => Cgi244quaterb.TailleEntreprise.MoyenneEntreprise(UNIT),
-  other: () => Cgi244quaterb.TailleEntreprise.AutreEntreprise(UNIT),
+const RESEARCH_SIZES: Record<ResearchCompanySize, () => Cgi_244_quater_b.TailleEntreprise> = {
+  small: () => Cgi_244_quater_b.TailleEntreprise.PetiteEntreprise(UNIT),
+  medium: () => Cgi_244_quater_b.TailleEntreprise.MoyenneEntreprise(UNIT),
+  other: () => Cgi_244_quater_b.TailleEntreprise.AutreEntreprise(UNIT),
 }
 
 /** A Catala rate in basis points, rounded down (0.12 gives 1 200). */
@@ -645,9 +645,9 @@ function researchCreditOf(lines: readonly ManualLine[], closing: string, answere
   const innovationCents = sumOf(lines, 'innovation')
   const size: ResearchCompanySize = answered ?? (innovationCents > 0 ? 'medium' : 'other')
   const sme = size !== 'other'
-  if (textInForce(Cgi244quaterb, closing) === null) return null
+  if (textInForce(Cgi_244_quater_b, closing) === null) return null
   const none = money(0)
-  const rule = Cgi244quaterb.creditImpotRecherche({
+  const rule = Cgi_244_quater_b.creditImpotRecherche({
     dateAppreciationIn: date(closing),
     tailleIn: RESEARCH_SIZES[size](),
     amortissementsIn: money(sumOf(lines, 'research-depreciation')),
@@ -771,10 +771,10 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
     const lossesCents = sumOf(lines, 'participation-loss')
     const netCents = grossGainsCents - lossesCents
     if (grossGainsCents < 0) throw new RangeError(`grossGainsCents must be zero or more, got ${grossGainsCents}`)
-    const held = textInForce(Cgi219, context.closing) !== null
+    const held = textInForce(Cgi_219, context.closing) !== null
     const asOf = date(context.closing)
-    const nature = Cgi219.NatureGain.TitresDeParticipation(UNIT)
-    const rule = held ? Cgi219.impositionPlusValueLongTerme({ dateAppreciationIn: asOf, natureIn: nature, montantNetIn: money(netCents), plusValuesBrutesIn: money(grossGainsCents) }) : null
+    const nature = Cgi_219.NatureGain.TitresDeParticipation(UNIT)
+    const rule = held ? Cgi_219.impositionPlusValueLongTerme({ dateAppreciationIn: asOf, natureIn: nature, montantNetIn: money(netCents), plusValuesBrutesIn: money(grossGainsCents) }) : null
     const costShareCents = rule ? cents(rule.quotePartFraisEtCharges) : 0
     participation = { grossGainsCents, lossesCents, netCents, costShareCents }
     if (rule && rule.regimeLongTerme) {
@@ -782,7 +782,7 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
       longTermGainTaxCents = Math.max(cents(rule.impotSepare), 0)
       // Rate of the net gain and share of costs of art. 219, I, a quinquies (0 % and 12 %), from `Cgi_219.tauxPlusValueLongTerme`
       const rateFr = formatBp(basisPoints(rule.taux))
-      const shareFr = formatBp(basisPoints(Cgi219.tauxPlusValueLongTerme({ dateAppreciationIn: asOf, natureIn: nature }).tauxQuotePart))
+      const shareFr = formatBp(basisPoints(Cgi_219.tauxPlusValueLongTerme({ dateAppreciationIn: asOf, natureIn: nature }).tauxQuotePart))
       // The lines of the net gain, the net loss and the share of costs (`liasseAdjustmentLine`, notices 2032-NOT-SD and 2033-NOT-SD)
       const gainLines = liasseLinesOf(context.closing, 'participationNetGain')
       const lossLines = liasseLinesOf(context.closing, 'participationNetLoss')
@@ -829,10 +829,10 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
   let patronage: ManualResult['patronage'] = null
   if (context && has('patronage')) {
     const giftsCents = sumOf(lines, 'patronage')
-    if (textInForce(Cgi238bis, context.closing) !== null) {
+    if (textInForce(Cgi_238_bis, context.closing) !== null) {
       const turnoverCents = Math.max(context.turnoverCents, 0)
       if (giftsCents < 0) throw new RangeError(`giftsCents must not be negative, got ${giftsCents}`)
-      const rule = Cgi238bis.reductionMecenat({ dateAppreciationIn: date(context.closing), versementsIn: money(giftsCents), versementsAideAuxPersonnesIn: money(0), chiffreAffairesIn: money(turnoverCents) })
+      const rule = Cgi_238_bis.reductionMecenat({ dateAppreciationIn: date(context.closing), versementsIn: money(giftsCents), versementsAideAuxPersonnesIn: money(0), chiffreAffairesIn: money(turnoverCents) })
       patronage = { giftsCents, ceilingCents: cents(rule.plafond), reductionCents: cents(rule.reduction), carriedForwardGiftsCents: cents(rule.excedentReportable), declarationRequired: rule.declarationRequise, form: form2069RciPatronage(context.closing, giftsCents, turnoverCents) }
       if (giftsCents > 0) {
         adjustments.push({
@@ -864,7 +864,7 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
   let article39Waivers: ManualResult['article39Waivers'] = null
   if (has('debt-waiver-39-1-9')) {
     const waiverCents = sumOf(lines, 'debt-waiver-39-1-9')
-    const counted = context !== undefined && context !== null && textInForce(Cgi209, context.closing) !== null && Cgi209.parametresImputationDeficits({ dateAppreciationIn: date(context.closing) }).majorationAbandonsArticle39
+    const counted = context !== undefined && context !== null && textInForce(Cgi_209, context.closing) !== null && Cgi_209.parametresImputationDeficits({ dateAppreciationIn: date(context.closing) }).majorationAbandonsArticle39
     article39Waivers = { cents: waiverCents, counted }
   }
 

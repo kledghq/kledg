@@ -8,8 +8,8 @@
 
 import { renderToStream } from '@react-pdf/renderer'
 import { z } from 'zod'
-import * as Cgi1586ter from '@kledg/law/Cgi_1586_ter'
-import * as Cvae1329ac from '@kledg/law/Cvae1329ac_releve'
+import * as Cgi_1586_ter from '@kledg/law/Cgi_1586_ter'
+import * as Cvae1329ac_releve from '@kledg/law/Cvae1329ac_releve'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
@@ -34,7 +34,7 @@ export type LocalTaxesExportQuery = z.infer<typeof LocalTaxesExportQuerySchema>
 /** The dispense printed on the relevé 1329-AC of `year` (line 19, seuilDispense of the Cvae1329ac modules). */
 function dispenseText(year: number): string {
   const empty = { chiffreDAffairesA1In: money(0), periodeDifferenteDeDouzeMoisIn: false, chiffreDAffairesReelA2In: money(0), membreDUnGroupeIn: false, chiffreDAffairesGroupeA3In: money(0), valeurAjouteeIn: money(0), caseD0In: false, exonerationsIn: money(0), reductionSupplementaireIn: money(0), augmentationIn: money(0), diminutionIn: money(0), caseM0In: false }
-  const form = holdsMillesime(Cvae1329ac, year) ? Cvae1329ac.releveDAcompte({ ...empty, millesimeIn: millesimeIn(Cvae1329ac, year, '1329-AC-SD'), acompteDeSeptembreIn: false }) : null
+  const form = holdsMillesime(Cvae1329ac_releve, year) ? Cvae1329ac_releve.releveDAcompte({ ...empty, millesimeIn: millesimeIn(Cvae1329ac_releve, year, '1329-AC-SD'), acompteDeSeptembreIn: false }) : null
   return form ? `Dispense de paiement : ${formatEuros(cents(form.seuilDispense))} ou moins` : 'Dispense de paiement (relevé 1329-AC, ligne 19)'
 }
 
@@ -49,7 +49,7 @@ export function cvaeStatusText(view: LocalTaxesView): string {
   if (!c.declarationRequired) {
     // CGI art. 1586 ter (@kledg/law `Cgi_1586_ter.assujettissement`): the threshold of the 1330-CVAE
     const yearStart = `${view.year}-01-01`
-    const liability = textInForce(Cgi1586ter, yearStart) ? Cgi1586ter.assujettissement({ dateAppreciationIn: date(yearStart), chiffreAffairesIn: money(0) }) : null
+    const liability = textInForce(Cgi_1586_ter, yearStart) ? Cgi_1586_ter.assujettissement({ dateAppreciationIn: date(yearStart), chiffreAffairesIn: money(0) }) : null
     return liability ? `Chiffre d’affaires jusqu’à ${formatCentsFr(cents(liability.seuil)).replace(/,00\s€$/, '\u00a0€')}\u00a0: ni déclaration ni CVAE` : 'Pas de déclaration 1330-CVAE\u00a0: ni déclaration ni CVAE'
   }
   if (!c.taxable) return `Déclaration 1330-CVAE seulement : pas de CVAE jusqu’à ${formatCentsFr(c.zeroRateBelowCents ?? 0).replace(/,00\s€$/, '\u00a0€')} de chiffre d’affaires`

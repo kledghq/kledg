@@ -8,8 +8,8 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { NatureDeReserve, reserve } from '@kledg/law/Pcg_1211_10'
-import { FormeDeLEntite, soldeDuResultat } from '@kledg/law/Pcg_1211_12'
+import * as Pcg_1211_10 from '@kledg/law/Pcg_1211_10'
+import * as Pcg_1211_12 from '@kledg/law/Pcg_1211_12'
 import { UNIT } from '@kledg/law/valeurs'
 import { equityOfBalances } from '@/lib/accounting/equity-accounts'
 import { prisma } from '@/lib/prisma'
@@ -34,10 +34,10 @@ type Db = Prisma.TransactionClient | typeof prisma
 const ACCOUNT_LABELS = allocationAccountLabels()
 
 /** The accounts of the allocation of a company (Pcg_1211_12.soldeDuResultat and Pcg_1211_10.reserve of @kledg/law, PCG art. 1211-10 to 1211-12), as numbers. */
-const PROFIT = soldeDuResultat({ formeIn: FormeDeLEntite.Societe(UNIT), beneficeIn: true, comptes120Et129In: true, comptes110Et119In: true })
-const LOSS = soldeDuResultat({ formeIn: FormeDeLEntite.Societe(UNIT), beneficeIn: false, comptes120Et129In: true, comptes110Et119In: true })
-const reserveNumber = (nature: NatureDeReserve) => String(reserve({ reserveIn: nature }).subdivision)
-const LEGAL_RESERVE = reserveNumber(NatureDeReserve.ReserveLegale(UNIT))
+const PROFIT = Pcg_1211_12.soldeDuResultat({ formeIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), beneficeIn: true, comptes120Et129In: true, comptes110Et119In: true })
+const LOSS = Pcg_1211_12.soldeDuResultat({ formeIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), beneficeIn: false, comptes120Et129In: true, comptes110Et119In: true })
+const reserveNumber = (nature: Pcg_1211_10.NatureDeReserve) => String(Pcg_1211_10.reserve({ reserveIn: nature }).subdivision)
+const LEGAL_RESERVE = reserveNumber(Pcg_1211_10.NatureDeReserve.ReserveLegale(UNIT))
 /**
  * Balances of the accounts the allocation uses, in the fiscal year
  * (validated entries). The allocation accounts come from
@@ -78,9 +78,9 @@ export async function allocationBalances(db: Db, companyId: string, fiscalYearId
     equityCents: equity.equityCents,
     // Legal reserve, réserves indisponibles, réserves statutaires and écart de réévaluation are not distributable
     nonDistributableReservesCents:
-      [LEGAL_RESERVE, reserveNumber(NatureDeReserve.ReservesIndisponibles(UNIT)), reserveNumber(NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT))].reduce((s, prefix) => s + Math.max(0, credit(prefix)), 0) +
+      [LEGAL_RESERVE, reserveNumber(Pcg_1211_10.NatureDeReserve.ReservesIndisponibles(UNIT)), reserveNumber(Pcg_1211_10.NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT))].reduce((s, prefix) => s + Math.max(0, credit(prefix)), 0) +
       Math.max(0, equity.revaluationCents),
-    freeReservesCents: Math.max(0, credit(reserveNumber(NatureDeReserve.AutresReserves(UNIT)))),
+    freeReservesCents: Math.max(0, credit(reserveNumber(Pcg_1211_10.NatureDeReserve.AutresReserves(UNIT)))),
   }
 }
 

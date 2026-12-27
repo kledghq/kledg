@@ -25,12 +25,12 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { toast } from 'sonner'
 import { formatTransactionDate } from '@/lib/utils/date'
 import { plural, pluralWord } from '@/lib/utils/plural'
-import { dotation, Element } from '@kledg/law/Pcg_1221_68'
-import { Rubrique } from '@kledg/law/Pcg_1212_28'
+import * as Pcg_1221_68 from '@kledg/law/Pcg_1221_68'
+import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
 import { optional, UNIT } from '@kledg/law/valeurs'
 
 /** Accounts of an operating depreciation allowance (PCG art. 1221-68, 1212-28), through @kledg/law. */
-const ALLOWANCE = dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn: Rubrique.Exploitation(UNIT) })
+const ALLOWANCE = Pcg_1221_68.dotation({ elementIn: Pcg_1221_68.Element.Amortissement(UNIT), rubriqueIn: Pcg_1212_28.Rubrique.Exploitation(UNIT) })
 const ALLOWANCE_CREDIT = optional(ALLOWANCE.compteCredite)
 
 interface DepreciationRow {

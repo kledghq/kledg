@@ -25,14 +25,14 @@
  * - 870 / YK: total left to carry, 984 + 860.
  */
 
-import * as F2033D from '@kledg/law/F2033_2033_d'
-import * as F2058B from '@kledg/law/F2050_2058_b'
+import * as F2033_2033_d from '@kledg/law/F2033_2033_d'
+import * as F2050_2058_b from '@kledg/law/F2050_2058_b'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { money } from '@kledg/law/valeurs'
 import { amount, cell, eurosAmount, lawEuros, manual, sumCells, type LiasseCell, type LiasseRow, type LiasseSection, liasseDay } from './cells'
 
 /** Whether Kledg holds the deficits table of the regime for the millésime (`millesimesDisponibles` of the form module). */
-export const holdsDeficitsTable = (regime: DeficitsRegime, millesime: number): boolean => holdsMillesime(regime === 'normal' ? F2058B : F2033D, millesime)
+export const holdsDeficitsTable = (regime: DeficitsRegime, millesime: number): boolean => holdsMillesime(regime === 'normal' ? F2050_2058_b : F2033_2033_d, millesime)
 
 export interface DeficitCodes {
   opening: string
@@ -55,7 +55,7 @@ const formOf = (regime: DeficitsRegime) => (regime === 'normal' ? '2058-B-SD' : 
  * number of transfers, imputed, reportable, deficit of the exercice, total.
  */
 export function deficitCodes(regime: DeficitsRegime, millesime: number): DeficitCodes {
-  const boxes = regime === 'normal' ? F2058B.casesDesDeficits({ millesimeIn: millesimeIn(F2058B, millesime, formOf(regime)) }) : F2033D.casesDesDeficits({ millesimeIn: millesimeIn(F2033D, millesime, formOf(regime)) })
+  const boxes = regime === 'normal' ? F2050_2058_b.casesDesDeficits({ millesimeIn: millesimeIn(F2050_2058_b, millesime, formOf(regime)) }) : F2033_2033_d.casesDesDeficits({ millesimeIn: millesimeIn(F2033_2033_d, millesime, formOf(regime)) })
   const [opening, transferred, operations, imputed, reportable, created, total] = boxes.cases.map((c) => c.tag.replace(/^Case/, '').replace(/Bis$/, ' bis').replace(/Ter$/, ' ter'))
   return { opening, transferred, operations, imputed, reportable, created, total }
 }
@@ -80,8 +80,8 @@ const FROM_WORKSHEET = 'Calcul de la page Impôt sur les sociétés.'
 /** Déficits reportables (984 / K6) and total left to carry (870 / YK), from the scope of the module. */
 function deficitTotals(regime: DeficitsRegime, openingCents: number, transferredCents: number, imputedCents: number, createdCents: number, millesime: number): { reportable: number; total: number } {
   if (regime === 'normal') {
-    const r = F2058B.suiviDesDeficits({
-      millesimeIn: millesimeIn(F2058B, millesime, '2058-B-SD'),
+    const r = F2050_2058_b.suiviDesDeficits({
+      millesimeIn: millesimeIn(F2050_2058_b, millesime, '2058-B-SD'),
       ligneK4In: money(openingCents),
       ligneK4BisIn: money(transferredCents),
       ligneXbIn: money(0),
@@ -90,8 +90,8 @@ function deficitTotals(regime: DeficitsRegime, openingCents: number, transferred
     })
     return { reportable: lawEuros(r.ligneK6), total: lawEuros(r.ligneYk) }
   }
-  const r = F2033D.deficitsReportables({
-    millesimeIn: millesimeIn(F2033D, millesime, '2033-D-SD'),
+  const r = F2033_2033_d.deficitsReportables({
+    millesimeIn: millesimeIn(F2033_2033_d, millesime, '2033-D-SD'),
     ligne982In: money(openingCents),
     ligne982BisIn: money(transferredCents),
     ligne983In: money(imputedCents),

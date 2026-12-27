@@ -7,7 +7,7 @@
  * Pure: usable on the client.
  */
 
-import { ecriture } from '@kledg/law/Pcg_1031_1'
+import * as Pcg_1031_1 from '@kledg/law/Pcg_1031_1'
 import { money } from '@kledg/law/valeurs'
 
 export interface EntryBalanceLine {
@@ -33,7 +33,7 @@ const EMPTY_LINE: EntryBalanceLine = { debitCents: 0, creditCents: 0 }
 
 /** The entry as `Pcg_1031_1.ecriture` reads it (PCG art. 1031-1). */
 const ecritureOf = (lines: EntryBalanceLine[]) =>
-  ecriture({ lignesIn: lines.map((l, i) => ({ debit: money(l.debitCents, `lines[${i}].debitCents`), credit: money(l.creditCents, `lines[${i}].creditCents`) })) })
+  Pcg_1031_1.ecriture({ lignesIn: lines.map((l, i) => ({ debit: money(l.debitCents, `lines[${i}].debitCents`), credit: money(l.creditCents, `lines[${i}].creditCents`) })) })
 
 export function entryBalance(lines: EntryBalanceLine[]): EntryBalanceCheck {
   let debit = BigInt(0)

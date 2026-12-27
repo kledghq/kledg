@@ -20,7 +20,7 @@ const state = await vi.hoisted(async () => {
 vi.mock('@/lib/session', () => ({ getCurrentUser: async () => state.user }))
 vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
 
-import { contribution as disabledEmploymentContribution } from '@kledg/law/Travail_d5212_20'
+import * as Travail_d5212_20 from '@kledg/law/Travail_d5212_20'
 import { cents, date, decimal, money } from '@kledg/law/valeurs'
 import { minimumWage } from '@/lib/payroll/minimum-wage'
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
@@ -95,7 +95,7 @@ describe.skipIf(!available)('annual payroll obligations (PostgreSQL)', () => {
     // No beneficiary and no deduction: the contribution of D5212-20 is due whole.
     const wage = minimumWage('2026-12-31')
     const expected = cents(
-      disabledEmploymentContribution({
+      Travail_d5212_20.contribution({
         dateAppreciationIn: date('2026-12-31'),
         effectifAssujettissementIn: decimal(25),
         beneficiairesEmployesIn: decimal(0),

@@ -45,9 +45,9 @@ import { cvaeYearStatus } from '@/lib/local-taxes/cvae'
 import { cvaeTurnoverFullYear } from '@/lib/local-taxes/period'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { formatCentsFr } from '@/lib/utils/money'
-import * as Cgi1586ter from '@kledg/law/Cgi_1586_ter'
-import * as F2033EForm from '@kledg/law/F2033_2033_e'
-import * as F2059EForm from '@kledg/law/F2050_2059_e'
+import * as Cgi_1586_ter from '@kledg/law/Cgi_1586_ter'
+import * as F2033_2033_e from '@kledg/law/F2033_2033_e'
+import * as F2050_2059_e from '@kledg/law/F2050_2059_e'
 import { millesimeIn } from '@/lib/law/millesime'
 import { cents as centsOf, date, decimal, decimalOf, integer, money, textInForce } from '@kledg/law/valeurs'
 import { addIsoDays, addIsoMonths } from '@/lib/utils/date'
@@ -55,7 +55,7 @@ import { amount, cell, count, accountStarts, eurosAmount, field, lawEuros, manua
 
 /** The boxes of the totals 1, 2 and 3 in the order `valeurAjoutee` takes them (`casesDesTotaux` of the module), read from `cents` (zero when absent). */
 function valueAddedInput(form: '2033-E' | '2059-E', millesime: number, cents: Readonly<Record<string, number>>) {
-  const lists = form === '2059-E' ? F2059EForm.casesDesTotaux({ millesimeIn: millesimeIn(F2059EForm, millesime, '2059-E-SD') }) : F2033EForm.casesDesTotaux({ millesimeIn: millesimeIn(F2033EForm, millesime, '2033-E-SD') })
+  const lists = form === '2059-E' ? F2050_2059_e.casesDesTotaux({ millesimeIn: millesimeIn(F2050_2059_e, millesime, '2059-E-SD') }) : F2033_2033_e.casesDesTotaux({ millesimeIn: millesimeIn(F2033_2033_e, millesime, '2033-E-SD') })
   const read = (boxes: readonly { tag: string }[]) => boxes.map((c) => c.tag.replace(/^Case/, '')).map((box) => money(cents[box] ?? 0, `${form}-SD ${box}`))
   return { chiffreDAffairesIn: read(lists.chiffreDAffaires), autresProduitsIn: read(lists.autresProduits), chargesIn: read(lists.charges) }
 }
@@ -229,7 +229,7 @@ function readBoxes(accounts: readonly AccountTotals[], form: '2059-E' | '2033-E'
     const net = creditCents - debitCents
     if (net === 0) return
     const args = { debutsDuNumeroIn: accountStarts(account), soldeDebiteurIn: net < 0 }
-    const found = form === '2059-E' ? F2059EForm.casesDuCompte({ ...args, millesimeIn: millesimeIn(F2059EForm, millesime, '2059-E-SD') }).cases : F2033EForm.casesDuCompte({ ...args, millesimeIn: millesimeIn(F2033EForm, millesime, '2033-E-SD') }).cases
+    const found = form === '2059-E' ? F2050_2059_e.casesDuCompte({ ...args, millesimeIn: millesimeIn(F2050_2059_e, millesime, '2059-E-SD') }).cases : F2033_2033_e.casesDuCompte({ ...args, millesimeIn: millesimeIn(F2033_2033_e, millesime, '2033-E-SD') }).cases
     for (const { box, conditional } of found.map((c) => ({ box: c.caseDuTableau.tag.replace(/^Case/, ''), conditional: c.sousCondition }))) {
       const r = boxes.get(box) ?? { cents: 0, accounts: [], conditionalCents: 0, conditionalAccounts: [] }
       const value = incomeBoxes.has(box) ? net : -net
@@ -327,17 +327,17 @@ function lawValueAdded(input: ValueAddedInput, cents: Record<string, number>): L
         }
       : null
   if (codes.valueAdded === 'OG') {
-    const year = millesimeIn(F2059EForm, millesime, '2059-E-SD')
-    const r = F2059EForm.valeurAjoutee({ millesimeIn: year, ...valueAddedInput('2059-E', millesime, cents), ligneSaIn: money(cents.SA ?? 0) })
+    const year = millesimeIn(F2050_2059_e, millesime, '2059-E-SD')
+    const r = F2050_2059_e.valeurAjoutee({ millesimeIn: year, ...valueAddedInput('2059-E', millesime, cents), ligneSaIn: money(cents.SA ?? 0) })
     const w = workforce
-      ? F2059EForm.effectifsEtMonoEtablissement({ millesimeIn: year, ...workforce, ligneYfIn: decimal(0), ligneYgIn: decimal(0), ligneRlIn: decimal(0), ligneEvIn: false, ligneOxIn: r.ligneOx, ligneEyIn: integer(0) })
+      ? F2050_2059_e.effectifsEtMonoEtablissement({ millesimeIn: year, ...workforce, ligneYfIn: decimal(0), ligneYgIn: decimal(0), ligneRlIn: decimal(0), ligneEvIn: false, ligneOxIn: r.ligneOx, ligneEyIn: integer(0) })
       : null
     return { total1: lawEuros(r.ligneOx), total2: lawEuros(r.ligneOm), total3: lawEuros(r.ligneOj), valueAdded: lawEuros(r.ligneOg), workforce: w ? { average: decimalOf(w.ligneYp), turnover12: lawEuros(w.ligneGx) } : null }
   }
-  const year = millesimeIn(F2033EForm, millesime, '2033-E-SD')
-  const r = F2033EForm.valeurAjoutee({ millesimeIn: year, ...valueAddedInput('2033-E', millesime, cents), ligne117In: money(cents['117'] ?? 0) })
+  const year = millesimeIn(F2033_2033_e, millesime, '2033-E-SD')
+  const r = F2033_2033_e.valeurAjoutee({ millesimeIn: year, ...valueAddedInput('2033-E', millesime, cents), ligne117In: money(cents['117'] ?? 0) })
   const w = workforce
-    ? F2033EForm.effectifsEtMonoEtablissement({
+    ? F2033_2033_e.effectifsEtMonoEtablissement({
         millesimeIn: year,
         ...workforce,
         ligne657In: decimal(0),
@@ -524,7 +524,7 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
   // Due above the CVAE threshold (CGI art. 1586 ter) of the year of the closing, on the turnover brought to a full year (art. 1586 quinquies, II, `cvaeFullYearTurnover`)
   const annual = abolished ? 0 : cvaeTurnoverFullYear(year, Math.max(turnover, 0), input.duration)
   const yearStart = `${year}-01-01`
-  const cvaeLaw = abolished || !textInForce(Cgi1586ter, yearStart) ? null : Cgi1586ter.assujettissement({ dateAppreciationIn: date(yearStart), chiffreAffairesIn: money(annual, 'turnoverCents') })
+  const cvaeLaw = abolished || !textInForce(Cgi_1586_ter, yearStart) ? null : Cgi_1586_ter.assujettissement({ dateAppreciationIn: date(yearStart), chiffreAffairesIn: money(annual, 'turnoverCents') })
   const required = !cvaeLaw || cvaeLaw.soumise
   const fields = (prefix: string, list: LiasseCell[]): LiasseRow[] => list.map((c, i) => ({ ...field(`${prefix}-${i}`, c), total: c.label.startsWith('Total') || c === valueAdded }))
   return {

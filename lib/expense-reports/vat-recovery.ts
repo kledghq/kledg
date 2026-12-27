@@ -58,12 +58,12 @@
  * the law holds no rule for recovers nothing, and says so ('unknown-rule').
  */
 
-import * as Cgian2206 from '@kledg/law/Cgian2_206'
-import * as Cgian2242noniesA from '@kledg/law/Cgian2_242_nonies_a'
-import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
-import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
-import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
-import * as CibsL23321 from '@kledg/law/Cibs_l233_21'
+import * as Cgian2_206 from '@kledg/law/Cgian2_206'
+import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
+import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
+import * as Cibs_l221_38 from '@kledg/law/Cibs_l221_38'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cibs_l233_21 from '@kledg/law/Cibs_l233_21'
 import { UNIT, cents, date as day, money, textInForce } from '@kledg/law/valeurs'
 import { vatIncludedInCents } from '@/lib/invoices/amounts'
 import { EXPENSE_CATEGORIES, type ExpenseCategory, type ReceiptRule, type VatRule } from './categories'
@@ -78,14 +78,14 @@ const today = () => new Date().toISOString().slice(0, 10)
  * the doctrine (before 19 January 2022).
  */
 function restaurantBill(billExclVatCents: number, date: string | undefined): 'accepted' | 'over' | 'unknown' {
-  const law = Cgian2242noniesA.toleranceRestauration({ dateAppreciationIn: day(date ?? today()), montantHorsTaxeIn: money(Math.max(billExclVatCents, 0)), identificationInscriteParLeClientIn: true })
+  const law = Cgian2_242_nonies_a.toleranceRestauration({ dateAppreciationIn: day(date ?? today()), montantHorsTaxeIn: money(Math.max(billExclVatCents, 0)), identificationInscriteParLeClientIn: true })
   if (!law.applicable) return 'unknown'
   return law.toleranceAdmise && law.identificationSuffisantePourDeduire ? 'accepted' : 'over'
 }
 
 /** The ceiling of the detailed receipt on a day, HT (BOI-TVA-DECLA-30-20-20-20, § 130); null before the doctrine Kledg holds (19 January 2022). */
 export function simplifiedReceiptMaxExclTaxCents(date?: string): number | null {
-  const law = Cgian2242noniesA.toleranceRestauration({ dateAppreciationIn: day(date ?? today()), montantHorsTaxeIn: money(0), identificationInscriteParLeClientIn: true })
+  const law = Cgian2_242_nonies_a.toleranceRestauration({ dateAppreciationIn: day(date ?? today()), montantHorsTaxeIn: money(0), identificationInscriteParLeClientIn: true })
   return law.applicable ? cents(law.seuil) : null
 }
 
@@ -97,8 +97,8 @@ export function simplifiedReceiptMaxExclTaxCents(date?: string): number | null {
  */
 export function giftMaxInclTaxCents(date?: string): number | null {
   const asOf = day(date ?? today())
-  if (!textInForce(Cgian42800A, asOf)) return null
-  return cents(Cgian42800A.cadeauTresFaibleValeur({ dateAppreciationIn: asOf, valeurToutesTaxesComprisesIn: money(0) }).plafond)
+  if (!textInForce(Cgian4_28_00_a, asOf)) return null
+  return cents(Cgian4_28_00_a.cadeauTresFaibleValeur({ dateAppreciationIn: asOf, valeurToutesTaxesComprisesIn: money(0) }).plafond)
 }
 
 export type ReceiptKind = 'NONE' | 'RECEIPT' | 'INVOICE'
@@ -166,8 +166,8 @@ function euros(cents: number): string {
 function fuelDeduction(fuel: 'petrol' | 'lpg', vatCents: number, date: string): { nonDeductiblePercent: number; deductibleCents: number } | null {
   const asOf = day(date)
   const pct = (d: { num: bigint; den: bigint }) => Number((d.num * BigInt(100)) / d.den)
-  const C = CibsL22138.CategorieCarburant
-  const r = Tva.deductionCarburant({ dateAppreciationIn: asOf, categorieIn: (fuel === 'petrol' ? C.Essences : C.GazDePetrolesLiquefies)(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(vatCents, 'vatCents') })
+  const C = Cibs_l221_38.CategorieCarburant
+  const r = Ordonnance_2025_1247_49.deductionCarburant({ dateAppreciationIn: asOf, categorieIn: (fuel === 'petrol' ? C.Essences : C.GazDePetrolesLiquefies)(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(vatCents, 'vatCents') })
   if (r.code.tag === 'AucunCode') return null
   return { nonDeductiblePercent: pct(r.fractionNonDeductible), deductibleCents: cents(r.taxeDeductible) }
 }
@@ -215,7 +215,7 @@ function fuelDeductible(vatCents: number, fuel: 'petrol' | 'lpg', date: string |
  */
 function franchiseBarsDeduction(date: string | undefined): boolean {
   const asOf = day(date ?? today())
-  if (textInForce(CibsL23321, asOf)) return CibsL23321.operationFranchisee({ dateAppreciationIn: asOf, soumiseALaFranchiseFrancaiseIn: true }).exonerationDerogatoire
+  if (textInForce(Cibs_l233_21, asOf)) return Cibs_l233_21.operationFranchisee({ dateAppreciationIn: asOf, soumiseALaFranchiseFrancaiseIn: true }).exonerationDerogatoire
   // LAW-MISSING: no deduction for a company under the franchise before 2027, CGI art. 293 E ("ne peuvent pas opérer la déduction")
   return true
 }
@@ -247,9 +247,9 @@ export function recoverableVatByRule(vatRule: VatRule, input: Omit<RecoveryInput
     case 'passenger-transport':
     case 'staff-lodging': {
       const asOf = day(input.date ?? today())
-      if (!textInForce(Cgian2206, asOf)) return { recoverableVatCents: 0, reason: 'unknown-rule' }
-      const D = Cgian2206.Depense
-      const law = Cgian2206.admissionNulle({ dateAppreciationIn: asOf, depenseIn: vatRule === 'passenger-transport' ? D.TransportDePersonnes(false) : D.LogementGratuitDirigeantsOuPersonnel(false), serviceAfferentIn: false })
+      if (!textInForce(Cgian2_206, asOf)) return { recoverableVatCents: 0, reason: 'unknown-rule' }
+      const D = Cgian2_206.Depense
+      const law = Cgian2_206.admissionNulle({ dateAppreciationIn: asOf, depenseIn: vatRule === 'passenger-transport' ? D.TransportDePersonnes(false) : D.LogementGratuitDirigeantsOuPersonnel(false), serviceAfferentIn: false })
       if (law.cas > BigInt(0)) return { recoverableVatCents: 0, reason: vatRule }
       return { recoverableVatCents: input.vatCents, reason: 'full' }
     }

@@ -37,7 +37,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, cents, date, money } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { isoDateToUtc } from '@/lib/utils/date'
@@ -60,7 +60,7 @@ export interface OssThreshold {
 
 /** Article to cite on a day (French). */
 export function ossThresholdSource(asOf: string): string {
-  return Tva.recodificationAppliquee({ dateAppreciationIn: date(asOf) }).appliquee ? 'CIBS art. L232-16 et L232-18' : 'CGI art. 258 A et 259 D, II, 1 et 2'
+  return Ordonnance_2025_1247_49.recodificationAppliquee({ dateAppreciationIn: date(asOf) }).appliquee ? 'CIBS art. L232-16 et L232-18' : 'CGI art. 258 A et 259 D, II, 1 et 2'
 }
 
 /**
@@ -79,8 +79,8 @@ export function judgeOssThreshold(input: { asOf: string; previousYearCents: numb
   const previous = money(previousYearCents, 'previousYearCents')
   const current = money(currentYearCents, 'currentYearCents')
   const nature = input.nature ?? { goods: false, services: true }
-  const natures = [...(nature.goods ? [Tva.NatureVenteADistance.Biens(UNIT)] : []), ...(nature.services || !nature.goods ? [Tva.NatureVenteADistance.Services(UNIT)] : [])]
-  const results = natures.map((natureIn) => Tva.venteADistance({ dateAppreciationIn: day, natureIn, etabliDansUnSeulEtatMembreIn: true, valeurAnneePrecedenteIn: previous, valeurAnneeEnCoursIn: current, optionIn: false }))
+  const natures = [...(nature.goods ? [Ordonnance_2025_1247_49.NatureVenteADistance.Biens(UNIT)] : []), ...(nature.services || !nature.goods ? [Ordonnance_2025_1247_49.NatureVenteADistance.Services(UNIT)] : [])]
+  const results = natures.map((natureIn) => Ordonnance_2025_1247_49.venteADistance({ dateAppreciationIn: day, natureIn, etabliDansUnSeulEtatMembreIn: true, valeurAnneePrecedenteIn: previous, valeurAnneeEnCoursIn: current, optionIn: false }))
   const held = results.find((r) => r.code.tag !== 'AucunCode' && r.seuilPrevu)
   if (!held) return null
   const rule = { thresholdCents: cents(held.seuil), exceeded: held.seuilDepasse }

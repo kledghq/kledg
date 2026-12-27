@@ -31,9 +31,9 @@
  */
 
 import { z } from 'zod'
-import * as Cgi500 from '@kledg/law/Cgi_50_0'
-import * as Cgi302SeptiesABis from '@kledg/law/Cgi_302_septies_a_bis'
-import * as Cgi302SeptiesA from '@kledg/law/Cgi_302_septies_a'
+import * as Cgi_50_0 from '@kledg/law/Cgi_50_0'
+import * as Cgi_302_septies_a_bis from '@kledg/law/Cgi_302_septies_a_bis'
+import * as Cgi_302_septies_a from '@kledg/law/Cgi_302_septies_a'
 import { UNIT, cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
 import { eur } from '@/lib/approval/documents/model'
 
@@ -98,7 +98,7 @@ export interface SimplifiedRegimeCheck {
 
 /** Ceilings of III, b on a day: the article itself from 2027, CIBS art. L162-4 before. */
 export function simplifiedRegimeCeilingsOn(asOf: string): { salesCents: number; otherCents: number } | null {
-  const own = textInForce(Cgi302SeptiesABis, asOf) ? Cgi302SeptiesABis.seuilsRegimeSimplifie({ dateAppreciationIn: date(asOf) }) : null
+  const own = textInForce(Cgi_302_septies_a_bis, asOf) ? Cgi_302_septies_a_bis.seuilsRegimeSimplifie({ dateAppreciationIn: date(asOf) }) : null
   if (own?.seuilsFixesParLArticle) return { salesCents: cents(own.seuilVentes), otherCents: cents(own.seuilAutres) }
   const salesCents = vatRegimeThreshold(asOf, true)
   const otherCents = vatRegimeThreshold(asOf, false)
@@ -114,7 +114,7 @@ export function simplifiedRegimeCeilingsOn(asOf: string): { salesCents: number; 
  */
 function vatRegimeThreshold(asOf: string, salesLodging: boolean): number | null {
   const d = date(asOf)
-  const r = Cgi302SeptiesA.seuilsDuRegime({ dateAppreciationIn: d, anneeIn: integer(Number(asOf.slice(0, 4))), activiteIn: salesLodging ? Cgi302SeptiesA.Activite.VenteOuLogement(UNIT) : Cgi302SeptiesA.Activite.Autres(UNIT) })
+  const r = Cgi_302_septies_a.seuilsDuRegime({ dateAppreciationIn: d, anneeIn: integer(Number(asOf.slice(0, 4))), activiteIn: salesLodging ? Cgi_302_septies_a.Activite.VenteOuLogement(UNIT) : Cgi_302_septies_a.Activite.Autres(UNIT) })
   return r.seuilConnu ? cents(r.seuil) : null
 }
 
@@ -132,10 +132,10 @@ export function simplifiedRegimeCheck(input: SimplifiedRegimeTurnover): Simplifi
     const ceilingCents = ofPrevious[kind]
     const before = input.yearBeforeCents ?? 0
     const yearBeforeTurnoverCents = before <= ofBefore[kind] ? Math.min(before, ceilingCents) : Math.max(before, ceilingCents + 1)
-    const r = Cgi302SeptiesABis.regimeSimplifie({ dateAppreciationIn: date(input.asOf), seuilIn: money(ceilingCents, 'ceilingCents'), chiffreAffairesAnneePrecedenteIn: money(previous, 'previousYearCents'), chiffreAffairesPenultiemeAnneeIn: money(yearBeforeTurnoverCents, 'yearBeforeCents'), changementDActiviteIn: false })
+    const r = Cgi_302_septies_a_bis.regimeSimplifie({ dateAppreciationIn: date(input.asOf), seuilIn: money(ceilingCents, 'ceilingCents'), chiffreAffairesAnneePrecedenteIn: money(previous, 'previousYearCents'), chiffreAffairesPenultiemeAnneeIn: money(yearBeforeTurnoverCents, 'yearBeforeCents'), changementDActiviteIn: false })
     return { open: r.regimeOuvert, keptAfterExcess: r.maintienApresDepassement }
   }
-  if (!textInForce(Cgi302SeptiesABis, input.asOf)) return { ceilings, status: 'unknown', warning: null }
+  if (!textInForce(Cgi_302_septies_a_bis, input.asOf)) return { ceilings, status: 'unknown', warning: null }
   const sales = open('salesCents')
   const other = open('otherCents')
   const source = 'CGI, art. 302 septies A bis, III et IV'
@@ -183,9 +183,9 @@ export function simplifiedRegimeCheck(input: SimplifiedRegimeTurnover): Simplifi
  * 31 December of the year. The turnover by category is given by the caller.
  */
 export function microRegimeTurnoverCheck(input: { asOf: string; previousYear: MicroTurnover; yearBefore: MicroTurnover }): { applies: boolean | null; warning: string | null } {
-  if (!textInForce(Cgi500, input.asOf)) return { applies: null, warning: null }
+  if (!textInForce(Cgi_50_0, input.asOf)) return { applies: null, warning: null }
   const turnover = (t: MicroTurnover, name: string) => ({ ventes: money(t.salesCents, `${name}.salesCents`), meublesDeTourisme: money(t.touristLettingsCents ?? 0, `${name}.touristLettingsCents`), autres: money(t.otherCents, `${name}.otherCents`) })
-  const result = Cgi500.regimeMicro({ dateAppreciationIn: date(input.asOf), anneePrecedenteIn: turnover(input.previousYear, 'previousYear'), penultiemeAnneeIn: turnover(input.yearBefore, 'yearBefore') })
+  const result = Cgi_50_0.regimeMicro({ dateAppreciationIn: date(input.asOf), anneePrecedenteIn: turnover(input.previousYear, 'previousYear'), penultiemeAnneeIn: turnover(input.yearBefore, 'yearBefore') })
   if (result.regimeApplicable) return { applies: true, warning: null }
   return {
     applies: false,

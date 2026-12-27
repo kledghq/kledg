@@ -14,7 +14,7 @@
  * and client.
  */
 
-import * as Cgi1477 from '@kledg/law/Cgi_1477'
+import * as Cgi_1477 from '@kledg/law/Cgi_1477'
 import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { addIsoDays } from '@/lib/utils/date'
 import type { Occupancy } from '@/lib/premises/law-missing'
@@ -92,9 +92,9 @@ const frDay = (iso: string) => iso.split('-').reverse().join('/')
 /** Day a 1447-C of a creation in `year` is due, and a 1447-M of a change in `year` (@kledg/law `Cgi_1477.declarationsCfe`, CGI art. 1477); null without a version for the year. */
 function dueDays(year: number): { creation: string; changes: string } | null {
   const [thisYear, nextYear] = [`${year}-01-01`, `${year + 1}-01-01`]
-  if (!textInForce(Cgi1477, thisYear) || !textInForce(Cgi1477, nextYear)) return null
-  const creation = Cgi1477.declarationsCfe({ dateAppreciationIn: date(thisYear) })
-  const changes = Cgi1477.declarationsCfe({ dateAppreciationIn: date(nextYear) })
+  if (!textInForce(Cgi_1477, thisYear) || !textInForce(Cgi_1477, nextYear)) return null
+  const creation = Cgi_1477.declarationsCfe({ dateAppreciationIn: date(thisYear) })
+  const changes = Cgi_1477.declarationsCfe({ dateAppreciationIn: date(nextYear) })
   return { creation: isoDate(creation.dateLimiteDeclarationProvisoire), changes: isoDate(changes.dateLimiteDeclaration) }
 }
 

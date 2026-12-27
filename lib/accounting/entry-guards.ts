@@ -22,8 +22,8 @@
  * 20261108090000_period_lock.
  */
 
-import { caractereDefinitif } from '@kledg/law/Pcg_1031_3'
-import { dateDEnregistrement } from '@kledg/law/Pcg_1031_4'
+import * as Pcg_1031_3 from '@kledg/law/Pcg_1031_3'
+import * as Pcg_1031_4 from '@kledg/law/Pcg_1031_4'
 import { date as lawDate, isoDate } from '@kledg/law/valeurs'
 import { ConflictError, NotFoundError, ValidationError } from './errors'
 import { isDayWithin, requireDay, type CalendarDay } from './entry-date'
@@ -91,10 +91,10 @@ export function assertEntryWritableInFiscalYear(
   if (isFiscalYearClosed(fiscalYear)) {
     // A closed year is closed through its last day: an operation dated in it is recorded on the first day after it
     // (PCG art. 1031-4, Pcg_1031_4.dateDEnregistrement), so nothing is written, changed or deleted in the year itself
-    const recording = day ? dateDEnregistrement({ dateDeLOperationIn: lawDate(day), premierJourNonClotureIn: lawDate(addIsoDays(end, 1)) }) : null
+    const recording = day ? Pcg_1031_4.dateDEnregistrement({ dateDeLOperationIn: lawDate(day), premierJourNonClotureIn: lawDate(addIsoDays(end, 1)) }) : null
     // Every entry of a closed year is validated (the closing refuses drafts): a validated entry is never deleted (PCG
     // art. 1031-3, Pcg_1031_3.caractereDefinitif)
-    const deleteRefused = action === 'delete' && !caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: true }).suppressionPermise
+    const deleteRefused = action === 'delete' && !Pcg_1031_3.caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: true }).suppressionPermise
     if (deleteRefused || !recording || recording.mentionDeLaDateDeSurvenance) {
       throw new ConflictError(
         `L'exercice ${fiscalYear.year} est clôturé : aucune écriture ne peut y être ${ACTION_LABELS[action]}.`,
@@ -110,7 +110,7 @@ export function assertEntryWritableInFiscalYear(
   const lockedThrough = calendarDayOf(fiscalYear.periodLockedThrough ?? null)
   if (action !== 'delete' && lockedThrough) {
     // An operation of a closed period is recorded on the first day not yet closed, its own day stated (PCG art. 1031-4)
-    const recording = dateDEnregistrement({ dateDeLOperationIn: lawDate(day), premierJourNonClotureIn: lawDate(addIsoDays(lockedThrough, 1)) })
+    const recording = Pcg_1031_4.dateDEnregistrement({ dateDeLOperationIn: lawDate(day), premierJourNonClotureIn: lawDate(addIsoDays(lockedThrough, 1)) })
     if (recording.mentionDeLaDateDeSurvenance) throw new ConflictError(closedPeriodMessage(lockedThrough, isoDate(recording.dateDEnregistrement)))
   }
 }

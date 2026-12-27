@@ -30,7 +30,7 @@ import * as Ccom_l225_98 from '@kledg/law/Ccom_l225_98'
 import * as Ccom_l225_248 from '@kledg/law/Ccom_l225_248'
 import { saMeetingIn, saMeetingVote } from '@/lib/approval/meeting-law'
 import { formatBp, formatPercent, lawToday } from '@/lib/utils/law-format'
-import * as Cgi243Bis from '@kledg/law/Cgi_243_bis'
+import * as Cgi_243_bis from '@kledg/law/Cgi_243_bis'
 import { date, int, money, textInForce, type Versioned } from '@kledg/law/valeurs'
 import { bpOf } from '@/lib/law/numbers'
 
@@ -48,8 +48,8 @@ held(Ccom_l225_96, 'C. com. L225-96')
 const SA_ORDINARY_QUORUM = formatPercent(saMeetingVote(Ccom_l225_98.assembleeOrdinaire(meeting(false))).legalQuorumPercent)
 const SA_EXTRAORDINARY_QUORUM_FIRST = formatPercent(saMeetingVote(Ccom_l225_96.assembleeExtraordinaire(meeting(false))).legalQuorumPercent)
 const SA_EXTRAORDINARY_QUORUM_SECOND = formatPercent(saMeetingVote(Ccom_l225_96.assembleeExtraordinaire(meeting(true))).legalQuorumPercent)
-if (!textInForce(Cgi243Bis, LAW_DAY)) throw new Error(`CGI art. 243 bis: aucune règle de @kledg/law au ${LAW_DAY}`)
-const PRIOR_DIVIDENDS = Cgi243Bis.rappelDividendes({ dateAppreciationIn: date(LAW_DAY), dividendesDistribuesIn: money(0), revenusEligiblesIn: money(0) })
+if (!textInForce(Cgi_243_bis, LAW_DAY)) throw new Error(`CGI art. 243 bis: aucune règle de @kledg/law au ${LAW_DAY}`)
+const PRIOR_DIVIDENDS = Cgi_243_bis.rappelDividendes({ dateAppreciationIn: date(LAW_DAY), dividendesDistribuesIn: money(0), revenusEligiblesIn: money(0) })
 const DIVIDEND_ALLOWANCE = formatBp(bpOf(PRIOR_DIVIDENDS.tauxAbattement))
 const PRIOR_DIVIDEND_YEARS = int(PRIOR_DIVIDENDS.exercicesARappeler)
 /** The articles @kledg/law applies to the votes and to equity below half the capital. */

@@ -16,9 +16,9 @@
  */
 
 import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
-import * as Cgi1729d from '@kledg/law/Cgi_1729_d'
-import * as Cgi1734 from '@kledg/law/Cgi_1734'
-import * as LpfL47a from '@kledg/law/Lpf_l47_a'
+import * as Cgi_1729_d from '@kledg/law/Cgi_1729_d'
+import * as Cgi_1734 from '@kledg/law/Cgi_1734'
+import * as Lpf_l47_a from '@kledg/law/Lpf_l47_a'
 import { UNIT, cents, date, integer, money, textInForce, type Versioned } from '@kledg/law/valeurs'
 import { pcgCitation } from '@/lib/accounting/pcg-labels'
 import { taxRetentionOn } from '@/lib/accounting-procedures/law-missing'
@@ -50,8 +50,8 @@ export function archiveLegalBasis(periodEnd: string): TextSource[] {
     pcgCitation('1031-3', 129),
     ...inForce(Ccom_l123_22, 'Code de commerce, art. L123-22, al. 2', asOf, () => true, CITED.retention),
     ...(taxRetention.length ? taxRetention : [CITED.taxRetention]),
-    ...inForce(LpfL47a, 'LPF, art. L47 A', asOf, () => LpfL47a.remiseDesFichiers({ dateAppreciationIn: date(asOf), comptabiliteInformatiseeIn: true }).fichierDesEcrituresAuDebutDuControle, CITED.fec),
-    ...inForce(Cgi1734, 'CGI, art. 1734, premier alinéa', asOf, () => cents(Cgi1734.amendeRefusDeCommunication({ dateAppreciationIn: date(asOf), demandesNonSatisfaitesIn: integer(1), documentsNonTenusOuDetruitsIn: true }).amende) > 0, CITED.notKeptFine),
-    ...inForce(Cgi1729d, 'CGI, art. 1729 D', asOf, () => cents(Cgi1729d.amende({ dateAppreciationIn: date(asOf), manquementIn: Cgi1729d.Manquement.DefautDePresentation(UNIT), rectificationIn: false, droitsIn: money(0) }).amende) > 0, CITED.fecFine),
+    ...inForce(Lpf_l47_a, 'LPF, art. L47 A', asOf, () => Lpf_l47_a.remiseDesFichiers({ dateAppreciationIn: date(asOf), comptabiliteInformatiseeIn: true }).fichierDesEcrituresAuDebutDuControle, CITED.fec),
+    ...inForce(Cgi_1734, 'CGI, art. 1734, premier alinéa', asOf, () => cents(Cgi_1734.amendeRefusDeCommunication({ dateAppreciationIn: date(asOf), demandesNonSatisfaitesIn: integer(1), documentsNonTenusOuDetruitsIn: true }).amende) > 0, CITED.notKeptFine),
+    ...inForce(Cgi_1729_d, 'CGI, art. 1729 D', asOf, () => cents(Cgi_1729_d.amende({ dateAppreciationIn: date(asOf), manquementIn: Cgi_1729_d.Manquement.DefautDePresentation(UNIT), rectificationIn: false, droitsIn: money(0) }).amende) > 0, CITED.fecFine),
   ]
 }

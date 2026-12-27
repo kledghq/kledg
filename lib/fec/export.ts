@@ -34,10 +34,10 @@ import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { fecDateOf, parisDayOf } from '@/lib/accounting/entry-date'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
-import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import * as Lpf_a47_a_1 from '@kledg/law/Lpf_a47_a_1'
 import { FEC_DEBIT_CREDIT, fecEcritures, fecFields, isFecNumber } from './law'
-import { mentions, texteApplicable } from '@kledg/law/Ccom_r123_174'
-import { caractereDefinitif } from '@kledg/law/Pcg_1031_3'
+import * as Ccom_r123_174 from '@kledg/law/Ccom_r123_174'
+import * as Pcg_1031_3 from '@kledg/law/Pcg_1031_3'
 import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 import { centsToDecimal, parseCents, unsignedSides } from '@/lib/utils/money'
 import { sequentialPartOf } from '@/lib/accounting/services/generate-next-entry-number.service'
@@ -137,10 +137,10 @@ export function fecEntriesOfYear<T extends Pick<FecLedgerEntry, 'journalCode' | 
   entries: T[],
   closingDay: string,
 ): T[] {
-  if (!textInForce(Fec, closingDay)) {
+  if (!textInForce(Lpf_a47_a_1, closingDay)) {
     throw new ValidationError(`Kledg ne connaît pas la version de l'article A47 A-1 du LPF en vigueur le ${formatIsoDateFr(closingDay)} : le FEC ne peut pas être produit.`)
   }
-  const order = Fec.ecritures({
+  const order = Lpf_a47_a_1.ecritures({
     dateAppreciationIn: date(closingDay),
     ecrituresIn: fecEcritures(
       entries.map((entry) => ({
@@ -162,8 +162,8 @@ export function fecEntriesOfYear<T extends Pick<FecLedgerEntry, 'journalCode' | 
  */
 export function entriesWithoutPieceReference(entries: Pick<FecLedgerEntry, 'reference'>[], closingDay: string): number {
   return entries.filter((entry) => {
-    if (texteApplicable({ dateAppreciationIn: date(closingDay) }).texte.tag === 'AucunTexte') return false
-    const r = mentions({
+    if (Ccom_r123_174.texteApplicable({ dateAppreciationIn: date(closingDay) }).texte.tag === 'AucunTexte') return false
+    const r = Ccom_r123_174.mentions({
       dateAppreciationIn: date(closingDay),
       origineIn: true,
       libelleIn: true,
@@ -244,20 +244,20 @@ export function fecRecords(entries: FecLedgerEntry[], decimalSeparator: string =
  * The decimal separator is the comma (XII 2°).
  */
 export function fecLayout(closingDay: string): { fields: FecField[]; separator: string; recordSeparator: string; decimalSeparator: string } {
-  if (!textInForce(Fec, closingDay)) {
+  if (!textInForce(Lpf_a47_a_1, closingDay)) {
     throw new ValidationError(`Kledg ne connaît pas la version de l'article A47 A-1 du LPF en vigueur le ${formatIsoDateFr(closingDay)} : le FEC ne peut pas être produit.`)
   }
   const lawDay = date(closingDay)
-  const fields = fecFields(Fec.champs({ dateAppreciationIn: lawDay, ...FEC_DEBIT_CREDIT })).map((f) => {
+  const fields = fecFields(Lpf_a47_a_1.champs({ dateAppreciationIn: lawDay, ...FEC_DEBIT_CREDIT })).map((f) => {
     if (!(FEC_FIELDS as readonly string[]).includes(f.name)) throw new ValidationError(`Zone ${f.name} du FEC inconnue de Kledg.`)
     return f.name as FecField
   })
   // A tab between zones, CR/LF between records (FEC_LINE_END)
   const separator = '\t'
-  const allowed = Fec.separateurs({
+  const allowed = Lpf_a47_a_1.separateurs({
     dateAppreciationIn: lawDay,
-    separateurDEnregistrementIn: Fec.SeparateurDEnregistrement.RetourChariotEtFinDeLigne(UNIT),
-    separateurDeZoneIn: Fec.SeparateurDeZone.Tabulation(UNIT),
+    separateurDEnregistrementIn: Lpf_a47_a_1.SeparateurDEnregistrement.RetourChariotEtFinDeLigne(UNIT),
+    separateurDeZoneIn: Lpf_a47_a_1.SeparateurDeZone.Tabulation(UNIT),
   })
   if (!allowed.enregistrementAdmis || !allowed.zoneAdmise) {
     throw new ValidationError(`Les séparateurs du FEC de Kledg ne sont pas ceux de l'article A47 A-1 du LPF en vigueur le ${formatIsoDateFr(closingDay)} : le FEC ne peut pas être produit.`)
@@ -343,7 +343,7 @@ export async function loadFecLedger(
   const draftIds = new Set<string>()
   let current: { id: string; entry: FecLedgerEntry } | null = null
   for (const row of rows) {
-    if (!caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: row.status === 'validated' }).definitif) {
+    if (!Pcg_1031_3.caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: row.status === 'validated' }).definitif) {
       draftIds.add(row.entryId)
       continue
     }

@@ -106,9 +106,9 @@ import { isOssVatCode } from '@/lib/invoices/oss'
 import { isSelfAssessedDueCode, isSelfAssessedDueOf } from '@/lib/invoices/self-assessed-accounts'
 import { listedAccount, openedSubdivision, vatAccount } from '@/lib/invoices/law-accounts'
 import { listedAccountBefore2025 } from '@/lib/accounting/pcg-labels'
-import { cession, ActifCede } from '@kledg/law/Pcg_1214_46'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
-import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Pcg_1214_46 from '@kledg/law/Pcg_1214_46'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, optional, UNIT, type Decimal } from '@kledg/law/valeurs'
 import { ValidationError } from '@/lib/accounting/errors'
 
@@ -144,7 +144,7 @@ export interface DeclaredRates {
 
 /** The VAT rate of press publications registered with the CPPAP on `asOf`, basis points; null when no rule covers them that day. */
 function pressRateBp(asOf: string, territory: 'mainland' | 'overseas'): number | null {
-  const r = Tva.tauxPresse({ dateAppreciationIn: date(asOf), territoireIn: (territory === 'mainland' ? Tva.TerritoireDesTaux.Metropole : Tva.TerritoireDesTaux.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
+  const r = Ordonnance_2025_1247_49.tauxPresse({ dateAppreciationIn: date(asOf), territoireIn: (territory === 'mainland' ? Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole : Ordonnance_2025_1247_49.TerritoireDesTaux.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
   return r.code.tag !== 'AucunCode' && r.eligible ? Number((r.taux.num * BigInt(10000)) / r.taux.den) : null
 }
 
@@ -153,7 +153,7 @@ const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
 
 /** The general rates of mainland France on a day, basis points; null on a day no rule is held for. */
 function mainlandGeneralRates(asOf: string): { normal: number; intermediate: number; reduced: number; superReduced: number | null } | null {
-  const r = Tva.niveauxDeTaux({ dateAppreciationIn: date(asOf), territoireIn: Tva.TerritoireDesTaux.Metropole(UNIT) })
+  const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: date(asOf), territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const intermediate = optional(r.intermediaire)
   if (r.code.tag === 'AucunCode' || intermediate === null) return null
   const superReduced = optional(r.tresReduit)
@@ -200,7 +200,7 @@ export function inferableRates(territory: 'mainland' | 'corsica' | 'overseas' | 
 export function importInferableRates(territory: 'mainland' | 'corsica' | 'overseas' | null | undefined, rates: DeclaredRates, asOf: string): readonly number[] {
   const mainland = inferableRates(territory, rates)
   if (territory !== 'overseas') return mainland
-  const r = Tva.niveauxDeTaux({ dateAppreciationIn: date(asOf), territoireIn: Tva.TerritoireDesTaux.GuadeloupeMartiniqueReunion(UNIT) })
+  const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: date(asOf), territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.GuadeloupeMartiniqueReunion(UNIT) })
   if (r.code.tag === 'AucunCode') return mainland
   // The rate nul (0 %) is no rate line of the return
   const overseas = [r.normal, optional(r.intermediaire), r.reduit, optional(r.tresReduit), ...r.particuliers].flatMap((rate) => (rate === null ? [] : [bp(rate)]))
@@ -345,7 +345,7 @@ const starts = (code: string, ...roots: string[]) => roots.some((root) => code.s
  * VAT) are subdivisions of 4457 and 4458 Kledg opens (art. 1131-1).
  */
 /** The account (not its subdivision) PCG art. 1214-44 names for a VAT movement (`Pcg_1214_44.compteDeTaxe`). */
-const vatRoot = (taxe: Taxe['tag']) => String(compteDeTaxe({ taxeIn: Taxe[taxe](UNIT) }).compte)
+const vatRoot = (taxe: Pcg_1214_44.Taxe['tag']) => String(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe[taxe](UNIT) }).compte)
 
 export const VAT_RETURN_ACCOUNTS = {
   collected: vatRoot('Collectee'),
@@ -397,7 +397,7 @@ export const isRefundRequestedCode = (code: string) => code.startsWith(VAT_RETUR
  * (forms.ts).
  */
 const DISPOSAL_PROCEEDS_BEFORE_2025 = listedAccountBefore2025('775', '2024-12-31').code
-export const isAssetDisposalCode = (code: string) => starts(code, String(cession({ actifIn: ActifCede.ImmobilisationIncorporelleOuCorporelle(UNIT), profitIn: false }).compteDuPrix), DISPOSAL_PROCEEDS_BEFORE_2025)
+export const isAssetDisposalCode = (code: string) => starts(code, String(Pcg_1214_46.cession({ actifIn: Pcg_1214_46.ActifCede.ImmobilisationIncorporelleOuCorporelle(UNIT), profitIn: false }).compteDuPrix), DISPOSAL_PROCEEDS_BEFORE_2025)
 /**
  * Self-supply of a fixed asset: "Le compte 72 « Production immobilisée »
  * enregistre le coût des travaux faits par l'entité pour elle-même", by the

@@ -24,10 +24,10 @@ import { isForeignVatCountry } from '@/lib/invoices/foreign-vat'
 import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
 import { localDateToIso } from '@/lib/utils/date'
 import { formatLawDay } from '@/lib/utils/law-format'
-import { exigibilite, niveauxDeTaux, OperationExigibilite, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
-import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
-import { factureDeVente } from '@kledg/law/Pcg_1214_41'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Pcg_1214_40 from '@kledg/law/Pcg_1214_40'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { date, optional, UNIT, isoDate, textInForce } from '@kledg/law/valeurs'
 import * as Ccom_l441_10 from '@kledg/law/Ccom_l441_10'
 import { InvoiceTotals } from './invoice-totals'
@@ -158,7 +158,7 @@ function numberIsTyped(sale: boolean, numbering: InvoiceFormValues['numbering'],
 
 /** The normal VAT rate of mainland France on `day` (@kledg/law Ordonnance_2025_1247_49.niveauxDeTaux: CGI art. 278, CIBS art. L213-151 from 2027), empty when no rule is held: the user picks one. */
 function normalRateOn(day: string): string {
-  const levels = niveauxDeTaux({ dateAppreciationIn: date(day), territoireIn: TerritoireDesTaux.Metropole(UNIT) })
+  const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: date(day), territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
   return rate ? String(Number((rate.num * BigInt(10_000)) / rate.den)) : ''
 }
@@ -172,12 +172,12 @@ function dueDateHint(day: string): string {
 
 /** Copy of a deposit invoice: its account (PCG art. 1214-40, 1214-41) and when its VAT is due (@kledg/law Ordonnance_2025_1247_49.exigibilite: CGI art. 269, 2, a, CIBS art. L214-2 from 2027, on `day`). */
 function depositHint(sale: boolean, day: string): string {
-  const account = String(sale ? factureDeVente({}).compteDesAvancesRecues : factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)
+  const account = String(sale ? Pcg_1214_41.factureDeVente({}).compteDesAvancesRecues : Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)
   return `Facture d’acompte\u00a0: comptabilisée en avances et acomptes (${account}), ${day ? goodsAdvanceVat(day) : 'Kledg ne connaît pas la règle d’exigibilité de la TVA à cette date.'}`
 }
 
 function goodsAdvanceVat(day: string): string {
-  const r = exigibilite({ dateAppreciationIn: date(day), operationIn: OperationExigibilite.Livraison(UNIT), optionDebitsIn: false })
+  const r = Ordonnance_2025_1247_49.exigibilite({ dateAppreciationIn: date(day), operationIn: Ordonnance_2025_1247_49.OperationExigibilite.Livraison(UNIT), optionDebitsIn: false })
   if (r.code.tag === 'AucunCode') return 'Kledg ne connaît pas la règle d’exigibilité de la TVA à cette date.'
   const source = r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L214-2' : 'CGI, art. 269, 2, a'
   return r.acompteExigible
@@ -186,7 +186,7 @@ function goodsAdvanceVat(day: string): string {
 }
 
 const FIXED_ASSET_VAT = (() => {
-  const accounts = compteDeTaxe({ taxeIn: Taxe.DeductibleSurImmobilisations(UNIT) })
+  const accounts = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.DeductibleSurImmobilisations(UNIT) })
   return String(optional(accounts.subdivision) ?? accounts.compte)
 })()
 

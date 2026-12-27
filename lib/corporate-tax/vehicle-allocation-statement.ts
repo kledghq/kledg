@@ -16,8 +16,8 @@
  */
 
 import type { TextSource } from '@/lib/law/text-source'
-import * as Cgi1729b from '@kledg/law/Cgi_1729_b'
-import * as Cgi54bis from '@kledg/law/Cgi_54_bis'
+import * as Cgi_1729_b from '@kledg/law/Cgi_1729_b'
+import * as Cgi_54_bis from '@kledg/law/Cgi_54_bis'
 import { cents, date, integer, textInForce, UNIT, type Versioned } from '@kledg/law/valeurs'
 import { buildCsv } from '@/lib/reports/csv-safe'
 import { centsToFecAmount } from '@/lib/utils/money'
@@ -129,11 +129,11 @@ export function vehicleAllocationStatement(input: {
   const sum = (key: 'costCents' | 'depreciationCents' | 'nonDeductibleCents' | 'rentCents') => rows.reduce((s, r) => s + (r[key] ?? 0), 0)
   const asOf = fiscalYear.endDate
   // Every company at the corporate tax is taxed on its real profit (CGI art. 53 A by art. 223, 3); benefits in kind belong to payroll
-  inForce(Cgi54bis, 'l’état des véhicules de tourisme (CGI, art. 54 bis)', asOf)
-  const law = Cgi54bis.obligationsDeclaratives({ dateAppreciationIn: date(asOf), contribuable53AIn: true, vehiculesDeTourismeIn: rows.length > 0, avantagesEnNatureIn: false })
+  inForce(Cgi_54_bis, 'l’état des véhicules de tourisme (CGI, art. 54 bis)', asOf)
+  const law = Cgi_54_bis.obligationsDeclaratives({ dateAppreciationIn: date(asOf), contribuable53AIn: true, vehiculesDeTourismeIn: rows.length > 0, avantagesEnNatureIn: false })
   // The statement of CGI art. 54 bis is an ordinary document of CGI art. 1729 B, 1; no first offence repaired assumed
-  inForce(Cgi1729b, 'l’amende de l’article 1729 B du CGI', asOf)
-  const fine = Cgi1729b.amende({ dateAppreciationIn: date(asOf), documentIn: Cgi1729b.Document.DocumentOrdinaire(UNIT), defautDeProductionIn: true, omissionsIn: integer(omissions.length), premiereInfractionRepareeIn: false })
+  inForce(Cgi_1729_b, 'l’amende de l’article 1729 B du CGI', asOf)
+  const fine = Cgi_1729_b.amende({ dateAppreciationIn: date(asOf), documentIn: Cgi_1729_b.Document.DocumentOrdinaire(UNIT), defautDeProductionIn: true, omissionsIn: integer(omissions.length), premiereInfractionRepareeIn: false })
   return {
     fiscalYear,
     required: law.etatDesVehicules,
@@ -141,7 +141,7 @@ export function vehicleAllocationStatement(input: {
     omissions,
     totals: { costCents: sum('costCents'), depreciationCents: sum('depreciationCents'), nonDeductibleCents: sum('nonDeductibleCents'), rentCents: sum('rentCents') },
     fine: { missingCents: cents(fine.amendeDefautDeProduction), perOmissionCents: cents(fine.amendeParOmission), omissionsCents: cents(fine.amendeOmissions) },
-    sources: [...sourceOf('CGI, art. 54 bis', Cgi54bis, asOf), CGI_39_4, ...sourceOf('CGI, art. 1729 B', Cgi1729b, asOf)],
+    sources: [...sourceOf('CGI, art. 54 bis', Cgi_54_bis, asOf), CGI_39_4, ...sourceOf('CGI, art. 1729 B', Cgi_1729_b, asOf)],
   }
 }
 

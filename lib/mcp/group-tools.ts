@@ -55,11 +55,11 @@ import {
 } from "@/lib/group/labels";
 import { participationThresholds } from "@/lib/group/periods";
 import { fromCents, toCents } from "@/lib/utils/money";
-import { compteDuPlan } from "@kledg/law/Pcg_1121_1";
-import { soldesBancaires } from "@kledg/law/Pcg_1215_51";
-import * as Cgi216 from "@kledg/law/Cgi_216";
-import * as Cgi223a from "@kledg/law/Cgi_223_a";
-import * as Cgi223b from "@kledg/law/Cgi_223_b";
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
+import * as Cgi_216 from '@kledg/law/Cgi_216'
+import * as Cgi_223_a from '@kledg/law/Cgi_223_a'
+import * as Cgi_223_b from '@kledg/law/Cgi_223_b'
 import { date, integer, money, percentOf, textInForce, type Versioned } from "@kledg/law/valeurs";
 import { formatBp, formatPercent, lawToday } from "@/lib/utils/law-format";
 import { accountNumberIn } from "@/lib/accounting/pcg-labels";
@@ -80,14 +80,14 @@ const euros = (cents: number | null) =>
 /** An account number of the descriptions, checked against the PCG list of @kledg/law. */
 function account(number: string): string {
   const day = lawToday();
-  const found = compteDuPlan({ dateAppreciationIn: date(day), numeroIn: accountNumberIn(number) });
+  const found = Pcg_1121_1.compteDuPlan({ dateAppreciationIn: date(day), numeroIn: accountNumberIn(number) });
   if (!found.applicable) throw new Error(`PCG ${number}: aucune règle de @kledg/law au ${day}`);
   if (!found.dansLaListe) throw new Error(`Compte ${number} absent de la liste du PCG`);
   return number;
 }
 
 /** Bank accounts (512, PCG art. 1215-51, Pcg_1215_51.soldesBancaires) and other financial bodies read as the books' cash. */
-const CASH_ACCOUNTS = () => `${String(soldesBancaires({ soldesIn: [] }).compte)} and ${account("517")}`;
+const CASH_ACCOUNTS = () => `${String(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)} and ${account("517")}`;
 
 /** `module` holds a version on `asOf`, else the copy cannot be written. */
 function held<Tag extends string>(module: Versioned<Tag>, rule: string, asOf: string): void {
@@ -96,8 +96,8 @@ function held<Tag extends string>(module: Versioned<Tag>, rule: string, asOf: st
 
 /** Holding, in basis points of the capital, that meets the tax group threshold of CGI art. 223 A (Cgi_223_a.detentionGroupe). */
 function groupHoldingThresholdBp(asOf: string): number {
-  held(Cgi223a, "CGI art. 223 A", asOf);
-  const holding = Cgi223a.detentionGroupe({ dateAppreciationIn: date(asOf), titresDuCapitalIn: integer(1), titresDetenusIn: integer(0), titresDesSalariesIn: integer(0) });
+  held(Cgi_223_a, "CGI art. 223 A", asOf);
+  const holding = Cgi_223_a.detentionGroupe({ dateAppreciationIn: date(asOf), titresDuCapitalIn: integer(1), titresDetenusIn: integer(0), titresDesSalariesIn: integer(0) });
   return Math.round(percentOf(holding.seuil) * 100);
 }
 
@@ -110,10 +110,10 @@ function participationBounds(asOf: string): { above: string; from: string } {
 }
 
 function groupDividendFigures(asOf: string) {
-  held(Cgi216, "CGI art. 216", asOf);
-  const rates = Cgi216.quotePartFraisEtCharges({ dateAppreciationIn: date(asOf), produitsDesParticipationsIn: money(0), societesDuMemeGroupeIn: false, membresDepuisPlusDUnExerciceIn: false, filialeEuropeenneEligibleIn: false });
-  held(Cgi223b, "CGI art. 223 B", asOf);
-  const deduction = Cgi223b.produitsDeParticipationDuGroupe({ dateAppreciationIn: date(asOf), produitsIn: money(0), regimeDesSocietesMeresIn: false, versanteMembreDepuisPlusDUnExerciceIn: true });
+  held(Cgi_216, "CGI art. 216", asOf);
+  const rates = Cgi_216.quotePartFraisEtCharges({ dateAppreciationIn: date(asOf), produitsDesParticipationsIn: money(0), societesDuMemeGroupeIn: false, membresDepuisPlusDUnExerciceIn: false, filialeEuropeenneEligibleIn: false });
+  held(Cgi_223_b, "CGI art. 223 B", asOf);
+  const deduction = Cgi_223_b.produitsDeParticipationDuGroupe({ dateAppreciationIn: date(asOf), produitsIn: money(0), regimeDesSocietesMeresIn: false, versanteMembreDepuisPlusDUnExerciceIn: true });
   return { ordinary: formatPercent(percentOf(rates.tauxNormal)), group: formatPercent(percentOf(rates.tauxReduit)), deducted: formatPercent(percentOf(deduction.tauxHorsRegimeDesSocietesMeres)) };
 }
 const pct = (bp: number | null) => (bp === null ? null : bp / 100);

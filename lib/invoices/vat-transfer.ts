@@ -38,7 +38,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import * as CibsL2242 from '@kledg/law/Cibs_l224_2'
+import * as Cibs_l224_2 from '@kledg/law/Cibs_l224_2'
 import { date } from '@kledg/law/valeurs'
 import { ensureJournal } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { assertEntryWritableInFiscalYear, GUARDED_FISCAL_YEAR_SELECT } from '@/lib/accounting/entry-guards'
@@ -94,7 +94,7 @@ export function transferDayOf(
   const invoiceDay = calendarDayOf(invoiceEntry.date)!
   if (invoiceDay <= paymentDay) return payment
   // Read on the day of the invoice: the first day the two conditions can both hold
-  return CibsL2242.texteApplicable({ dateAppreciationIn: date(invoiceDay) }).texte.tag !== 'AucunTexte' ? invoiceEntry : payment
+  return Cibs_l224_2.texteApplicable({ dateAppreciationIn: date(invoiceDay) }).texte.tag !== 'AucunTexte' ? invoiceEntry : payment
 }
 
 /**

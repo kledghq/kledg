@@ -11,12 +11,12 @@
  * computer system, so every company has them. Pure and client-safe.
  */
 
-import * as Cgi1729d from '@kledg/law/Cgi_1729_d'
-import * as Cgi1734 from '@kledg/law/Cgi_1734'
-import * as LpfL102bBis from '@kledg/law/Lpf_l102_b_bis'
-import * as LpfL13 from '@kledg/law/Lpf_l13'
-import * as LpfL47a from '@kledg/law/Lpf_l47_a'
-import * as LpfL47aa from '@kledg/law/Lpf_l47_aa'
+import * as Cgi_1729_d from '@kledg/law/Cgi_1729_d'
+import * as Cgi_1734 from '@kledg/law/Cgi_1734'
+import * as Lpf_l102_b_bis from '@kledg/law/Lpf_l102_b_bis'
+import * as Lpf_l13 from '@kledg/law/Lpf_l13'
+import * as Lpf_l47_a from '@kledg/law/Lpf_l47_a'
+import * as Lpf_l47_aa from '@kledg/law/Lpf_l47_aa'
 import { UNIT, cents, date, integer, isoDate, money, textInForce, type Versioned } from '@kledg/law/valeurs'
 import { isoDaysBetween } from '@/lib/utils/date'
 import type { TextSource } from '@/lib/law/text-source'
@@ -54,25 +54,25 @@ function cite<Tag extends string>(label: string, module: Versioned<Tag>, day: st
 /** The rules of a tax audit on `asOf`; throws when @kledg/law holds no version of one of them that day. */
 export function auditRules(asOf: string): AuditRules {
   const day = date(asOf)
-  if (!textInForce(LpfL47a, asOf)) throw notHeld('l’article L47 A du LPF', asOf)
-  const start = LpfL47a.remiseDesFichiers({ dateAppreciationIn: day, comptabiliteInformatiseeIn: true })
-  const copies = LpfL47a.delaiDesCopies({ dateAppreciationIn: day, modaliteIn: LpfL47a.Modalite.ParLeContribuable(UNIT), dateDepartIn: day })
-  if (!textInForce(LpfL47aa, asOf)) throw notHeld('l’article L47 AA du LPF', asOf)
-  const remote = LpfL47aa.delaiExamen({ dateAppreciationIn: day, receptionDeLAvisIn: day, receptionDeLaCopieIn: day })
-  if (!textInForce(Cgi1729d, asOf)) throw notHeld('l’article 1729 D du CGI', asOf)
+  if (!textInForce(Lpf_l47_a, asOf)) throw notHeld('l’article L47 A du LPF', asOf)
+  const start = Lpf_l47_a.remiseDesFichiers({ dateAppreciationIn: day, comptabiliteInformatiseeIn: true })
+  const copies = Lpf_l47_a.delaiDesCopies({ dateAppreciationIn: day, modaliteIn: Lpf_l47_a.Modalite.ParLeContribuable(UNIT), dateDepartIn: day })
+  if (!textInForce(Lpf_l47_aa, asOf)) throw notHeld('l’article L47 AA du LPF', asOf)
+  const remote = Lpf_l47_aa.delaiExamen({ dateAppreciationIn: day, receptionDeLAvisIn: day, receptionDeLaCopieIn: day })
+  if (!textInForce(Cgi_1729_d, asOf)) throw notHeld('l’article 1729 D du CGI', asOf)
   const fec = (failure: 'presentation' | 'transmission', reassessment: boolean, dutiesCents: number) =>
     cents(
-      Cgi1729d.amende({
+      Cgi_1729_d.amende({
         dateAppreciationIn: day,
-        manquementIn: failure === 'presentation' ? Cgi1729d.Manquement.DefautDePresentation(UNIT) : Cgi1729d.Manquement.DefautDeTransmission(UNIT),
+        manquementIn: failure === 'presentation' ? Cgi_1729_d.Manquement.DefautDePresentation(UNIT) : Cgi_1729_d.Manquement.DefautDeTransmission(UNIT),
         rectificationIn: reassessment,
         droitsIn: money(dutiesCents),
       }).amende,
     )
-  if (!textInForce(LpfL13, asOf)) throw notHeld('l’article L13 du LPF', asOf)
-  const computerised = LpfL13.comptabiliteInformatisee({ dateAppreciationIn: day, comptabiliteInformatiseeIn: true })
-  if (!textInForce(Cgi1734, asOf)) throw notHeld('l’article 1734 du CGI', asOf)
-  const communication = Cgi1734.amendeRefusDeCommunication({ dateAppreciationIn: day, demandesNonSatisfaitesIn: integer(1), documentsNonTenusOuDetruitsIn: false })
+  if (!textInForce(Lpf_l13, asOf)) throw notHeld('l’article L13 du LPF', asOf)
+  const computerised = Lpf_l13.comptabiliteInformatisee({ dateAppreciationIn: day, comptabiliteInformatiseeIn: true })
+  if (!textInForce(Cgi_1734, asOf)) throw notHeld('l’article 1734 du CGI', asOf)
+  const communication = Cgi_1734.amendeRefusDeCommunication({ dateAppreciationIn: day, demandesNonSatisfaitesIn: integer(1), documentsNonTenusOuDetruitsIn: false })
   return {
     asOf,
     fecAtAuditStart: start.fichierDesEcrituresAuDebutDuControle,
@@ -86,11 +86,11 @@ export function auditRules(asOf: string): AuditRules {
     processingDocumentationRequired: computerised.documentationDesTraitements,
     communicationFineCents: cents(communication.amendeParDemande),
     sources: [
-      ...cite('LPF, art. L47 A', LpfL47a, asOf),
-      ...cite('LPF, art. L47 AA', LpfL47aa, asOf),
-      ...cite('CGI, art. 1729 D', Cgi1729d, asOf),
-      ...cite('LPF, art. L13, IV', LpfL13, asOf),
-      ...cite('CGI, art. 1734, premier alinéa', Cgi1734, asOf),
+      ...cite('LPF, art. L47 A', Lpf_l47_a, asOf),
+      ...cite('LPF, art. L47 AA', Lpf_l47_aa, asOf),
+      ...cite('CGI, art. 1729 D', Cgi_1729_d, asOf),
+      ...cite('LPF, art. L13, IV', Lpf_l13, asOf),
+      ...cite('CGI, art. 1734, premier alinéa', Cgi_1734, asOf),
     ],
   }
 }
@@ -104,13 +104,13 @@ export function auditRules(asOf: string): AuditRules {
  * first day (`premierJour`), with its source before it.
  */
 export function invoiceIntegrityRule(input: { asOf: string; unsealed: number; alteredInvoices: number; alteredFiles: number }): { required: boolean; requiredFrom: string; compliant: boolean | null; sources: TextSource[] } {
-  const first = isoDate(LpfL102bBis.premierJour({}).premierJour)
-  if (!textInForce(LpfL102bBis, input.asOf)) return { required: false, requiredFrom: first, compliant: null, sources: cite('LPF, art. L102 B bis', LpfL102bBis, first) }
-  const law = LpfL102bBis.conservationDesFactures({
+  const first = isoDate(Lpf_l102_b_bis.premierJour({}).premierJour)
+  if (!textInForce(Lpf_l102_b_bis, input.asOf)) return { required: false, requiredFrom: first, compliant: null, sources: cite('LPF, art. L102 B bis', Lpf_l102_b_bis, first) }
+  const law = Lpf_l102_b_bis.conservationDesFactures({
     dateAppreciationIn: date(input.asOf),
     authenticiteDeLOrigineIn: input.unsealed === 0,
     integriteDuContenuIn: input.alteredInvoices === 0 && input.alteredFiles === 0,
     lisibiliteIn: input.alteredFiles === 0,
   })
-  return { required: true, requiredFrom: first, compliant: law.conforme, sources: cite('LPF, art. L102 B bis', LpfL102bBis, input.asOf) }
+  return { required: true, requiredFrom: first, compliant: law.conforme, sources: cite('LPF, art. L102 B bis', Lpf_l102_b_bis, input.asOf) }
 }

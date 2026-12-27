@@ -41,7 +41,7 @@
  */
 
 import { Prisma } from '@prisma/client'
-import { exigibilite, OperationExigibilite, taxeDUnEncaissement } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { cents as centsOf, date, money, UNIT } from '@kledg/law/valeurs'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
@@ -213,7 +213,7 @@ export async function listPaymentCandidates(companyId: string, invoiceId: string
  * Null on a day no text is held for.
  */
 function partPaymentVatCents(day: string, vatCents: number, totalInclTaxCents: number, paymentCents: number): number | null {
-  const r = taxeDUnEncaissement({ dateAppreciationIn: date(day), taxeIn: money(vatCents, 'vatCents'), prixIn: money(totalInclTaxCents, 'totalInclTaxCents'), encaissementIn: money(paymentCents, 'paymentCents') })
+  const r = Ordonnance_2025_1247_49.taxeDUnEncaissement({ dateAppreciationIn: date(day), taxeIn: money(vatCents, 'vatCents'), prixIn: money(totalInclTaxCents, 'totalInclTaxCents'), encaissementIn: money(paymentCents, 'paymentCents') })
   return r.code.tag === 'AucunCode' ? null : centsOf(r.taxeExigible)
 }
 
@@ -234,7 +234,7 @@ export function advancePaymentVat(input: {
   paymentCents: number
 }): { dueCents: number; source: string } | null {
   if (input.paymentDay >= input.invoiceDay || input.vatOnDeliveryCents <= 0 || input.totalInclTaxCents <= 0) return null
-  const due = exigibilite({ dateAppreciationIn: date(input.paymentDay), operationIn: OperationExigibilite.Livraison(UNIT), optionDebitsIn: false })
+  const due = Ordonnance_2025_1247_49.exigibilite({ dateAppreciationIn: date(input.paymentDay), operationIn: Ordonnance_2025_1247_49.OperationExigibilite.Livraison(UNIT), optionDebitsIn: false })
   if (due.code.tag === 'AucunCode' || !due.acompteExigible) return null
   const dueCents = partPaymentVatCents(input.paymentDay, input.vatOnDeliveryCents, input.totalInclTaxCents, input.paymentCents)
   if (dueCents === null || dueCents <= 0) return null

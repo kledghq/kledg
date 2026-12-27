@@ -23,7 +23,7 @@
  *   (assertEntryWritableInFiscalYear, lib/accounting/entry-guards.ts).
  */
 
-import { delaiDeCloture } from '@kledg/law/Pcg_1031_4'
+import * as Pcg_1031_4 from '@kledg/law/Pcg_1031_4'
 import { date, isoDate } from '@kledg/law/valeurs'
 import { sealFiscalYearInTx } from '@/lib/accounting/integrity/ledger-integrity.service'
 import { z } from 'zod'
@@ -108,7 +108,7 @@ export async function lockPeriod(companyId: string, fiscalYearId: string, throug
 
   const nextMonth = addIsoDays(`${through.slice(0, 7)}-01`, 32).slice(0, 7)
   const nextPeriodEnd = addIsoDays(`${addIsoDays(`${nextMonth}-01`, 32).slice(0, 7)}-01`, -1)
-  const deadline = delaiDeCloture({ finDeLaPeriodeSuivanteIn: date(nextPeriodEnd), dateDeClotureEffectiveIn: date(parisDayOf(new Date())) })
+  const deadline = Pcg_1031_4.delaiDeCloture({ finDeLaPeriodeSuivanteIn: date(nextPeriodEnd), dateDeClotureEffectiveIn: date(parisDayOf(new Date())) })
   return {
     fiscalYearId,
     periodLockedThrough: through,

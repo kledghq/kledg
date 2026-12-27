@@ -33,12 +33,12 @@ import * as Arrete_2024_12_17_793726_1 from '@kledg/law/Arrete_2024_12_17_793726
 import * as Arrete_2025_06_19_783186_1 from '@kledg/law/Arrete_2025_06_19_783186_1'
 import * as Arrete_2025_12_15_165408_1 from '@kledg/law/Arrete_2025_12_15_165408_1'
 import * as Arrete_2026_06_26_341315_1 from '@kledg/law/Arrete_2026_06_26_341315_1'
-import * as CmfL3132 from '@kledg/law/Monetaire_et_financier_l313_2'
+import * as Monetaire_et_financier_l313_2 from '@kledg/law/Monetaire_et_financier_l313_2'
 import { date, decimalOf, type Decimal } from '@kledg/law/valeurs'
 import type { TextSource } from '@/lib/law/text-source'
 import { LATE_PAYMENT_SOURCES } from './law-missing'
 
-type ArreteTag = Exclude<CmfL3132.ArreteDuSemestre['tag'], 'AucunArrete'>
+type ArreteTag = Exclude<Monetaire_et_financier_l313_2.ArreteDuSemestre['tag'], 'AucunArrete'>
 
 /**
  * The versions of each arrêté module, keyed by the tag of
@@ -96,7 +96,7 @@ export interface LegalInterestRate {
 
 /** The legal interest rates of the semester of `day` (`Monetaire_et_financier_l313_2.tauxDeLInteretLegal`); null for a semester whose arrêté @kledg/law does not hold (before 2015, or not yet published). */
 export function legalInterestRateOn(day: string): LegalInterestRate | null {
-  const r = CmfL3132.tauxDeLInteretLegal({ dateAppreciationIn: date(day) })
+  const r = Monetaire_et_financier_l313_2.tauxDeLInteretLegal({ dateAppreciationIn: date(day) })
   if (!r.enVigueur) return null
   // The arrêté cited: the one the law reads for the semester (AucunArrete only when enVigueur is false)
   const tag = r.arrete.tag === 'AucunArrete' ? null : r.arrete.tag

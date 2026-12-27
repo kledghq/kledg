@@ -38,8 +38,8 @@
 import { z } from 'zod'
 import { tgapCalendarOf, tgapInstalmentOf, tgapLiabilityOf, tgapOf, tgapOperationComponentsOf, wasteTaxCalendarOf, wasteTaxOf, type CibsWasteRegime, type TgapComponent, type TgapReturn } from './tgap-law'
 import { vatCessationLaw } from '@/lib/registration-duties/law'
-import * as Cgi1727 from '@kledg/law/Cgi_1727'
-import * as Cgi1731 from '@kledg/law/Cgi_1731'
+import * as Cgi_1727 from '@kledg/law/Cgi_1727'
+import * as Cgi_1731 from '@kledg/law/Cgi_1731'
 import { UNIT, cents, date, money, percentOf, textInForce } from '@kledg/law/valeurs'
 import { calendarDay, centsField } from '@/lib/api/zod-fields'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -484,9 +484,9 @@ function withPenalties(instalment: TgapInstalmentView, balanceDueOn: string | nu
   if (!balanceDueOn || r.penaltyBaseCents <= 0) return
   const day = date(balanceDueOn)
   const base = money(r.penaltyBaseCents)
-  const law1727 = textInForce(Cgi1727, balanceDueOn)
+  const law1727 = textInForce(Cgi_1727, balanceDueOn)
   if (law1727) {
-    const interest = Cgi1727.interetDeRetard({
+    const interest = Cgi_1727.interetDeRetard({
       dateAppreciationIn: day,
       dateExigibiliteIn: date(instalment.dueOn),
       dateArretIn: day,
@@ -506,11 +506,11 @@ function withPenalties(instalment: TgapInstalmentView, balanceDueOn: string | nu
       if (law1727.text?.url) addSources(sources, [{ label: 'CGI, art. 1727', url: law1727.text.url }])
     }
   }
-  const law1731 = textInForce(Cgi1731, balanceDueOn)
+  const law1731 = textInForce(Cgi_1731, balanceDueOn)
   if (law1731) {
-    const surcharge = Cgi1731.majoration({
+    const surcharge = Cgi_1731.majoration({
       dateAppreciationIn: day,
-      versementIn: Cgi1731.Versement.ImpositionAutreQueLArticle1730(UNIT),
+      versementIn: Cgi_1731.Versement.ImpositionAutreQueLArticle1730(UNIT),
       dateLimiteIn: date(instalment.dueOn),
       datePaiementIn: day,
       montantIn: base,

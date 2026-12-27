@@ -62,16 +62,16 @@
  *   missing one (`Cgi_54_septies.etatDeSuivi` and `registre`, `Cgi_1763.amendeDocument`).
  */
 
-import type * as F2033D from '@kledg/law/F2033_2033_d'
-import type * as F2058B from '@kledg/law/F2050_2058_b'
-import * as Cgi1763 from '@kledg/law/Cgi_1763'
-import * as Cgi201 from '@kledg/law/Cgi_201'
-import { integrationFiscale, Nature as TaxGroupNature } from '@kledg/law/Pcg_1221_69'
-import * as Cgi220quinquies from '@kledg/law/Cgi_220_quinquies'
-import * as Cgi221 from '@kledg/law/Cgi_221'
-import * as Cgi238bis from '@kledg/law/Cgi_238_bis'
-import * as Cgi39 from '@kledg/law/Cgi_39'
-import * as Cgi54septies from '@kledg/law/Cgi_54_septies'
+import type * as F2033_2033_d from '@kledg/law/F2033_2033_d'
+import type * as F2050_2058_b from '@kledg/law/F2050_2058_b'
+import * as Cgi_1763 from '@kledg/law/Cgi_1763'
+import * as Cgi_201 from '@kledg/law/Cgi_201'
+import * as Pcg_1221_69 from '@kledg/law/Pcg_1221_69'
+import * as Cgi_220_quinquies from '@kledg/law/Cgi_220_quinquies'
+import * as Cgi_221 from '@kledg/law/Cgi_221'
+import * as Cgi_238_bis from '@kledg/law/Cgi_238_bis'
+import * as Cgi_39 from '@kledg/law/Cgi_39'
+import * as Cgi_54_septies from '@kledg/law/Cgi_54_septies'
 import { cents, date, decimal, decimalOf, integer, isoDate, money, percentOf, textInForce, UNIT } from '@kledg/law/valeurs'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatBp, formatEuros, formatFraction, formatLawDay, formatPercent } from '@/lib/utils/law-format'
@@ -94,8 +94,8 @@ import { nonProfessionalAssetsFigures, passiveSharePercent, type NonProfessional
  * name them (notices 2033-NOT-SD and 2032-NOT-SD).
  */
 type LineOf<K> = K extends `ligne${infer L}` ? L : never
-const DEFICITS_CARRIED_2033D = '870' satisfies LineOf<keyof F2033D.DeficitsReportables>
-const DEFICITS_CARRIED_2058B = 'YK' satisfies Uppercase<LineOf<keyof F2058B.SuiviDesDeficits>>
+const DEFICITS_CARRIED_2033D = '870' satisfies LineOf<keyof F2033_2033_d.DeficitsReportables>
+const DEFICITS_CARRIED_2058B = 'YK' satisfies Uppercase<LineOf<keyof F2050_2058_b.SuiviDesDeficits>>
 
 /** The lines of the 2033-B-SD and 2058-A-SD where an excess of depreciation is added back (`liasseAdjustmentLine`), "318" and "WE" in 2026. */
 function excessDepreciationLinesFr(closingDate: string): string {
@@ -281,7 +281,7 @@ function cessationCheck(cessation: NonNullable<CheckInput['cessation']>): Corpor
   if (cessation.noticeBy) items.push(`Avis de cessation à l’administration au plus tard le ${formatLawDay(cessation.noticeBy)}.`)
   else {
     // A dissolution followed by the closure of the business on the same day: the notice of art. 201, 1
-    const closure = textInForce(Cgi201, cessation.ceasedOn) === null ? null : Cgi201.delaisDeCessation({ dateAppreciationIn: date(cessation.ceasedOn), evenementIn: Cgi201.Evenement.CessationDEntreprise(date(cessation.ceasedOn)) })
+    const closure = textInForce(Cgi_201, cessation.ceasedOn) === null ? null : Cgi_201.delaisDeCessation({ dateAppreciationIn: date(cessation.ceasedOn), evenementIn: Cgi_201.Evenement.CessationDEntreprise(date(cessation.ceasedOn)) })
     if (closure?.applicable) items.push(`Si l’entreprise cesse son activité à la même date\u00a0: avis de cessation à l’administration au plus tard le ${formatLawDay(isoDate(closure.dateLimiteAvis))}.`)
   }
   if (!cessation.closesExercice) items.push(`L’exercice doit être arrêté au ${formatLawDay(cessation.ceasedOn)}\u00a0: modifiez sa date de fin dans les exercices pour que Kledg calcule l’impôt et la liasse du dernier exercice.`)
@@ -311,8 +311,8 @@ function activityCheck(input: NonNullable<CheckInput['activity']>, closingDate: 
   const operation = input.operation ?? null
   // Answered: no operation, nothing to examine; an operation, the test of that one only (CGI art. 221, 5, b)
   if (operation === 'none') return null
-  if (textInForce(Cgi221, closingDate) === null) return null
-  const test = (op: Cgi221.Operation) => Cgi221.changementDActiviteReelle({
+  if (textInForce(Cgi_221, closingDate) === null) return null
+  const test = (op: Cgi_221.Operation) => Cgi_221.changementDActiviteReelle({
     dateAppreciationIn: date(closingDate),
     operationIn: op,
     chiffreAffairesAvantIn: money(input.before.turnoverCents, 'before.turnoverCents'),
@@ -322,8 +322,8 @@ function activityCheck(input: NonNullable<CheckInput['activity']>, closingDate: 
     effectifApresIn: decimal(input.after.headcount),
     actifImmobiliseBrutApresIn: money(input.after.grossFixedAssetsCents, 'after.grossFixedAssetsCents'),
   })
-  const added = test(Cgi221.Operation.AdjonctionDActivite(UNIT))
-  const givenUp = test(Cgi221.Operation.AbandonOuTransfertDActivite(UNIT))
+  const added = test(Cgi_221.Operation.AdjonctionDActivite(UNIT))
+  const givenUp = test(Cgi_221.Operation.AbandonOuTransfertDActivite(UNIT))
   const change = operation === 'added' ? (added.changement ? added : null) : operation === 'given-up' ? (givenUp.changement ? givenUp : null) : added.changement ? added : givenUp.changement ? givenUp : null
   if (!change) return null
   const what = change.critereChiffreAffaires ? 'le chiffre d’affaires' : 'l’effectif moyen et l’actif immobilisé brut'
@@ -346,21 +346,21 @@ function activityCheck(input: NonNullable<CheckInput['activity']>, closingDate: 
 
 /** The statement of the gains in deferral and the register of CGI art. 54 septies, and the fine of art. 1763. */
 function deferredGainsCheck(input: NonNullable<CheckInput['deferredGains']>, closingDate: string): CorporateTaxCheck | null {
-  if (textInForce(Cgi54septies, closingDate) === null) return null
+  if (textInForce(Cgi_54_septies, closingDate) === null) return null
   const asOf = date(closingDate)
-  const statementRequired = Cgi54septies.etatDeSuivi({ dateAppreciationIn: asOf, placeeSousUnRegimeDuIIn: true }).etatAJoindre
-  const registerRequired = Cgi54septies.registre({ dateAppreciationIn: asOf, plusValuesReporteesIn: true, biensIn: Cgi54septies.BiensPortesAuRegistre.BiensALActif(UNIT) }).registreATenir
+  const statementRequired = Cgi_54_septies.etatDeSuivi({ dateAppreciationIn: asOf, placeeSousUnRegimeDuIIn: true }).etatAJoindre
+  const registerRequired = Cgi_54_septies.registre({ dateAppreciationIn: asOf, plusValuesReporteesIn: true, biensIn: Cgi_54_septies.BiensPortesAuRegistre.BiensALActif(UNIT) }).registreATenir
   if (!statementRequired && !registerRequired) return null
-  const fineOf = (document: Cgi1763.Document, omittedCents: number) => textInForce(Cgi1763, input.returnDueOn) === null ? null : Cgi1763.amendeDocument({
+  const fineOf = (document: Cgi_1763.Document, omittedCents: number) => textInForce(Cgi_1763, input.returnDueOn) === null ? null : Cgi_1763.amendeDocument({
     dateAppreciationIn: date(input.returnDueOn),
     documentIn: document,
     sommesOmisesIn: money(omittedCents, 'omittedCents'),
     sommesReellementDeductiblesIn: false,
     premiereInfractionIn: false,
-    reparationIn: Cgi1763.Reparation.NonReparee(UNIT),
+    reparationIn: Cgi_1763.Reparation.NonReparee(UNIT),
   })
-  const fine = fineOf(Cgi1763.Document.EtatDeSuivi(UNIT), input.contributionGainsCents)
-  const register = fineOf(Cgi1763.Document.Registre54Septies(UNIT), 0)
+  const fine = fineOf(Cgi_1763.Document.EtatDeSuivi(UNIT), input.contributionGainsCents)
+  const register = fineOf(Cgi_1763.Document.Registre54Septies(UNIT), 0)
   const items = [
     ...(input.contributionGainsCents > 0 ? [`Plus-values de fusion ou d’apport saisies sur le 2059-B-SD (cadre B)\u00a0: ${euros(input.contributionGainsCents)}.`] : []),
     ...(input.transferredDeficits ? ['Déficits transférés saisis sur l’impôt de l’exercice (fusion ou opération assimilée).'] : []),
@@ -383,9 +383,9 @@ function deferredGainsCheck(input: NonNullable<CheckInput['deferredGains']>, clo
  * a declaration is due (null when none is).
  */
 function patronageFigures(asOf: string) {
-  if (textInForce(Cgi238bis, asOf) === null) return null
+  if (textInForce(Cgi_238_bis, asOf) === null) return null
   const none = money(0)
-  const r = Cgi238bis.reductionMecenat({ dateAppreciationIn: date(asOf), versementsIn: none, versementsAideAuxPersonnesIn: none, chiffreAffairesIn: none })
+  const r = Cgi_238_bis.reductionMecenat({ dateAppreciationIn: date(asOf), versementsIn: none, versementsAideAuxPersonnesIn: none, chiffreAffairesIn: none })
   const ratePercent = percentOf(r.taux)
   const secondRatePercent = percentOf(r.tauxAuDelaDuSeuil)
   const secondRate = secondRatePercent !== ratePercent
@@ -403,9 +403,9 @@ function patronageFigures(asOf: string) {
 
 /** Lowest and highest depreciation caps of a passenger car acquired on `asOf` (CGI art. 39, 4, a, @kledg/law `Cgi_39.plafondAmortissementVehicule`, WLTP). */
 function vehicleCapRange(asOf: string): { lowCents: number; highCents: number } | null {
-  if (textInForce(Cgi39, asOf) === null) return null
+  if (textInForce(Cgi_39, asOf) === null) return null
   const none = money(0)
-  const r = Cgi39.plafondAmortissementVehicule({ dateAppreciationIn: date(asOf), dateAcquisitionIn: date(asOf), emissionsIn: integer(0), methodeWltpIn: true, prixAcquisitionIn: none, amortissementExerciceIn: none })
+  const r = Cgi_39.plafondAmortissementVehicule({ dateAppreciationIn: date(asOf), dateAcquisitionIn: date(asOf), emissionsIn: integer(0), methodeWltpIn: true, prixAcquisitionIn: none, amortissementExerciceIn: none })
   const bands = !r.ancienPlafond
   const all = [bands ? cents(r.plafondFaiblesEmissions) : null, bands ? cents(r.plafondIntermediaire) : null, cents(r.plafondGeneral), r.plafondReduitPrevu ? cents(r.plafondReduit) : null].filter((c): c is number => c !== null)
   return { lowCents: Math.min(...all), highCents: Math.max(...all) }
@@ -413,9 +413,9 @@ function vehicleCapRange(asOf: string): { lowCents: number; highCents: number } 
 
 /** When the carry-back claim of the exercice closed on `asOf` is refunded if unused (CGI art. 220 quinquies, I, `Cgi_220_quinquies.remboursementDeLaCreance`). */
 function refundTermFr(asOf: string): string {
-  if (textInForce(Cgi220quinquies, asOf) === null) return 'La créance se rembourse si elle n’a pas servi à payer l’impôt dans le délai du texte.'
+  if (textInForce(Cgi_220_quinquies, asOf) === null) return 'La créance se rembourse si elle n’a pas servi à payer l’impôt dans le délai du texte.'
   const none = money(0)
-  const rule = Cgi220quinquies.remboursementDeLaCreance({ dateAppreciationIn: date(asOf), creanceIn: none, creanceUtiliseeIn: none, dateDemandeIn: date(asOf), procedureOuverteIn: false, procedureDeConciliationIn: false })
+  const rule = Cgi_220_quinquies.remboursementDeLaCreance({ dateAppreciationIn: date(asOf), creanceIn: none, creanceUtiliseeIn: none, dateDemandeIn: date(asOf), procedureOuverteIn: false, procedureDeConciliationIn: false })
   return `La créance se rembourse après le ${formatLawDay(isoDate(rule.dateTerme))} si elle n’a pas servi à payer l’impôt.`
 }
 
@@ -515,7 +515,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'tax-group',
       severity: 'warning',
       title: 'Intégration fiscale',
-      detail: `Le compte ${integrationFiscale({ natureIn: TaxGroupNature.Charge(UNIT) }).compte} a bougé : dans un groupe intégré, l’impôt est calculé par la société tête de groupe (CGI, art. 223 A). Kledg ne prépare pas cet impôt.`,
+      detail: `Le compte ${Pcg_1221_69.integrationFiscale({ natureIn: Pcg_1221_69.Nature.Charge(UNIT) }).compte} a bougé : dans un groupe intégré, l’impôt est calculé par la société tête de groupe (CGI, art. 223 A). Kledg ne prépare pas cet impôt.`,
     })
   }
   const { recordedCents, bookedCents } = input.acomptes

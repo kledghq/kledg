@@ -28,11 +28,11 @@
  */
 
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
-import { annexeSelonLEntite, type Annexe as Pcg811_6Annexe } from '@kledg/law/Pcg_811_6'
-import type { ArticleAnnexe } from '@kledg/law/Pcg_811_8'
-import { transactionsPartiesLiees } from '@kledg/law/Pcg_834_2'
+import * as Pcg_811_6 from '@kledg/law/Pcg_811_6'
+import type * as Pcg_811_8 from '@kledg/law/Pcg_811_8'
+import * as Pcg_834_2 from '@kledg/law/Pcg_834_2'
 import { DEPRECIATION_COLUMN, placements as modelPlacements } from '@/lib/reports/statements/law-placement'
-import * as F2057 from '@kledg/law/F2050_2057'
+import * as F2050_2057 from '@kledg/law/F2050_2057'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import * as Ccom_l233_1 from '@kledg/law/Ccom_l233_1'
 import * as Ccom_l233_2 from '@kledg/law/Ccom_l233_2'
@@ -180,14 +180,14 @@ interface Annex {
   articles: string[]
 }
 
-const articleOf = (a: ArticleAnnexe) => `${a.chapitre}-${a.numero}${a.etSuivants ? ' et suivants' : ''}`
+const articleOf = (a: Pcg_811_8.ArticleAnnexe) => `${a.chapitre}-${a.numero}${a.etSuivants ? ' et suivants' : ''}`
 
 /** The list of each annex of `Pcg_811_6.annexeSelonLEntite`. */
-const LIST_OF: Record<Pcg811_6Annexe['tag'], AnnexeList> = { SansAnnexe: 'micro', ListeDuRegimeSimplifie: 'simplified', ListeDeLaPetiteEntreprise: 'small', AnnexeComplete: 'full' }
+const LIST_OF: Record<Pcg_811_6.Annexe['tag'], AnnexeList> = { SansAnnexe: 'micro', ListeDuRegimeSimplifie: 'simplified', ListeDeLaPetiteEntreprise: 'small', AnnexeComplete: 'full' }
 
 /** The annex the accounts carry, with the articles of its list (`Pcg_811_6.annexeSelonLEntite`). */
 function annexeOf(category: SizeCategory, corporateTaxRegime: string | null, securitiesHolding: boolean): Annex {
-  const r = annexeSelonLEntite({
+  const r = Pcg_811_6.annexeSelonLEntite({
     dispenseeDAnnexeIn: category === 'micro' && !securitiesHolding,
     sansAnnexeIn: true,
     regimeReelSimplifieIn: corporateTaxRegime === 'simplified',
@@ -326,15 +326,15 @@ const EQUITY_GROUPS: PlacedGroup[] = [
  */
 function maturityLines(accounts: readonly AccountYear[], side: 'debit' | 'credit', closing: string): { lines: Array<{ label: string; cents: number }>; held: boolean; unplaced: string[] } {
   const wanted = liasseMillesimeOf(closing)
-  const choice = nearestHeldMillesime(wanted, (m) => holdsMillesime(F2057, m))
+  const choice = nearestHeldMillesime(wanted, (m) => holdsMillesime(F2050_2057, m))
   if (!choice) return { lines: [], held: false, unplaced: [] }
-  const m2057 = millesimeIn(F2057, choice.millesime, '2057-SD')
+  const m2057 = millesimeIn(F2050_2057, choice.millesime, '2057-SD')
   const byLabel = new Map<string, number>()
   const unplaced: string[] = []
   for (const a of accounts) {
     const cents = side === 'debit' ? balanceOf(a) : -balanceOf(a)
     if (cents <= 0 || !/^[1-9]\d*$/.test(a.code)) continue
-    const candidates: LiasseLine[] = F2057.lignesDuCompte({ millesimeIn: m2057, debutsDuNumeroIn: accountStarts(a.code), soldeDebiteurIn: side === 'debit' }).lignes.map((l) => liasseLineOf('2057', l))
+    const candidates: LiasseLine[] = F2050_2057.lignesDuCompte({ millesimeIn: m2057, debutsDuNumeroIn: accountStarts(a.code), soldeDebiteurIn: side === 'debit' }).lignes.map((l) => liasseLineOf('2057', l))
     if (candidates.length === 0) {
       unplaced.push(a.code)
       continue
@@ -343,7 +343,7 @@ function maturityLines(accounts: readonly AccountYear[], side: 'debit' | 'credit
     byLabel.set(label, (byLabel.get(label) ?? 0) + cents)
   }
   // In the order of the form
-  const order = F2057.lignesDuTableau({ millesimeIn: m2057 }).lignes.map((l) => liasseLineOf('2057', l).label)
+  const order = F2050_2057.lignesDuTableau({ millesimeIn: m2057 }).lignes.map((l) => liasseLineOf('2057', l).label)
   const rank = (label: string) => {
     const i = order.findIndex((l) => l.startsWith(label))
     return i < 0 ? order.length : i
@@ -810,7 +810,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   // Only a société anonyme that is small or under the régime simplifié (Pcg_834_2.transactionsPartiesLiees, GAPS 169); asked when the form is unknown
   const relatedPartyNote =
     !data.company.legalType ||
-    transactionsPartiesLiees({
+    Pcg_834_2.transactionsPartiesLiees({
       societeAnonymeIn: data.company.legalType === 'SA',
       petiteEntrepriseIn: data.size.category === 'micro' || data.size.category === 'small',
       regimeSimplifieIn: data.company.corporateTaxRegime === 'simplified',

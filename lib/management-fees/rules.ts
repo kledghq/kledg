@@ -29,10 +29,10 @@
  * Rates are integer basis points (500 = 5 %): no float touches an amount.
  */
 
-import { impotsSurLesBenefices } from '@kledg/law/Pcg_1221_69'
+import * as Pcg_1221_69 from '@kledg/law/Pcg_1221_69'
 
 /** The accounts of the taxes on profits (PCG art. 1221-69): 695, 696, 698, 699. */
-const INCOME_TAX = impotsSurLesBenefices({})
+const INCOME_TAX = Pcg_1221_69.impotsSurLesBenefices({})
 
 export type ManagementFeePricing = 'COST_PLUS' | 'FIXED'
 export type ManagementFeeAllocationKey = 'EQUAL' | 'REVENUE' | 'CUSTOM'

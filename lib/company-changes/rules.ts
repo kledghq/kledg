@@ -28,8 +28,8 @@
  * reduced corporate tax rate (109 and 4562) carry the unpaid capital.
  */
 
-import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
-import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
+import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
 import * as Ccom_l227_1 from '@kledg/law/Ccom_l227_1'
 import * as Ccom_r123_105 from '@kledg/law/Ccom_r123_105'
 import * as Ccom_r123_66 from '@kledg/law/Ccom_r123_66'
@@ -474,12 +474,12 @@ export interface EntryLine {
 
 function account(code: string, asOf: string): { code: string; label: string } {
   // Its label in the list of PCG art. 1121-1 when the list holds it on `asOf` (Pcg_1131_1.compteDivisionnaire)
-  const law = compteDivisionnaire(subdivisionIn(code, asOf))
+  const law = Pcg_1131_1.compteDivisionnaire(subdivisionIn(code, asOf))
   return { code, label: (law.applicable && law.dansLaListe ? listLabel(code) : null) ?? code }
 }
 
 function lines(asOf: string, parts: Array<[string, 'D' | 'C', number]>): EntryLine[] {
-  const bank = listed(soldesBancaires({ soldesIn: [] }).compte)
+  const bank = listed(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)
   return parts
     .filter(([, , cents]) => cents > 0)
     .map(([code, side, cents]) => {

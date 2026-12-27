@@ -14,8 +14,8 @@
  * or company is a 404.
  */
 
-import { Rubrique } from '@kledg/law/Pcg_1212_28'
-import { dotation, Element } from '@kledg/law/Pcg_1221_68'
+import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
+import * as Pcg_1221_68 from '@kledg/law/Pcg_1221_68'
 import { optional, UNIT } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { ClosedFiscalYearError, ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
@@ -186,13 +186,13 @@ export async function deleteDepreciationRecord(companyId: string, fixedAssetId: 
  * 1212-28; @kledg/law `Pcg_1221_68.dotation`): debited 681, 686 or
  * 687 by level, credited 28.
  */
-const ALLOWANCE_LEVELS: readonly Rubrique[] = [Rubrique.Exploitation(UNIT), Rubrique.Financiere(UNIT), Rubrique.Exceptionnelle(UNIT)]
-const ALLOWANCE_DEBITS = ALLOWANCE_LEVELS.map((rubriqueIn) => String(dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn }).compteDebite))
+const ALLOWANCE_LEVELS: readonly Pcg_1212_28.Rubrique[] = [Pcg_1212_28.Rubrique.Exploitation(UNIT), Pcg_1212_28.Rubrique.Financiere(UNIT), Pcg_1212_28.Rubrique.Exceptionnelle(UNIT)]
+const ALLOWANCE_DEBITS = ALLOWANCE_LEVELS.map((rubriqueIn) => String(Pcg_1221_68.dotation({ elementIn: Pcg_1221_68.Element.Amortissement(UNIT), rubriqueIn }).compteDebite))
 const ALLOWANCE_CREDIT = allowanceCredit()
 
 /** Account credited by a depreciation allowance (28, PCG art. 1221-68): the law always names it for depreciation. */
 function allowanceCredit(): string {
-  const credit = optional(dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn: Rubrique.Exploitation(UNIT) }).compteCredite)
+  const credit = optional(Pcg_1221_68.dotation({ elementIn: Pcg_1221_68.Element.Amortissement(UNIT), rubriqueIn: Pcg_1212_28.Rubrique.Exploitation(UNIT) }).compteCredite)
   if (credit === null) throw new Error('@kledg/law names no account credited by a depreciation allowance (PCG art. 1221-68)')
   return String(credit)
 }

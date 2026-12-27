@@ -19,8 +19,8 @@
  */
 
 import { z } from 'zod'
-import { comptesCourants } from '@kledg/law/Pcg_1214_45'
-import * as Cgi219 from '@kledg/law/Cgi_219'
+import * as Pcg_1214_45 from '@kledg/law/Pcg_1214_45'
+import * as Cgi_219 from '@kledg/law/Cgi_219'
 import { percentOf, textInForce } from '@kledg/law/valeurs'
 import { managerStatus, type ManagerOffice } from '@/lib/payroll/officer'
 import { prisma } from '@/lib/prisma'
@@ -276,7 +276,7 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     }),
     prisma.accountsApproval.findUnique({ where: { fiscalYearId_companyId: { fiscalYearId: fy.id, companyId } }, select: { details: true } }),
     prisma.entryLine.aggregate({
-      where: { account: { companyId, fiscalYearId: fy.id, code: { startsWith: String(comptesCourants({}).compteDesAssocies) } }, accountingEntry: { companyId, fiscalYearId: fy.id, status: 'validated' } },
+      where: { account: { companyId, fiscalYearId: fy.id, code: { startsWith: String(Pcg_1214_45.comptesCourants({}).compteDesAssocies) } }, accountingEntry: { companyId, fiscalYearId: fy.id, status: 'validated' } },
       _sum: { debit: true, credit: true },
     }),
     // The officers named on the approvals of the accounts: the gérants among them (CSS art. L311-3, 11°)
@@ -346,8 +346,8 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
   const checks: string[] = []
   if (eligible !== true) {
     // The IS rates of the exercice (CGI art. 219, I), from @kledg/law; a closing it holds no rates for is said, not simulated
-    if (textInForce(Cgi219, fy.endDate) === null) throw new ValidationError(new LawNotHeldError('les taux de l’impôt sur les sociétés (CGI, art. 219, I)', fy.endDate).message)
-    const rates = Cgi219.impotSurLesSocietes(corporateTaxRatesQuery(fy.endDate))
+    if (textInForce(Cgi_219, fy.endDate) === null) throw new ValidationError(new LawNotHeldError('les taux de l’impôt sur les sociétés (CGI, art. 219, I)', fy.endDate).message)
+    const rates = Cgi_219.impotSurLesSocietes(corporateTaxRatesQuery(fy.endDate))
     const reduced = formatPercent(percentOf(rates.tauxReduit))
     const normal = formatPercent(percentOf(rates.tauxNormal))
     if (eligible === null) checks.push(`Les conditions du taux réduit de ${reduced} ne sont pas confirmées sur la page Impôt sur les sociétés\u00a0: la simulation applique ${normal} tant que vous ne les avez pas confirmées.`)

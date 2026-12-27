@@ -42,11 +42,11 @@
  * until 2026 and the CIBS rule from 2027 (the invoice form imports it).
  */
 
-import * as Cgi2590 from '@kledg/law/Cgi_259_0'
-import * as Cgi283 from '@kledg/law/Cgi_283'
-import * as CibsL21131 from '@kledg/law/Cibs_l211_31'
-import * as CibsL2155 from '@kledg/law/Cibs_l215_5'
-import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgi_259_0 from '@kledg/law/Cgi_259_0'
+import * as Cgi_283 from '@kledg/law/Cgi_283'
+import * as Cibs_l211_31 from '@kledg/law/Cibs_l211_31'
+import * as Cibs_l215_5 from '@kledg/law/Cibs_l215_5'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -82,24 +82,24 @@ export const REVERSE_CHARGE_LABELS: Record<ReverseChargeKind, string> = {
 
 /** Rate self-assessed when none is given: the normal rate of mainland France on `day` (CGI art. 278; CIBS art. L213-151); null on a day the law holds no rate for. */
 export function reverseChargeDefaultRateBp(day: string): number | null {
-  const r = Tva.niveauxDeTaux({ dateAppreciationIn: date(day), territoireIn: Tva.TerritoireDesTaux.Metropole(UNIT) })
+  const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: date(day), territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   return r.code.tag === 'AucunCode' ? null : Number((r.normal.num * BigInt(10_000)) / r.normal.den)
 }
 
 /** An operation of CGI art. 283, the paragraph that makes the customer liable for it, and the CIBS article that takes it over from 2027 (as `Ordonnance_2025_1247_49.autoliquidationInterne` reads it). */
-type Article283Case = { op: Cgi283.Operation; paragraph: string; cibs?: string }
+type Article283Case = { op: Cgi_283.Operation; paragraph: string; cibs?: string }
 
 /** The operations of the French reverse charge Kledg books as DOMESTIC (CGI art. 283, 2 quinquies to 2 decies; from 2027 CIBS art. L215-8, L215-10, L215-12, L231-38 and L251-24). */
 const DOMESTIC_OPERATIONS: readonly Article283Case[] = [
-  { op: Cgi283.Operation.GazOuElectriciteArticle258IIIB(UNIT), paragraph: '2 quinquies', cibs: 'L251-24' },
-  { op: Cgi283.Operation.DechetsEtMatieresDeRecuperation(UNIT), paragraph: '2 sexies', cibs: 'L215-8' },
-  { op: Cgi283.Operation.QuotasDEmission(UNIT), paragraph: '2 septies' },
-  { op: Cgi283.Operation.GarantiesDOrigine(UNIT), paragraph: '2 septies' },
-  { op: Cgi283.Operation.GarantiesDeCapacite(UNIT), paragraph: '2 septies' },
-  { op: Cgi283.Operation.CertificatsDeProduction(UNIT), paragraph: '2 septies' },
-  { op: Cgi283.Operation.CommunicationsElectroniques(UNIT), paragraph: '2 octies', cibs: 'L215-10' },
-  { op: Cgi283.Operation.TravauxImmobiliersSousTraites(UNIT), paragraph: '2 nonies', cibs: 'L231-38' },
-  { op: Cgi283.Operation.OperationViseeParArreteAntifraude(UNIT), paragraph: '2 decies', cibs: 'L215-12' },
+  { op: Cgi_283.Operation.GazOuElectriciteArticle258IIIB(UNIT), paragraph: '2 quinquies', cibs: 'L251-24' },
+  { op: Cgi_283.Operation.DechetsEtMatieresDeRecuperation(UNIT), paragraph: '2 sexies', cibs: 'L215-8' },
+  { op: Cgi_283.Operation.QuotasDEmission(UNIT), paragraph: '2 septies' },
+  { op: Cgi_283.Operation.GarantiesDOrigine(UNIT), paragraph: '2 septies' },
+  { op: Cgi_283.Operation.GarantiesDeCapacite(UNIT), paragraph: '2 septies' },
+  { op: Cgi_283.Operation.CertificatsDeProduction(UNIT), paragraph: '2 septies' },
+  { op: Cgi_283.Operation.CommunicationsElectroniques(UNIT), paragraph: '2 octies', cibs: 'L215-10' },
+  { op: Cgi_283.Operation.TravauxImmobiliersSousTraites(UNIT), paragraph: '2 nonies', cibs: 'L231-38' },
+  { op: Cgi_283.Operation.OperationViseeParArreteAntifraude(UNIT), paragraph: '2 decies', cibs: 'L215-12' },
 ]
 
 /**
@@ -109,8 +109,8 @@ const DOMESTIC_OPERATIONS: readonly Article283Case[] = [
  */
 function article283Customer(day: string, c: Article283Case, supplierEstablishedInFrance: boolean): string | null {
   const d = date(day)
-  if (!textInForce(Cgi283, d)) return null
-  const r = Cgi283.redevable({ dateAppreciationIn: d, operationIn: c.op, fournisseurEtabliEnFranceIn: supplierEstablishedInFrance, destinataireAssujettiIn: true, destinataireIdentifieEnFranceIn: true, destinataireEtabliEnFranceIn: true })
+  if (!textInForce(Cgi_283, d)) return null
+  const r = Cgi_283.redevable({ dateAppreciationIn: d, operationIn: c.op, fournisseurEtabliEnFranceIn: supplierEstablishedInFrance, destinataireAssujettiIn: true, destinataireIdentifieEnFranceIn: true, destinataireEtabliEnFranceIn: true })
   return r.enVigueur && r.destinataireRedevable ? `CGI, art. 283, ${c.paragraph}` : null
 }
 
@@ -123,7 +123,7 @@ function domesticReverseChargeCitation(day: string): string | null {
   const d = date(day)
   const labels: string[] = []
   for (const c of DOMESTIC_OPERATIONS) {
-    const r = Tva.autoliquidationInterne({ dateAppreciationIn: d, operationIn: c.op, destinataireAssujettiIn: true })
+    const r = Ordonnance_2025_1247_49.autoliquidationInterne({ dateAppreciationIn: d, operationIn: c.op, destinataireAssujettiIn: true })
     if (!r.destinataireRedevable) continue
     labels.push(r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? `CIBS, art. ${c.cibs ?? 'L231-38'}` : `CGI, art. 283, ${c.paragraph}`)
   }
@@ -148,7 +148,7 @@ function domesticReverseChargeCitation(day: string): string | null {
  * rule for.
  */
 export function nonEstablishedSupplierRule(day: string): { buyerLiable: boolean; citation: string | null } | null {
-  const r = Tva.redevableFournisseurNonEtabli({ dateAppreciationIn: date(day), operationIn: Tva.OperationFournieDeLEtranger.LivraisonDeBiens(UNIT), destinataireIn: CibsL2155.Destinataire.Assujetti(UNIT), destinataireIdentifieEnFranceIn: true })
+  const r = Ordonnance_2025_1247_49.redevableFournisseurNonEtabli({ dateAppreciationIn: date(day), operationIn: Ordonnance_2025_1247_49.OperationFournieDeLEtranger.LivraisonDeBiens(UNIT), destinataireIn: Cibs_l215_5.Destinataire.Assujetti(UNIT), destinataireIdentifieEnFranceIn: true })
   if (r.code.tag === 'AucunCode') return null
   return { buyerLiable: r.destinataireRedevable, citation: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS art. L215-5 et CIBS art. L215-4' : 'CGI art. 283, 1' }
 }
@@ -162,7 +162,7 @@ export function reverseChargeCitation(kind: ReverseChargeKind, day: string): str
   }
   if (kind === 'INTRA_EU_ACQUISITION') {
     // CGI art. 283, 2 bis; none on a day the law holds no rule for (its CIBS article is not in @kledg/law)
-    return article283Customer(day, { op: Cgi283.Operation.AcquisitionIntracommunautaire(UNIT), paragraph: '2 bis' }, false)?.replace(', art.', ' art.') ?? null
+    return article283Customer(day, { op: Cgi_283.Operation.AcquisitionIntracommunautaire(UNIT), paragraph: '2 bis' }, false)?.replace(', art.', ' art.') ?? null
   }
   return domesticReverseChargeCitation(day)
 }
@@ -177,7 +177,7 @@ function intraEuDue(input: { supplyDay: string; invoiceDay?: string | null; depo
   const supply = date(input.supplyDay)
   const invoiced = input.invoiceDay != null
   const invoice = invoiced ? date(input.invoiceDay as string) : supply
-  const r = Tva.exigibiliteIntracommunautaire({ dateAppreciationIn: supply, dateFaitGenerateurIn: supply, factureDelivreeIn: invoiced, dateFactureIn: invoice, factureAcompteIn: input.depositInvoice ?? false, transfertIn: false })
+  const r = Ordonnance_2025_1247_49.exigibiliteIntracommunautaire({ dateAppreciationIn: supply, dateFaitGenerateurIn: supply, factureDelivreeIn: invoiced, dateFactureIn: invoice, factureAcompteIn: input.depositInvoice ?? false, transfertIn: false })
   if (r.code.tag === 'AucunCode') return null
   return { dueDate: isoDate(r.dateExigibilite), fifteenthOfNextMonth: isoDate(r.quinzeDuMoisSuivant) }
 }
@@ -214,8 +214,8 @@ export function reverseChargeVatCents(totalExclTaxCents: number, rateBp: number)
  * art. L214-2 for goods and L214-7 for services whose customer owes the
  * VAT from 2027). False on a day the law holds no rule for.
  */
-function dueOnSupply(day: string, operation: Tva.OperationExigibilite): boolean {
-  const r = Tva.exigibilite({ dateAppreciationIn: date(day), operationIn: operation, optionDebitsIn: false })
+function dueOnSupply(day: string, operation: Ordonnance_2025_1247_49.OperationExigibilite): boolean {
+  const r = Ordonnance_2025_1247_49.exigibilite({ dateAppreciationIn: date(day), operationIn: operation, optionDebitsIn: false })
   return r.code.tag !== 'AucunCode' && r.moment.tag === 'FaitGenerateur'
 }
 
@@ -236,11 +236,11 @@ export function selfAssessedVatDueDay(input: { kind: ReverseChargeKind; invoiceD
   if (input.kind === 'INTRA_EU_ACQUISITION') return intraEuAcquisitionVatDueDay({ supplyDay: input.supplyDay, invoiceDay: input.invoiceDay })
   if (input.kind === 'FOREIGN_SERVICES') {
     // Due when the service is performed (CGI art. 269, 2, b bis; CIBS art. L214-7)
-    return dueOnSupply(input.supplyDay, Tva.OperationExigibilite.PrestationDueParLePreneur(UNIT)) ? input.supplyDay : null
+    return dueOnSupply(input.supplyDay, Ordonnance_2025_1247_49.OperationExigibilite.PrestationDueParLePreneur(UNIT)) ? input.supplyDay : null
   }
   if (input.kind === 'NON_ESTABLISHED_SUPPLIER') {
     // Goods: due on the delivery (CGI art. 269, 2, a; CIBS art. L214-2)
-    return dueOnSupply(input.supplyDay, Tva.OperationExigibilite.Livraison(UNIT)) ? input.supplyDay : null
+    return dueOnSupply(input.supplyDay, Ordonnance_2025_1247_49.OperationExigibilite.Livraison(UNIT)) ? input.supplyDay : null
   }
   return null
 }
@@ -334,10 +334,10 @@ export function euCustomerOwesServiceVat(customer: { vatNumber?: string | null; 
   if (!customer.vatNumber?.trim() || !supplierInOtherMemberState({ vatNumber: customer.vatNumber })) return false
   const d = date(day)
   // LAW-MISSING: the customer treated as taxable from 2027-01-01, CIBS art. L211-72 to L211-74 (@kledg/law holds CGI art. 259-0 until 2026): Kledg keeps reading a VAT number of another member state as a taxable customer
-  const customerTaxable = textInForce(Cgi2590, d) ? Cgi2590.preneurAssujetti({ dateAppreciationIn: d, preneurIn: Cgi2590.Preneur.PersonneMoraleNonAssujettie(UNIT), identifieIn: true }).considereCommeAssujetti : true
+  const customerTaxable = textInForce(Cgi_259_0, d) ? Cgi_259_0.preneurAssujetti({ dateAppreciationIn: d, preneurIn: Cgi_259_0.Preneur.PersonneMoraleNonAssujettie(UNIT), identifieIn: true }).considereCommeAssujetti : true
   // A customer not taken as taxable is not made liable: the service of a supplier established in France stays located in France (CGI art. 259, 2°)
   if (!customerTaxable) return false
-  const I = CibsL21131.Implantation
-  const r = Tva.lieuPrestationAUnAssujetti({ dateAppreciationIn: d, siegeIn: I.HorsDuTerritoireDeTaxation(UNIT), etablissementStableIn: I.Aucune(UNIT), residenceSurLeTerritoireIn: false })
+  const I = Cibs_l211_31.Implantation
+  const r = Ordonnance_2025_1247_49.lieuPrestationAUnAssujetti({ dateAppreciationIn: d, siegeIn: I.HorsDuTerritoireDeTaxation(UNIT), etablissementStableIn: I.Aucune(UNIT), residenceSurLeTerritoireIn: false })
   return r.code.tag === 'AucunCode' ? null : !r.situeEnFrance
 }

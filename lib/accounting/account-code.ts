@@ -22,8 +22,8 @@
  * Pure: usable on the client.
  */
 
-import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
-import { subdivision } from '@kledg/law/Pcg_1131_1'
+import * as Pcg_1111_1 from '@kledg/law/Pcg_1111_1'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
 import { accountClassIn, classDigit, subdivisionOfIn } from './pcg-labels'
 
 /** Characters and length Kledg stores: 2 to 20 digits or upper case letters (a product limit). */
@@ -33,7 +33,7 @@ export const ACCOUNT_CODE_MESSAGE = 'Numéro de compte invalide : 2 à 20 chiff
 
 /** An account being created or renumbered: a class of the cadre comptable, 1 to 8 (PCG art. 1111-1, Pcg_1111_1.classeDeCompte). */
 export function isAccountCode(code: unknown): code is string {
-  return typeof code === 'string' && ACCOUNT_CODE_CHARACTERS.test(code) && classeDeCompte(accountClassIn(code)).dansLeCadreComptable
+  return typeof code === 'string' && ACCOUNT_CODE_CHARACTERS.test(code) && Pcg_1111_1.classeDeCompte(accountClassIn(code)).dansLeCadreComptable
 }
 
 /**
@@ -44,7 +44,7 @@ export function isAccountCode(code: unknown): code is string {
 export function isAccountCodeUnder(code: unknown, root: string): code is string {
   if (!isAccountCode(code)) return false
   if (root.length === 1) return classDigit(code) === Number(root)
-  return code === root || subdivision(subdivisionOfIn(code, root)).subdivision
+  return code === root || Pcg_1131_1.subdivision(subdivisionOfIn(code, root)).subdivision
 }
 
 /** An account that already exists in a chart: the same format, class 9 of an imported chart included. */
@@ -52,5 +52,5 @@ export const ACCOUNT_REFERENCE_PATTERN = /^[1-9][0-9A-Z]{1,19}$/
 
 export function isAccountReference(code: unknown): code is string {
   if (typeof code !== 'string' || !ACCOUNT_CODE_CHARACTERS.test(code)) return false
-  return classeDeCompte(accountClassIn(code)).dansLeCadreComptable || classDigit(code) === 9
+  return Pcg_1111_1.classeDeCompte(accountClassIn(code)).dansLeCadreComptable || classDigit(code) === 9
 }

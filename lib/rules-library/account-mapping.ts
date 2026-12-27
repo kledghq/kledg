@@ -29,13 +29,13 @@
  * 4. otherwise `missing`.
  */
 
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { optional, UNIT } from '@kledg/law/valeurs'
-import { subdivision } from '@kledg/law/Pcg_1131_1'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
 import { subdivisionOfIn } from '@/lib/accounting/pcg-labels'
 
 /** 44566, VAT on other goods and services (Pcg_1214_44.compteDeTaxe of @kledg/law, PCG art. 1214-44). */
-const DEDUCTIBLE_VAT_ACCOUNT = optional(compteDeTaxe({ taxeIn: Taxe.DeductibleSurAutresBiensEtServices(UNIT) }).subdivision)?.toString()
+const DEDUCTIBLE_VAT_ACCOUNT = optional(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.DeductibleSurAutresBiensEtServices(UNIT) }).subdivision)?.toString()
 /** Kledg's subdivision of 44566 for self-assessed deductible VAT, the rule editor's preset (a product choice, PCG art. 1131-1). */
 const SELF_ASSESSED_DEDUCTIBLE_ACCOUNT = `${DEDUCTIBLE_VAT_ACCOUNT}2`
 
@@ -105,7 +105,7 @@ export function mapAccountCode(code: string, chart: readonly ChartAccount[], opt
   const exact = byCodeMap.get(code) ?? null
   const padded = code.length < 6 ? (byCodeMap.get(code.padEnd(6, '0')) ?? null) : null
   const subdivisions = chart
-    .filter((a) => subdivision(subdivisionOfIn(a.code, code)).subdivision)
+    .filter((a) => Pcg_1131_1.subdivision(subdivisionOfIn(a.code, code)).subdivision)
     .filter((a) => nearestPcgCode(a.code, options.pcgLabels) === nearestPcgCode(code, options.pcgLabels))
     .sort(byCode)
 

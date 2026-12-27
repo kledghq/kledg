@@ -20,9 +20,9 @@
  * cents, without rounding.
  */
 
-import * as F2033BForm from '@kledg/law/F2033_2033_b'
-import * as F2052Form from '@kledg/law/F2050_2052'
-import * as F2053Form from '@kledg/law/F2050_2053'
+import * as F2033_2033_b from '@kledg/law/F2033_2033_b'
+import * as F2050_2052 from '@kledg/law/F2050_2052'
+import * as F2050_2053 from '@kledg/law/F2050_2053'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { absent, cents, money, optional, present, type Money } from '@kledg/law/valeurs'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
@@ -30,7 +30,7 @@ import { FORM_2033B, FORM_2052_2053 } from './official-boxes'
 
 /** The boxes of the 2053-SD the table takes on a millésime (`casesDuTableau` of the 2053 module, the amount boxes). */
 const boxes2053 = (millesime: number) =>
-  F2053Form.casesDuTableau({ millesimeIn: millesimeIn(F2053Form, millesime, '2053-SD') })
+  F2050_2053.casesDuTableau({ millesimeIn: millesimeIn(F2050_2053, millesime, '2053-SD') })
     .cases.filter((c) => c.role.tag === 'Montant')
     .map((c) => c.caseDuTableau.tag)
 /**
@@ -40,8 +40,8 @@ const boxes2053 = (millesime: number) =>
 function beneficeOuPerte(millesime: number, b: ReturnType<typeof reader>) {
   const takes = new Set<string>(boxes2053(millesime))
   const optional = (box: string) => (takes.has(box) ? present(b.one(box)) : absent)
-  return F2053Form.beneficeOuPerte({
-    millesimeIn: millesimeIn(F2053Form, millesime, '2053-SD'),
+  return F2050_2053.beneficeOuPerte({
+    millesimeIn: millesimeIn(F2050_2053, millesime, '2053-SD'),
     ligneFrIn: b.one('FR'), ligneGhIn: b.one('GH'), ligneGpIn: b.one('GP'), ligneGfIn: b.one('GF'), ligneGiIn: b.one('GI'), ligneGuIn: b.one('GU'),
     ligneHaIn: b.one('HA'), ligneHbIn: b.one('HB'), ligneHcIn: b.one('HC'), ligneHeIn: b.one('HE'), ligneHfIn: b.one('HF'), ligneHgIn: b.one('HG'),
     ligneHdIn: optional('HD'), ligneHhIn: optional('HH'),
@@ -56,7 +56,7 @@ const boxOf = (c: { tag: string }) => c.tag.replace(/^Case/, '')
 
 /** The lists of boxes of the 2052-SD `compteDeResultat` takes, in their order (`casesDesListes` of the 2052 module). */
 const lists2052 = (millesime: number) => {
-  const l = F2052Form.casesDesListes({ millesimeIn: millesimeIn(F2052Form, millesime, '2052-SD') })
+  const l = F2050_2052.casesDesListes({ millesimeIn: millesimeIn(F2050_2052, millesime, '2052-SD') })
   return {
     salesFrance: l.ventesFrance.map(boxOf),
     salesExport: l.ventesExport.map(boxOf),
@@ -69,7 +69,7 @@ const lists2052 = (millesime: number) => {
 
 /** The lists of boxes of the 2033-B-SD, cadre A, `resultatComptable` takes, in their order (`casesDesListes` of the 2033-B module). */
 const lists2033B = (millesime: number) => {
-  const l = F2033BForm.casesDesListes({ millesimeIn: millesimeIn(F2033BForm, millesime, '2033-B-SD') })
+  const l = F2033_2033_b.casesDesListes({ millesimeIn: millesimeIn(F2033_2033_b, millesime, '2033-B-SD') })
   return { operatingIncome: l.produitsDExploitation.map(boxOf), operatingCharges: l.chargesDExploitation.map(boxOf) }
 }
 
@@ -89,13 +89,13 @@ const reader = (boxes: Readonly<Record<string, number>>) => ({
 const TABLES: ReadonlyArray<{ name: string } & Table> = [
   {
     name: '2052-SD',
-    held: (m) => holdsMillesime(F2052Form, m),
+    held: (m) => holdsMillesime(F2050_2052, m),
     takes: (m) => new Set([...Object.values(lists2052(m)).flat(), 'GH', 'GI']),
     read: (m, boxes) => {
       const l = lists2052(m)
       const b = reader(boxes)
-      const r = F2052Form.compteDeResultat({
-        millesimeIn: millesimeIn(F2052Form, m, '2052-SD'),
+      const r = F2050_2052.compteDeResultat({
+        millesimeIn: millesimeIn(F2050_2052, m, '2052-SD'),
         ventesFranceIn: b.list(l.salesFrance),
         ventesExportIn: b.list(l.salesExport),
         autresProduitsDExploitationIn: b.list(l.otherIncome),
@@ -114,7 +114,7 @@ const TABLES: ReadonlyArray<{ name: string } & Table> = [
   },
   {
     name: '2053-SD',
-    held: (m) => holdsMillesime(F2053Form, m),
+    held: (m) => holdsMillesime(F2050_2053, m),
     takes: (m) => new Set<string>([...beneficeOuPerte(m, reader({})).casesDu2052.map(boxOf), ...boxes2053(m)]),
     read: (m, boxes): Record<string, number> => {
       const r = beneficeOuPerte(m, reader(boxes))
@@ -126,13 +126,13 @@ const TABLES: ReadonlyArray<{ name: string } & Table> = [
   },
   {
     name: '2033-B-SD',
-    held: (m) => holdsMillesime(F2033BForm, m),
+    held: (m) => holdsMillesime(F2033_2033_b, m),
     takes: (m) => new Set([...Object.values(lists2033B(m)).flat(), ...B33_OTHER]),
     read: (m, boxes) => {
       const b = reader(boxes)
       const l = lists2033B(m)
-      const r = F2033BForm.resultatComptable({
-        millesimeIn: millesimeIn(F2033BForm, m, '2033-B-SD'),
+      const r = F2033_2033_b.resultatComptable({
+        millesimeIn: millesimeIn(F2033_2033_b, m, '2033-B-SD'),
         produitsDExploitationIn: b.list(l.operatingIncome),
         chargesDExploitationIn: b.list(l.operatingCharges),
         ligne280In: b.one('280'),

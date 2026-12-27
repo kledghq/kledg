@@ -14,16 +14,16 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import * as Cgi298 from '@kledg/law/Cgi_298'
-import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
-import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
+import * as Cgi_298 from '@kledg/law/Cgi_298'
+import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
+import * as Cibs_l221_38 from '@kledg/law/Cibs_l221_38'
 import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { recoverableVat, vatIncludedCents, giftMaxInclTaxCents, simplifiedReceiptMaxExclTaxCents } from '../vat-recovery'
 
 /** The gift of very low value of CGI ann. IV art. 28-00 A on a day, as the module says it. */
 function lowValueGift(asOf: string, valueInclVatCents: number): { ceilingCents: number; lowValue: boolean } {
-  if (!textInForce(Cgian42800A, asOf)) throw new Error(`no gift rule on ${asOf}`)
-  const r = Cgian42800A.cadeauTresFaibleValeur({ dateAppreciationIn: date(asOf), valeurToutesTaxesComprisesIn: money(valueInclVatCents) })
+  if (!textInForce(Cgian4_28_00_a, asOf)) throw new Error(`no gift rule on ${asOf}`)
+  const r = Cgian4_28_00_a.cadeauTresFaibleValeur({ dateAppreciationIn: date(asOf), valeurToutesTaxesComprisesIn: money(valueInclVatCents) })
   return { ceilingCents: cents(r.plafond), lowValue: r.tresFaibleValeur }
 }
 
@@ -33,16 +33,16 @@ type Fuel = 'petrol' | 'diesel' | 'lpg' | 'natural_gas'
 function fuelVatDeduction(asOf: string, fuel: Fuel, vatCents: number): { nonDeductiblePercent: number; deductibleCents: number } {
   const day = date(asOf)
   const pct = (d: { num: bigint; den: bigint }) => Number((d.num * BigInt(100)) / d.den)
-  if (textInForce(CibsL22138, day)) {
-    const C = CibsL22138.CategorieCarburant
+  if (textInForce(Cibs_l221_38, day)) {
+    const C = Cibs_l221_38.CategorieCarburant
     const category = { petrol: C.Essences, diesel: C.Gazoles, lpg: C.GazDePetrolesLiquefies, natural_gas: C.GazNaturels }[fuel]
-    const r = CibsL22138.deductionCarburant({ dateAppreciationIn: day, categorieIn: category(UNIT), vehiculeExcluIn: true, exceptionL221_39In: false, taxeIn: money(vatCents) })
+    const r = Cibs_l221_38.deductionCarburant({ dateAppreciationIn: day, categorieIn: category(UNIT), vehiculeExcluIn: true, exceptionL221_39In: false, taxeIn: money(vatCents) })
     return { nonDeductiblePercent: pct(r.fractionNonDeductible), deductibleCents: cents(r.taxeDeductible) }
   }
-  if (!textInForce(Cgi298, day)) throw new Error(`no fuel rule on ${asOf}`)
-  const K = Cgi298.Carburant
+  if (!textInForce(Cgi_298, day)) throw new Error(`no fuel rule on ${asOf}`)
+  const K = Cgi_298.Carburant
   const carburant = { petrol: K.Essence, diesel: K.Gazole, lpg: K.GazDePetroleLiquefie, natural_gas: K.GazNaturel }[fuel]
-  const r = Cgi298.deductionCarburant({ dateAppreciationIn: day, carburantIn: carburant(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(vatCents) })
+  const r = Cgi_298.deductionCarburant({ dateAppreciationIn: day, carburantIn: carburant(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(vatCents) })
   return { nonDeductiblePercent: pct(r.fractionNonDeductible), deductibleCents: cents(r.taxeDeductible) }
 }
 const FUEL_RECOVERY_PERCENT = 80

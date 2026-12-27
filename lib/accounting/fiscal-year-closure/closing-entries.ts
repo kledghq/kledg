@@ -16,8 +16,8 @@
  *    clôture de l'exercice précédent").
  */
 
-import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
-import { FormeDeLEntite, resultat, soldeDuResultat } from '@kledg/law/Pcg_1211_12'
+import * as Pcg_1111_1 from '@kledg/law/Pcg_1111_1'
+import * as Pcg_1211_12 from '@kledg/law/Pcg_1211_12'
 import { cents, money, optional, UNIT } from '@kledg/law/valeurs'
 import { accountClassIn, classAccounts, classDigit, listed } from '../pcg-labels'
 
@@ -94,15 +94,15 @@ export function splitOpeningByTiers(opening: ClosingLine[], auxiliary: Auxiliary
 
 /** Result accounts of a company, number and label of the list (Pcg_1211_12.soldeDuResultat of @kledg/law, PCG art. 1211-12 and 1121-1). */
 const resultAccount = (profit: boolean) => {
-  const { number, label } = listed(soldeDuResultat({ formeIn: FormeDeLEntite.Societe(UNIT), beneficeIn: profit, comptes120Et129In: true, comptes110Et119In: true }).compteDuResultat)
+  const { number, label } = listed(Pcg_1211_12.soldeDuResultat({ formeIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), beneficeIn: profit, comptes120Et129In: true, comptes110Et119In: true }).compteDuResultat)
   return { code: number, label }
 }
 export const PROFIT_ACCOUNT = resultAccount(true)
 export const LOSS_ACCOUNT = resultAccount(false)
 
 // Income statement accounts (classes 6 and 7) and balance sheet accounts (classes 1 to 5): Pcg_1111_1.classeDeCompte of @kledg/law (PCG art. 1111-1)
-const isIncomeStatementAccount = (code: string) => code.length > 0 && classAccounts(classeDeCompte(accountClassIn(code))) === 'Gestion'
-const isBalanceSheetAccount = (code: string) => code.length > 0 && classAccounts(classeDeCompte(accountClassIn(code))) === 'Bilan'
+const isIncomeStatementAccount = (code: string) => code.length > 0 && classAccounts(Pcg_1111_1.classeDeCompte(accountClassIn(code))) === 'Gestion'
+const isBalanceSheetAccount = (code: string) => code.length > 0 && classAccounts(Pcg_1111_1.classeDeCompte(accountClassIn(code))) === 'Bilan'
 
 /**
  * Lines of the closing entry: each class 6 and 7 balance reversed, and the
@@ -130,7 +130,7 @@ export function computeClosingEntry(balances: ClosingAccountBalance[]): {
   }
   if (lines.length === 0) return { lines, resultCents: 0 }
   // Income minus expenses, to 120 (profit) or 129 (loss) (Pcg_1211_12.resultat of @kledg/law, PCG art. 1211-12)
-  const result = resultat({ totalDesProduitsIn: money(incomeCents, 'incomeCents'), totalDesChargesIn: money(expensesCents, 'expensesCents') })
+  const result = Pcg_1211_12.resultat({ totalDesProduitsIn: money(incomeCents, 'incomeCents'), totalDesChargesIn: money(expensesCents, 'expensesCents') })
   const account = optional(result.compteSubdivise)
   const resultCents = cents(result.solde)
   if (account !== null && String(account) === PROFIT_ACCOUNT.code) {

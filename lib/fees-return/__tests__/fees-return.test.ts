@@ -8,8 +8,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import * as Cgi240 from '@kledg/law/Cgi_240'
-import * as Das2 from '@kledg/law/Das2_etat'
+import * as Cgi_240 from '@kledg/law/Cgi_240'
+import * as Das2_etat from '@kledg/law/Das2_etat'
 import { cents, integer, money } from '@kledg/law/valeurs'
 import { das2Form, feeColumns, feesAccounts, feesAllowanceAccounts, FEE_NATURES, onlineFormLimit } from '../law-missing'
 import { feesPaid, natureOf, type FeesEntry, type FeesLine } from '../rules'
@@ -68,17 +68,17 @@ describe('law-missing of the DAS2', () => {
   })
 
   it('lists a beneficiary above 2 400 € on the form, and declares the sums VAT included (sommesAIndiquer, montantADeclarer)', () => {
-    const listed = (yearCents: number) => Das2.sommesAIndiquer({ millesimeIn: integer(2026), sommesDeLAnneeIn: money(yearCents) })
+    const listed = (yearCents: number) => Das2_etat.sommesAIndiquer({ millesimeIn: integer(2026), sommesDeLAnneeIn: money(yearCents) })
     expect([cents(listed(240_000).seuil), listed(240_000).aIndiquer]).toEqual([240_000, false])
     expect(listed(240_001).aIndiquer).toBe(true)
     // Above 2^31 cents
-    expect(cents(Das2.montantADeclarer({ millesimeIn: integer(2026), sommesToutesTaxesComprisesIn: money(3_000_000_000), retenueALaSourceIn: money(0) }).montant)).toBe(3_000_000_000)
+    expect(cents(Das2_etat.montantADeclarer({ millesimeIn: integer(2026), sommesToutesTaxesComprisesIn: money(3_000_000_000), retenueALaSourceIn: money(0) }).montant)).toBe(3_000_000_000)
     expect(das2Form(2024)).toBeNull()
   })
 
   it('reads the threshold from @kledg/law: more than 2 400 € from 2024, 1 200 € before', () => {
     const threshold = (year: number, paidCents: number) => {
-      const r = Cgi240.seuilDoctrinal({ anneeDeVersementIn: integer(year), sommesVerseesIn: money(paidCents) })
+      const r = Cgi_240.seuilDoctrinal({ anneeDeVersementIn: integer(year), sommesVerseesIn: money(paidCents) })
       return { thresholdCents: cents(r.seuil), toDeclare: r.aDeclarer }
     }
     expect(threshold(2026, 240_000)).toEqual({ thresholdCents: 240_000, toDeclare: false })

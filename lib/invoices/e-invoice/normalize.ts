@@ -29,9 +29,9 @@ import { computeInvoiceTotals, formatVatRate, lineTotalCents, parseQuantity, rat
 import { isEstablishmentOf, isValidSiren, isValidSiret, isValidVatNumber, normalizeIdentifier, normalizeVatNumber } from '@/lib/tiers/identifiers'
 import { REVERSE_CHARGE_LABELS, reverseChargeDefaultRateBp, reverseChargeCitation, reverseChargeOfCategories, selfAssessedDueAccountText } from '../reverse-charge'
 import { addIsoDays } from '@/lib/utils/date'
-import { exigibiliteIntracommunautaire } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, UNIT } from '@kledg/law/valeurs'
-import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
+import * as Pcg_1214_40 from '@kledg/law/Pcg_1214_40'
 import { fitsAmountColumn, formatCentsFr, parseCents } from '@/lib/utils/money'
 import type { EInvoiceLine, EInvoiceParseResult, EInvoiceParty, RawEInvoice, RawParty } from './types'
 
@@ -214,13 +214,13 @@ export function normalizeEInvoice(raw: RawEInvoice): EInvoiceParseResult {
   const depositAcquisition = typeCode === '386' && detected === 'INTRA_EU_ACQUISITION'
   const reverseCharge = depositAcquisition ? null : detected
   if (typeCode === '386') {
-    const advances = String(factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)
+    const advances = String(Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)
     warnings.push(`Facture d’acompte : Kledg la comptabilise au compte ${advances} (avances et acomptes versés), sa TVA est déductible au paiement de l’acompte. Sur la facture définitive, déduisez l’acompte par une écriture.`)
   }
   if (depositAcquisition) {
     // @kledg/law Ordonnance_2025_1247_49.exigibiliteIntracommunautaire (CGI art. 269, 2, d until 2026, CIBS art. L214-3 from 2027): a deposit invoice leaves the VAT due on the 15th of the month after the supply
     const supply = date(raw.issueDate)
-    const r = exigibiliteIntracommunautaire({ dateAppreciationIn: supply, dateFaitGenerateurIn: supply, factureDelivreeIn: true, dateFactureIn: supply, factureAcompteIn: true, transfertIn: false })
+    const r = Ordonnance_2025_1247_49.exigibiliteIntracommunautaire({ dateAppreciationIn: supply, dateFaitGenerateurIn: supply, factureDelivreeIn: true, dateFactureIn: supply, factureAcompteIn: true, transfertIn: false })
     const rule = r.code.tag === 'AucunCode' ? null : { source: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS art. L214-3' : 'CGI art. 269, 2, d', fifteenth: r.quinzeDuMoisSuivant }
     const citation = rule ? ` (${rule.source})` : ''
     const due = rule

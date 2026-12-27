@@ -23,32 +23,32 @@ import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { euros, isoDate, ownedFiscalYear } from './resolve'
 import { companyLock, fiscalYearTargets } from './fingerprint'
-import * as Fec from '@kledg/law/Lpf_a47_a_1'
-import { NatureDeReserve, reserve } from '@kledg/law/Pcg_1211_10'
-import { resultat } from '@kledg/law/Pcg_1211_12'
-import { Rubrique } from '@kledg/law/Pcg_1212_28'
-import { dotation, Element } from '@kledg/law/Pcg_1221_68'
+import * as Lpf_a47_a_1 from '@kledg/law/Lpf_a47_a_1'
+import * as Pcg_1211_10 from '@kledg/law/Pcg_1211_10'
+import * as Pcg_1211_12 from '@kledg/law/Pcg_1211_12'
+import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
+import * as Pcg_1221_68 from '@kledg/law/Pcg_1221_68'
 import { date as lawDate, money, optional, textInForce, UNIT } from '@kledg/law/valeurs'
 import { pcgCitation } from '@/lib/accounting/pcg-labels'
 import { fecFileNameOf } from '@/lib/fec/law'
 
 /** Accounts, articles and the FEC name the descriptions quote, from @kledg/law. */
-const DEPRECIATION = dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn: Rubrique.Exploitation(UNIT) })
+const DEPRECIATION = Pcg_1221_68.dotation({ elementIn: Pcg_1221_68.Element.Amortissement(UNIT), rubriqueIn: Pcg_1212_28.Rubrique.Exploitation(UNIT) })
 const DEPRECIATION_CHARGE = String(optional(DEPRECIATION.subdivisionDebitee) ?? DEPRECIATION.compteDebite)
 const DEPRECIATION_CREDIT = optional(DEPRECIATION.compteCredite)?.toString() ?? ''
 // The articles of the allowance of the year (Pcg_214_12.dotationDeLExercice) and of the closing of periods (Pcg_1031_4.delaiDeCloture)
 const DEPRECIATION_RULE = pcgCitation('214-12', 24).label
-const resultAccount = (incomeCents: number, expensesCents: number) => optional(resultat({ totalDesProduitsIn: money(incomeCents), totalDesChargesIn: money(expensesCents) }).compteSubdivise)?.toString() ?? ''
+const resultAccount = (incomeCents: number, expensesCents: number) => optional(Pcg_1211_12.resultat({ totalDesProduitsIn: money(incomeCents), totalDesChargesIn: money(expensesCents) }).compteSubdivise)?.toString() ?? ''
 const PROFIT_ACCOUNT = resultAccount(1, 0)
 const LOSS_ACCOUNT = resultAccount(0, 1)
 const PERIOD_LOCK = pcgCitation('1031-4', 129).label
 const RESERVES = {
-  statutory: { number: String(reserve({ reserveIn: NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT) }).subdivision) },
-  other: { number: String(reserve({ reserveIn: NatureDeReserve.AutresReserves(UNIT) }).subdivision) },
+  statutory: { number: String(Pcg_1211_10.reserve({ reserveIn: Pcg_1211_10.NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT) }).subdivision) },
+  other: { number: String(Pcg_1211_10.reserve({ reserveIn: Pcg_1211_10.NatureDeReserve.AutresReserves(UNIT) }).subdivision) },
 }
 const FEC_EXAMPLE = (() => {
-  if (!textInForce(Fec, '2025-12-31')) throw new Error('LPF art. A47 A-1: aucune règle de @kledg/law au 2025-12-31')
-  return fecFileNameOf('123456789', Fec.nomDuFichier({ dateAppreciationIn: lawDate('2025-12-31') }))
+  if (!textInForce(Lpf_a47_a_1, '2025-12-31')) throw new Error('LPF art. A47 A-1: aucune règle de @kledg/law au 2025-12-31')
+  return fecFileNameOf('123456789', Lpf_a47_a_1.nomDuFichier({ dateAppreciationIn: lawDate('2025-12-31') }))
 })()
 
 const fiscalYearId = z.string().min(1).describe('Fiscal year id, from list_fiscal_years.')

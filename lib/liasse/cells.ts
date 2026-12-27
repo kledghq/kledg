@@ -7,7 +7,7 @@
  * not guessed (docs/liasse-fiscale.md).
  */
 
-import * as Cgi1649undecies from '@kledg/law/Cgi_1649_undecies'
+import * as Cgi_1649_undecies from '@kledg/law/Cgi_1649_undecies'
 import { cents as centsOf, date, money, textInForce, cents, type Money } from '@kledg/law/valeurs'
 
 /**
@@ -128,8 +128,8 @@ export function accountStarts(account: string): bigint[] {
  * the millésime only). Throws when the law holds no text for the day.
  */
 export function wholeEuros(cents: number, asOf: string): number {
-  if (textInForce(Cgi1649undecies, asOf) === null) throw new Error(`Kledg ne connaît pas la règle d’arrondi des bases d’imposition (CGI, art. 1649 undecies) en vigueur le ${asOf}.`)
-  const euros = centsOf(Cgi1649undecies.arrondiDeLaBase({ dateAppreciationIn: date(asOf), montantIn: money(cents) }).montantArrondi) / 100
+  if (textInForce(Cgi_1649_undecies, asOf) === null) throw new Error(`Kledg ne connaît pas la règle d’arrondi des bases d’imposition (CGI, art. 1649 undecies) en vigueur le ${asOf}.`)
+  const euros = centsOf(Cgi_1649_undecies.arrondiDeLaBase({ dateAppreciationIn: date(asOf), montantIn: money(cents) }).montantArrondi) / 100
   return euros === 0 ? 0 : euros
 }
 

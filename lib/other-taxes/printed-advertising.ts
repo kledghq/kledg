@@ -6,17 +6,17 @@
  * art. 302 bis MA, V before). Pure, usable on both sides.
  */
 
-import * as A3310 from '@kledg/law/A3310_taxes'
-import * as Ca12IV from '@kledg/law/Ca12_cadre_iv'
+import * as A3310_taxes from '@kledg/law/A3310_taxes'
+import * as Ca12_cadre_iv from '@kledg/law/Ca12_cadre_iv'
 import { formulaireOf, holdsMillesime, millesimeIn } from '@/lib/law/millesime'
-import * as Cgi302BisMa from '@kledg/law/Cgi_302_bis_ma'
-import * as Cgian2242SeptiesA from '@kledg/law/Cgian2_242_septies_a'
-import * as Cgian2242Sexies from '@kledg/law/Cgian2_242_sexies'
-import * as CibsA16128 from '@kledg/law/Cibs_a161_28'
-import * as CibsD16127 from '@kledg/law/Cibs_d161_27'
-import * as CibsD4549 from '@kledg/law/Cibs_d454_9'
-import * as CibsL45436 from '@kledg/law/Cibs_l454_36'
-import * as CibsL45437 from '@kledg/law/Cibs_l454_37'
+import * as Cgi_302_bis_ma from '@kledg/law/Cgi_302_bis_ma'
+import * as Cgian2_242_septies_a from '@kledg/law/Cgian2_242_septies_a'
+import * as Cgian2_242_sexies from '@kledg/law/Cgian2_242_sexies'
+import * as Cibs_a161_28 from '@kledg/law/Cibs_a161_28'
+import * as Cibs_d161_27 from '@kledg/law/Cibs_d161_27'
+import * as Cibs_d454_9 from '@kledg/law/Cibs_d454_9'
+import * as Cibs_l454_36 from '@kledg/law/Cibs_l454_36'
+import * as Cibs_l454_37 from '@kledg/law/Cibs_l454_37'
 import { UNIT, cents, date, integer, isoDate, money, optional, type CDate, type Option } from '@kledg/law/valeurs'
 import { textSources, type TextSource } from '@/lib/law/text-source'
 import { printedLine } from '@/lib/vat-returns/forms'
@@ -42,7 +42,7 @@ export interface PrintedAdvertisingTax {
  * is held for that year.
  */
 export function printedAdvertisingTaxOf(input: { expensesYear: number; expensesCents: number; turnoverExpensesYearCents: number; turnoverYearBeforeCents: number; vatRegistered?: boolean }): PrintedAdvertisingTax | null {
-  const r = CibsL45437.taxeDesDepensesDeLAnnee({
+  const r = Cibs_l454_37.taxeDesDepensesDeLAnnee({
     anneeDesDepensesIn: integer(input.expensesYear, 'expensesYear'),
     depensesIn: money(input.expensesCents, 'expensesCents'),
     chiffreAffairesAnneeDesDepensesIn: money(input.turnoverExpensesYearCents, 'turnoverExpensesYearCents'),
@@ -52,8 +52,8 @@ export function printedAdvertisingTaxOf(input: { expensesYear: number; expensesC
   if (r.texte.tag === 'AucunTexteDeLaTaxe') return null
   const sources =
     r.texte.tag === 'Article302BisMA'
-      ? textSources(`${input.expensesYear + 1}-03-01`, [['CGI, art. 302 bis MA', Cgi302BisMa]])
-      : textSources(`${input.expensesYear}-12-31`, [['CIBS, art. L454-36', CibsL45436], ['CIBS, art. L454-37', CibsL45437]])
+      ? textSources(`${input.expensesYear + 1}-03-01`, [['CGI, art. 302 bis MA', Cgi_302_bis_ma]])
+      : textSources(`${input.expensesYear}-12-31`, [['CIBS, art. L454-36', Cibs_l454_36], ['CIBS, art. L454-37', Cibs_l454_37]])
   return { liable: r.due, taxCents: cents(r.taxe), marchReturnOf: isoOf(r.moisDeDeclaration), sources }
 }
 
@@ -85,8 +85,8 @@ export function printedAdvertisingReturnOf(input: { expensesYear: number; vatReg
   // Line 47, code 4213, of the annex 3310-A or of the CA12 of the millésime of the next year
   const millesime = year + 1
   const lineOf = simplified
-    ? holdsMillesime(Ca12IV, millesime) ? Ca12IV.ligneDeTaxeSurLaPubliciteImprimee({ millesimeIn: millesimeIn(Ca12IV, millesime, '3517-S-SD') }) : null
-    : holdsMillesime(A3310, millesime) ? A3310.ligneDeTaxeSurLaPubliciteImprimee({ millesimeIn: millesimeIn(A3310, millesime, '3310-A-SD') }) : null
+    ? holdsMillesime(Ca12_cadre_iv, millesime) ? Ca12_cadre_iv.ligneDeTaxeSurLaPubliciteImprimee({ millesimeIn: millesimeIn(Ca12_cadre_iv, millesime, '3517-S-SD') }) : null
+    : holdsMillesime(A3310_taxes, millesime) ? A3310_taxes.ligneDeTaxeSurLaPubliciteImprimee({ millesimeIn: millesimeIn(A3310_taxes, millesime, '3310-A-SD') }) : null
   const shape = {
     form: simplified ? ('CA12' as const) : ('CA3' as const),
     return: simplified ? ('CA12' as const) : input.vatRegime === 'monthly' ? ('CA3-march' as const) : ('CA3-first-quarter' as const),
@@ -96,37 +96,37 @@ export function printedAdvertisingReturnOf(input: { expensesYear: number; vatReg
     code: lineOf ? Number(lineOf.code) : null,
   }
   const yearEnd = `${year}-12-31`
-  const regime = { monthly: CibsD16127.Regime.Mensuel, quarterly: CibsD16127.Regime.Trimestriel, simplified: CibsD16127.Regime.Simplifie }[input.vatRegime]
-  const r = CibsD4549.declarationDesDepensesDeLAnnee({ anneeDesDepensesIn: integer(year, 'expensesYear'), regimeIn: regime(UNIT), clotureExerciceIn: date(input.exerciceEnd ?? yearEnd), jourA161_29In: integer(input.filingDay ?? 15) })
+  const regime = { monthly: Cibs_d161_27.Regime.Mensuel, quarterly: Cibs_d161_27.Regime.Trimestriel, simplified: Cibs_d161_27.Regime.Simplifie }[input.vatRegime]
+  const r = Cibs_d454_9.declarationDesDepensesDeLAnnee({ anneeDesDepensesIn: integer(year, 'expensesYear'), regimeIn: regime(UNIT), clotureExerciceIn: date(input.exerciceEnd ?? yearEnd), jourA161_29In: integer(input.filingDay ?? 15) })
   if (r.texteApplique.tag === 'AucunTexteDeLaDeclaration') return null
   // The due date needs the closing (CA12) or the filing day (CA3): unknown, Kledg shows none
   const known = simplified ? input.exerciceEnd !== undefined : input.filingDay !== undefined
   const dueDate = known ? isoOf(r.echeance) : null
   if (r.texteApplique.tag === 'ArticleD454_9') {
-    return { ...shape, exerciceHolding: simplified ? yearEnd : null, dueDate, sources: [CIBS_L454_34, ...textSources(yearEnd, [['CIBS, art. D454-9', CibsD4549], ['CIBS, art. D161-27', CibsD16127], ['CIBS, art. A161-28', CibsA16128]])] }
+    return { ...shape, exerciceHolding: simplified ? yearEnd : null, dueDate, sources: [CIBS_L454_34, ...textSources(yearEnd, [['CIBS, art. D454-9', Cibs_d454_9], ['CIBS, art. D161-27', Cibs_d161_27], ['CIBS, art. A161-28', Cibs_a161_28]])] }
   }
   const march = `${year + 1}-03-31`
   let dueSources: TextSource[] = []
   if (dueDate !== null && simplified && input.exerciceEnd !== undefined) {
     const end = input.exerciceEnd
-    const texte = Cgian2242SeptiesA.echeanceDeLaDeclarationAnnuelle({ clotureExerciceIn: date(end), anneeCivileIn: end.slice(5) === '12-31' }).texteApplique.tag
-    const cited = ({ Article242Sexies: ['CGI, annexe II, art. 242 sexies', Cgian2242Sexies], Article242SeptiesA: ['CGI, annexe II, art. 242 septies A', Cgian2242SeptiesA], ArticleA161_28: ['CIBS, art. A161-28', CibsA16128], AucunTexteDeLEcheance: null } as const)[texte]
+    const texte = Cgian2_242_septies_a.echeanceDeLaDeclarationAnnuelle({ clotureExerciceIn: date(end), anneeCivileIn: end.slice(5) === '12-31' }).texteApplique.tag
+    const cited = ({ Article242Sexies: ['CGI, annexe II, art. 242 sexies', Cgian2_242_sexies], Article242SeptiesA: ['CGI, annexe II, art. 242 septies A', Cgian2_242_septies_a], ArticleA161_28: ['CIBS, art. A161-28', Cibs_a161_28], AucunTexteDeLEcheance: null } as const)[texte]
     dueSources = cited ? textSources(end, [cited]) : []
-  } else if (dueDate !== null) dueSources = textSources(march, [['CIBS, art. A161-28', CibsA16128]])
+  } else if (dueDate !== null) dueSources = textSources(march, [['CIBS, art. A161-28', Cibs_a161_28]])
   return {
     ...shape,
     exerciceHolding: simplified ? march : null,
     dueDate,
-    sources: [...textSources(yearEnd, [['CGI, art. 302 bis MA', Cgi302BisMa]]), ...(year === 2024 ? [CIBS_L454_29_NOTE] : []), ...dueSources],
+    sources: [...textSources(yearEnd, [['CGI, art. 302 bis MA', Cgi_302_bis_ma]]), ...(year === 2024 ? [CIBS_L454_29_NOTE] : []), ...dueSources],
   }
 }
 
 /** Line 47 of the annex 3310-A of a millésime, in whole euros, for the expenses given as its base, with the form it is read from; null for a millésime not held. */
 export function annex3310ALine47(millesime: number, baseCents: number): { line47: number; sources: TextSource[] } | null {
-  if (!holdsMillesime(A3310, millesime)) return null
-  const line47 = cents(A3310.taxePubliciteImprimes({ millesimeIn: millesimeIn(A3310, millesime, '3310-A-SD'), baseImposableIn: money(baseCents, 'printedAdvertisingBaseCents') }).ligne47) / 100
+  if (!holdsMillesime(A3310_taxes, millesime)) return null
+  const line47 = cents(A3310_taxes.taxePubliciteImprimes({ millesimeIn: millesimeIn(A3310_taxes, millesime, '3310-A-SD'), baseImposableIn: money(baseCents, 'printedAdvertisingBaseCents') }).ligne47) / 100
   // The form and the notice of the millésime (`formulaires` of A3310_taxes)
-  const form = formulaireOf(A3310.formulaires, millesime)
+  const form = formulaireOf(A3310_taxes.formulaires, millesime)
   const sources: TextSource[] = form
     ? [
         { label: `Formulaire ${form.form} (cerfa n° ${form.cerfa})`, url: form.url },

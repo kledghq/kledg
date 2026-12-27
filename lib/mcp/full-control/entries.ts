@@ -19,11 +19,11 @@ import { fullControlTool, type RegisterTool } from './define'
 import { companyLock, entryTargets } from './fingerprint'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { accountIdsByCode, auxiliaryOfLines, entryLineAnalytics, entryLineTiers, euros, fiscalYearOfDay, isoDate, journalIdByCode } from './resolve'
-import { caractereDefinitif } from '@kledg/law/Pcg_1031_3'
+import * as Pcg_1031_3 from '@kledg/law/Pcg_1031_3'
 import { pcgCitation } from '@/lib/accounting/pcg-labels'
 
 /** Whether an entry may still change (PCG art. 1031-3, Pcg_1031_3.caractereDefinitif of @kledg/law). */
-const finality = (status: string) => caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: status === 'validated' })
+const finality = (status: string) => Pcg_1031_3.caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: status === 'validated' })
 /** The article that says so: the PCG modules carry no versions, so a citation. */
 const ENTRY_FINALITY = pcgCitation('1031-3', 129).label
 

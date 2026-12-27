@@ -42,10 +42,10 @@
 
 import { ANALYTIC_TARGET_INCLUDE, applyAnalyticTargetsInTx } from '@/lib/analytics/rule-analytics'
 import type { Prisma } from '@prisma/client'
-import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
-import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
-import { factureDeVente } from '@kledg/law/Pcg_1214_41'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1111_1 from '@kledg/law/Pcg_1111_1'
+import * as Pcg_1214_40 from '@kledg/law/Pcg_1214_40'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { UNIT } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { ensureAccounts, ensureJournal } from '@/lib/accounting/fiscal-year-closure/ledger'
@@ -80,8 +80,8 @@ import { NON_RESIDENT_WITHHOLDING_ACCOUNT } from './non-resident-withholding'
  * 44588, subdivisions of 4457 and of 4458 ("en attente",
  * ARegulariserOuEnAttente) the list does not name, which Kledg opens (art. 1131-1).
  */
-const COLLECTED_ROOT = String(compteDeTaxe({ taxeIn: Taxe.Collectee(UNIT) }).compte)
-const PENDING_ROOT = String(compteDeTaxe({ taxeIn: Taxe.ARegulariserOuEnAttente(UNIT) }).compte)
+const COLLECTED_ROOT = String(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.Collectee(UNIT) }).compte)
+const PENDING_ROOT = String(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.ARegulariserOuEnAttente(UNIT) }).compte)
 const DEDUCTIBLE_PENDING = openedSubdivision('44588', PENDING_ROOT, 'TVA déductible en attente de paiement')
 
 export const VAT_ACCOUNT_ROOTS: Record<VatAccountKey, { root: string; label: string }> = {
@@ -132,7 +132,7 @@ export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId
 /** Default revenue account of a sales line by nature, from the list of PCG art. 1121-1: 706 Prestations de services, 707 Ventes de marchandises. */
 const DEFAULT_SALE_ACCOUNT = { SERVICES: listedAccount('706'), GOODS: listedAccount('707') } as const
 /** Class of an account number (PCG art. 1111-1, Pcg_1111_1.classeDeCompte of @kledg/law); null for a number outside the framework. */
-const classOf = (code: string) => (code.length > 0 && classeDeCompte(accountClassIn(code)).dansLeCadreComptable ? classDigit(code) : null)
+const classOf = (code: string) => (code.length > 0 && Pcg_1111_1.classeDeCompte(accountClassIn(code)).dansLeCadreComptable ? classDigit(code) : null)
 
 const depositAccount = (ref: { number: string; label: string }) => {
   const { code, label } = chartAccount(ref)
@@ -149,9 +149,9 @@ const depositAccount = (ref: { number: string; label: string }) => {
  * closing moves it, which Kledg leaves to the user (depositInvoiceNote).
  */
 export const DEPOSIT_ACCOUNTS = {
-  SALE: depositAccount(listed(factureDeVente({}).compteDesAvancesRecues)),
-  PURCHASE: depositAccount(listed(factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)),
-  FIXED_ASSET: depositAccount(listed(factureDAchat({ natureIn: NatureDeLAchat.ImmobilisationCorporelle(UNIT) }).compteDesAvancesVersees)),
+  SALE: depositAccount(listed(Pcg_1214_41.factureDeVente({}).compteDesAvancesRecues)),
+  PURCHASE: depositAccount(listed(Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)),
+  FIXED_ASSET: depositAccount(listed(Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.ImmobilisationCorporelle(UNIT) }).compteDesAvancesVersees)),
 } as const
 
 const JOURNALS = { PURCHASE: { code: 'AC', label: 'Achats' }, SALE: { code: 'VE', label: 'Ventes' } } as const

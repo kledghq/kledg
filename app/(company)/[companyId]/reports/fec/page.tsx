@@ -15,7 +15,7 @@ import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year
 import { PageHeader } from '@/components/shared'
 import { docsUrl } from '@/lib/docs-links'
 import { plural } from '@/lib/utils/plural'
-import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import * as Lpf_a47_a_1 from '@kledg/law/Lpf_a47_a_1'
 import { date, textInForce } from '@kledg/law/valeurs'
 import { fecEcritures, fecFileNameOf, type FecEntry } from '@/lib/fec/law'
 import { lawToday } from '@/lib/utils/law-format'
@@ -24,7 +24,7 @@ import type { FecNumbering } from '@/lib/fec/validator'
 /** An example of the name of the FEC (LPF art. A47 A-1, IX), through @kledg/law: a SIREN and the last 31 December. */
 const FEC_NAME_EXAMPLE = (() => {
   const closing = `${Number(lawToday().slice(0, 4)) - 1}-12-31`
-  return textInForce(Fec, closing) ? fecFileNameOf('123456789', Fec.nomDuFichier({ dateAppreciationIn: date(closing) })) : 'aucune règle de nom connue à cette date'
+  return textInForce(Lpf_a47_a_1, closing) ? fecFileNameOf('123456789', Lpf_a47_a_1.nomDuFichier({ dateAppreciationIn: date(closing) })) : 'aucune règle de nom connue à cette date'
 })()
 
 /**
@@ -33,8 +33,8 @@ const FEC_NAME_EXAMPLE = (() => {
  */
 const FEC_ORDER_TEXT = (() => {
   const asOf = lawToday()
-  if (!textInForce(Fec, asOf)) return 'écritures validées (ordre des écritures non disponible dans @kledg/law à cette date)'
-  const order = (entries: FecEntry[]) => Fec.ecritures({ dateAppreciationIn: date(asOf), ecrituresIn: fecEcritures(entries) })
+  if (!textInForce(Lpf_a47_a_1, asOf)) return 'écritures validées (ordre des écritures non disponible dans @kledg/law à cette date)'
+  const order = (entries: FecEntry[]) => Lpf_a47_a_1.ecritures({ dateAppreciationIn: date(asOf), ecrituresIn: fecEcritures(entries) })
   const byValidation = order([{ number: 1, validatedOn: '2025-02-01' }, { number: 2, validatedOn: '2025-01-01' }])
   const openingsFirst = order([{ number: 1, validatedOn: '2025-01-01' }, { number: 2, validatedOn: '2025-01-01', opening: true }])
   const withoutCentralisation = order([{ number: 1, validatedOn: '2025-01-01', centralisation: true }])

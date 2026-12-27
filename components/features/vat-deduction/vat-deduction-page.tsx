@@ -23,22 +23,22 @@ import type { VatDeductionView } from '@/lib/vat-deduction/load-vat-deduction.se
 import type { VatRegularisationResult } from '@/lib/vat-deduction/prepare-regularisation.service'
 import type { FixedAssetVatRegularisationResult } from '@/lib/vat-deduction/prepare-fixed-asset-regularisation.service'
 import type { VatTreatment } from '@/lib/vat-deduction/revenue'
-import * as Cgian2206 from '@kledg/law/Cgian2_206'
-import * as Cgian2207 from '@kledg/law/Cgian2_207'
-import * as CibsL22324 from '@kledg/law/Cibs_l223_24'
-import * as CibsL22325 from '@kledg/law/Cibs_l223_25'
-import * as CibsL22326 from '@kledg/law/Cibs_l223_26'
+import * as Cgian2_206 from '@kledg/law/Cgian2_206'
+import * as Cgian2_207 from '@kledg/law/Cgian2_207'
+import * as Cibs_l223_24 from '@kledg/law/Cibs_l223_24'
+import * as Cibs_l223_25 from '@kledg/law/Cibs_l223_25'
+import * as Cibs_l223_26 from '@kledg/law/Cibs_l223_26'
 import { Decimal, UNIT, cents, date, decimal, int, integer, money, textInForce, optional } from '@kledg/law/valeurs'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { formatPercent } from '@/lib/utils/law-format'
 
 /** The account of a VAT movement (PCG art. 1214-44): the subdivision the article or the list names, else the account. */
-const vatAccount = (taxe: Taxe) => {
-  const accounts = compteDeTaxe({ taxeIn: taxe })
+const vatAccount = (taxe: Pcg_1214_44.Taxe) => {
+  const accounts = Pcg_1214_44.compteDeTaxe({ taxeIn: taxe })
   return String(optional(accounts.subdivision) ?? accounts.compte)
 }
-const FIXED_ASSET_VAT = vatAccount(Taxe.DeductibleSurImmobilisations(UNIT))
-const OTHER_VAT = vatAccount(Taxe.DeductibleSurAutresBiensEtServices(UNIT))
+const FIXED_ASSET_VAT = vatAccount(Pcg_1214_44.Taxe.DeductibleSurImmobilisations(UNIT))
+const OTHER_VAT = vatAccount(Pcg_1214_44.Taxe.DeductibleSurAutresBiensEtServices(UNIT))
 // LAW-MISSING: accounts of the VAT regularisation postings (758 produits divers de gestion courante, 6352 taxes sur le
 // chiffre d'affaires non récupérables, 658 charges diverses de gestion courante), PCG list art. 1121-1: @kledg/law gives
 // no posting scheme for a deduction regularisation.
@@ -59,11 +59,11 @@ const share = (percent: number) => new Decimal(BigInt(percent), BigInt(100))
 /** The taxation coefficient of 2 / 3 as @kledg/law rounds it (CGI ann. II art. 206, V, 2, Cgian2_206.coefficientDeduction), for the explanation. */
 function taxationExample(year: number): string | null {
   const asOf = `${year}-12-31`
-  if (!textInForce(Cgian2206, asOf)) return null
-  const r = Cgian2206.coefficientDeduction({
+  if (!textInForce(Cgian2_206, asOf)) return null
+  const r = Cgian2_206.coefficientDeduction({
     dateAppreciationIn: date(asOf),
     coefficientAssujettissementIn: decimal(1),
-    usageIn: Cgian2206.UsageOperations.Mixte(UNIT),
+    usageIn: Cgian2_206.UsageOperations.Mixte(UNIT),
     chiffreAffairesOuvrantDroitIn: money(200),
     chiffreAffairesImposableIn: money(300),
     coefficientAdmissionIn: decimal(1),
@@ -80,22 +80,22 @@ function taxationExample(year: number): string | null {
 function fixedAssetRule(year: number): { text: string } {
   const asOf = `${year}-12-31`
   const day = date(asOf)
-  if (textInForce(CibsL22325, asOf) && textInForce(CibsL22324, asOf) && textInForce(CibsL22326, asOf)) {
-    const lastYear = (immovable: boolean) => int(CibsL22324.periodeDeduction({ dateAppreciationIn: day, anneeDebutIn: integer(year), immeubleIn: immovable, anneeIn: integer(year) }).derniereAnnee)
-    const allocated = (immovable: boolean) => cents(CibsL22325.taxeDeductibleAnnee({ dateAppreciationIn: day, taxeIn: money(10_000), immeubleIn: immovable, proportionDeductibleIn: share(100) }).montantImpute)
+  if (textInForce(Cibs_l223_25, asOf) && textInForce(Cibs_l223_24, asOf) && textInForce(Cibs_l223_26, asOf)) {
+    const lastYear = (immovable: boolean) => int(Cibs_l223_24.periodeDeduction({ dateAppreciationIn: day, anneeDebutIn: integer(year), immeubleIn: immovable, anneeIn: integer(year) }).derniereAnnee)
+    const allocated = (immovable: boolean) => cents(Cibs_l223_25.taxeDeductibleAnnee({ dateAppreciationIn: day, taxeIn: money(10_000), immeubleIn: immovable, proportionDeductibleIn: share(100) }).montantImpute)
     // The gap under which the share of the first year is kept (CIBS art. L223-26): the largest that keeps it
-    const kept = largestGap((gap) => CibsL22326.proportionRetenue({ dateAppreciationIn: day, proportionPremiereAnneeIn: share(50), proportionAnneeIn: share(50 + gap), anneeDePriseEnCompteIn: false }).reputeeIdentique)
+    const kept = largestGap((gap) => Cibs_l223_26.proportionRetenue({ dateAppreciationIn: day, proportionPremiereAnneeIn: share(50), proportionAnneeIn: share(50 + gap), anneeDePriseEnCompteIn: false }).reputeeIdentique)
     return {
       text: `Chaque année de la période de déduction (${lastYear(false) - year + 1}\u00a0ans, ${lastYear(true) - year + 1} pour un immeuble) reçoit ${formatPercent(allocated(false) / 100)} de la TVA du bien (${formatPercent(allocated(true) / 100)} pour un immeuble), déductible selon le coefficient de l’année\u00a0; l’écart avec la première année ne compte qu’au-delà de ${kept === null ? 'l’écart fixé par la loi' : `${kept}\u00a0points`} (CIBS, art. L223-24 à L223-26 et L231-31).`,
     }
   }
-  if (!textInForce(Cgian2207, asOf)) return { text: `Kledg ne connaît pas la règle de régularisation de ${year}\u00a0: vérifiez les montants à la main.` }
-  const N = Cgian2207.NatureBien
-  const years = (nature: Cgian2207.NatureBien) => int(Cgian2207.periodeRegularisation({ dateAppreciationIn: day, natureIn: nature }).duree)
+  if (!textInForce(Cgian2_207, asOf)) return { text: `Kledg ne connaît pas la règle de régularisation de ${year}\u00a0: vérifiez les montants à la main.` }
+  const N = Cgian2_207.NatureBien
+  const years = (nature: Cgian2_207.NatureBien) => int(Cgian2_207.periodeRegularisation({ dateAppreciationIn: day, natureIn: nature }).duree)
   // The gap that triggers the yearly regularisation (CGI ann. II art. 207, II, 2): the largest that does not
   const tolerated = largestGap(
     (gap) =>
-      !Cgian2207.regularisationAnnuelle({
+      !Cgian2_207.regularisationAnnuelle({
         dateAppreciationIn: day,
         natureIn: N.BienMeuble(UNIT),
         taxeInitialeIn: money(10_000),

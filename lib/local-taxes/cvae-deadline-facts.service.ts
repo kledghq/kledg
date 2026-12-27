@@ -14,9 +14,9 @@
  * turnover exceeds the nil rate of art. 1586 quater. Scoped by company.
  */
 
-import * as Cgi1586quater from '@kledg/law/Cgi_1586_quater'
-import * as Cgi1586ter from '@kledg/law/Cgi_1586_ter'
-import * as Cgi1679septies from '@kledg/law/Cgi_1679_septies'
+import * as Cgi_1586_quater from '@kledg/law/Cgi_1586_quater'
+import * as Cgi_1586_ter from '@kledg/law/Cgi_1586_ter'
+import * as Cgi_1679_septies from '@kledg/law/Cgi_1679_septies'
 import { date, decimalOf, money, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
@@ -54,10 +54,10 @@ type CvaeOf = (year: number) => Promise<{ cvaeCents: number; estimate: boolean }
  */
 function liabilityOf(year: number, turnoverAnnualCents: number): { liable: boolean; nilRate: boolean } | null {
   const asOf = `${year}-01-01`
-  if (!textInForce(Cgi1586ter, asOf)) return null
+  if (!textInForce(Cgi_1586_ter, asOf)) return null
   const d = date(asOf)
-  const liable = Cgi1586ter.assujettissement({ dateAppreciationIn: d, chiffreAffairesIn: money(turnoverAnnualCents, 'turnoverCents') }).soumise
-  const nilRate = textInForce(Cgi1586quater, asOf) !== null && decimalOf(Cgi1586quater.tauxCvae({ dateAppreciationIn: d, chiffreAffairesIn: money(turnoverAnnualCents, 'turnoverCents') }).taux) === 0
+  const liable = Cgi_1586_ter.assujettissement({ dateAppreciationIn: d, chiffreAffairesIn: money(turnoverAnnualCents, 'turnoverCents') }).soumise
+  const nilRate = textInForce(Cgi_1586_quater, asOf) !== null && decimalOf(Cgi_1586_quater.tauxCvae({ dateAppreciationIn: d, chiffreAffairesIn: money(turnoverAnnualCents, 'turnoverCents') }).taux) === 0
   return { liable, nilRate }
 }
 
@@ -67,8 +67,8 @@ export async function cvaeFactsOf(year: number, figuresOf: (year: number) => Fig
   if (cvaeYearStatus(year) !== 'in-force') return { declaration: false, liquidation: false, instalments: false }
   const figures = figuresOf(year)
   const previous = cvaeYearStatus(year - 1) === 'in-force' ? await cvaeOf(year - 1) : null
-  const instalmentsHeld = previous && !previous.estimate && textInForce(Cgi1679septies, `${year}-01-01`)
-  const instalments = instalmentsHeld ? Cgi1679septies.acomptesCvae({ dateAppreciationIn: date(`${year}-01-01`), cotisationAnneePrecedenteIn: money(previous.cvaeCents, 'previousYearCvaeCents'), cotisationDeReferenceIn: money(0) }).acomptesDus : null
+  const instalmentsHeld = previous && !previous.estimate && textInForce(Cgi_1679_septies, `${year}-01-01`)
+  const instalments = instalmentsHeld ? Cgi_1679_septies.acomptesCvae({ dateAppreciationIn: date(`${year}-01-01`), cotisationAnneePrecedenteIn: money(previous.cvaeCents, 'previousYearCvaeCents'), cotisationDeReferenceIn: money(0) }).acomptesDus : null
   if (!figures) return { ...unknown, instalments }
   const liability = liabilityOf(year, figures.turnoverAnnualCents)
   if (!liability) return { ...unknown, instalments }

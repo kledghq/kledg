@@ -43,8 +43,8 @@
  * 3. no legal form: unknown.
  */
 
-import * as Cgi206 from '@kledg/law/Cgi_206'
-import * as Cgi500 from '@kledg/law/Cgi_50_0'
+import * as Cgi_206 from '@kledg/law/Cgi_206'
+import * as Cgi_50_0 from '@kledg/law/Cgi_50_0'
 import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 
 export type ProfitTaxationKind = 'IS' | 'IR' | 'unknown'
@@ -85,24 +85,24 @@ const PROFIT_REGIME_LABELS: Record<string, string> = {
 const SINGLE_MEMBER_SARL_FORMS = new Set(['EURL', 'SELARL'])
 
 /** The form of CGI art. 206 for each legal form of a company (EI is no company: its profit is its own income). */
-const TAX_FORMS: Record<string, Cgi206.Forme> = {
-  SARL: Cgi206.Forme.SocieteAResponsabiliteLimitee(UNIT),
-  EURL: Cgi206.Forme.SocieteAResponsabiliteLimitee(UNIT),
-  SELARL: Cgi206.Forme.SocieteAResponsabiliteLimitee(UNIT),
-  SAS: Cgi206.Forme.SocieteParActionsSimplifiee(UNIT),
-  SASU: Cgi206.Forme.SocieteParActionsSimplifiee(UNIT),
-  SELAS: Cgi206.Forme.SocieteParActionsSimplifiee(UNIT),
-  SA: Cgi206.Forme.SocieteAnonyme(UNIT),
-  SCA: Cgi206.Forme.SocieteEnCommanditeParActions(UNIT),
-  SNC: Cgi206.Forme.SocieteEnNomCollectif(UNIT),
-  SCS: Cgi206.Forme.SocieteEnCommanditeSimple(UNIT),
-  SCI: Cgi206.Forme.SocieteCivile(UNIT),
+const TAX_FORMS: Record<string, Cgi_206.Forme> = {
+  SARL: Cgi_206.Forme.SocieteAResponsabiliteLimitee(UNIT),
+  EURL: Cgi_206.Forme.SocieteAResponsabiliteLimitee(UNIT),
+  SELARL: Cgi_206.Forme.SocieteAResponsabiliteLimitee(UNIT),
+  SAS: Cgi_206.Forme.SocieteParActionsSimplifiee(UNIT),
+  SASU: Cgi_206.Forme.SocieteParActionsSimplifiee(UNIT),
+  SELAS: Cgi_206.Forme.SocieteParActionsSimplifiee(UNIT),
+  SA: Cgi_206.Forme.SocieteAnonyme(UNIT),
+  SCA: Cgi_206.Forme.SocieteEnCommanditeParActions(UNIT),
+  SNC: Cgi_206.Forme.SocieteEnNomCollectif(UNIT),
+  SCS: Cgi_206.Forme.SocieteEnCommanditeSimple(UNIT),
+  SCI: Cgi_206.Forme.SocieteCivile(UNIT),
 }
 
 /** Liability to IS of a form without option (CGI art. 206, `Cgi_206.assujettissementImpotSocietes`); null when Kledg holds no version of the article on `asOf`. */
-function liabilityOf(asOf: string, forme: Cgi206.Forme, soleNaturalPersonPartner: boolean): Cgi206.Assujettissement['tag'] | null {
-  if (textInForce(Cgi206, asOf) === null) return null
-  return Cgi206.assujettissementImpotSocietes({
+function liabilityOf(asOf: string, forme: Cgi_206.Forme, soleNaturalPersonPartner: boolean): Cgi_206.Assujettissement['tag'] | null {
+  if (textInForce(Cgi_206, asOf) === null) return null
+  return Cgi_206.assujettissementImpotSocietes({
     dateAppreciationIn: date(asOf),
     formeIn: forme,
     optionImpotSurLesSocietesIn: false,
@@ -208,8 +208,8 @@ export function microRegimeRefusal(input: Pick<ProfitTaxationInput, 'legalType' 
   const soleNaturalPerson = singleMemberSarl && others.length === 0 && (!only || only.type === 'PHYSICAL')
   const liability = liabilityOf(asOf, taxForm, soleNaturalPerson)
   const law =
-    liability !== null && textInForce(Cgi500, asOf)
-      ? Cgi500.exclusionMicro({
+    liability !== null && textInForce(Cgi_50_0, asOf)
+      ? Cgi_50_0.exclusionMicro({
           dateAppreciationIn: date(asOf),
           societeDePersonnesIn: liability !== 'DePleinDroit',
           sarlAssocieUniqueDirigeantIn: soleNaturalPerson,

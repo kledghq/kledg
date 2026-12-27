@@ -12,8 +12,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { amortissementDegressifOuvert } from '@kledg/law/Cgian2_22'
-import { montantAmortissable } from '@kledg/law/Pcg_214_4'
+import * as Cgian2_22 from '@kledg/law/Cgian2_22'
+import * as Pcg_214_4 from '@kledg/law/Pcg_214_4'
 import { cents, date, decimal, money } from '@kledg/law/valeurs'
 import { decliningCategoryWarning, decliningRefusal, depreciableAmountRefusal, usefulLifeWarnings } from '../plan-rules'
 
@@ -44,7 +44,7 @@ describe('decliningRefusal (CGI ann. II art. 22)', () => {
   it('agrees with Cgian2_22.amortissementDegressifOuvert on the two exclusions of the text', () => {
     for (const acquiredUsed of [true, false]) {
       for (const durationYears of [1, 2, 3, 4, 10]) {
-        const law = amortissementDegressifOuvert({ dateAppreciationIn: date(ok.asOf), categorieEnumereeIn: true, bienUsageALAcquisitionIn: acquiredUsed, dureeNormaleIn: decimal(durationYears) })
+        const law = Cgian2_22.amortissementDegressifOuvert({ dateAppreciationIn: date(ok.asOf), categorieEnumereeIn: true, bienUsageALAcquisitionIn: acquiredUsed, dureeNormaleIn: decimal(durationYears) })
         expect(decliningRefusal({ ...ok, acquiredUsed, durationYears }) === null).toBe(law.ouvert)
       }
     }
@@ -87,7 +87,7 @@ describe('depreciableAmountRefusal (PCG art. 214-4)', () => {
 
   it('reads the depreciable amount as @kledg/law: gross value less a significant and measurable residual value', () => {
     // 30 000 € with a residual value of 6 000 €: 24 000 € to depreciate, entered as the depreciable amount
-    const law = cents(montantAmortissable({ valeurBruteIn: money(3_000_000), valeurResiduelleIn: money(600_000), residuelleSignificativeEtMesurableIn: true }).montant)
+    const law = cents(Pcg_214_4.montantAmortissable({ valeurBruteIn: money(3_000_000), valeurResiduelleIn: money(600_000), residuelleSignificativeEtMesurableIn: true }).montant)
     expect(law).toBe(2_400_000)
     expect(depreciableAmountRefusal(3_000_000, law)).toBeNull()
   })

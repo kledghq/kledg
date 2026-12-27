@@ -13,7 +13,7 @@
  * suivant le 1er mai" and for deadlines postponed to the next business day.
  */
 
-import * as TravailL3133_1 from '@kledg/law/Travail_l3133_1'
+import * as Travail_l3133_1 from '@kledg/law/Travail_l3133_1'
 import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { addIsoDays } from '@/lib/utils/date'
 
@@ -22,8 +22,8 @@ const shift = addIsoDays
 /** The holidays of a year as the law reads them; throws for a year no version of art. L3133-1 holds (before 2009). */
 function lawHolidays(year: number): { easter: string; holidays: string[] } {
   const asOf = `${String(year).padStart(4, '0')}-01-01`
-  if (!textInForce(TravailL3133_1, asOf)) throw new Error(`Kledg ne connaît pas les jours fériés de ${year} (C. trav., art. L3133-1).`)
-  const r = TravailL3133_1.joursFeries({ dateAppreciationIn: date(asOf) })
+  if (!textInForce(Travail_l3133_1, asOf)) throw new Error(`Kledg ne connaît pas les jours fériés de ${year} (C. trav., art. L3133-1).`)
+  const r = Travail_l3133_1.joursFeries({ dateAppreciationIn: date(asOf) })
   return { easter: isoDate(r.paques), holidays: r.jours.map(isoDate) }
 }
 

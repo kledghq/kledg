@@ -20,7 +20,7 @@
  * for the net income of CGI art. 29 the text names.
  */
 
-import * as Cgi234nonies from '@kledg/law/Cgi_234_nonies'
+import * as Cgi_234_nonies from '@kledg/law/Cgi_234_nonies'
 import { cents, date, money, UNIT } from '@kledg/law/valeurs'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import type { RentalIncomeExemption } from '@/lib/premises/real-estate-kinds'
@@ -39,27 +39,27 @@ export interface RentalIncomeScope {
   liable: boolean
 }
 
-const OTHER_EXEMPTIONS: Record<RentalIncomeExemption, Cgi234nonies.AutreExoneration> = {
-  'lease-to-state': Cgi234nonies.AutreExoneration.LocationALEtat(UNIT),
-  'social-aid': Cgi234nonies.AutreExoneration.AideSociale(UNIT),
-  'life-or-unlimited-lease': Cgi234nonies.AutreExoneration.AVieOuDureeIllimitee(UNIT),
-  'public-or-hlm-building': Cgi234nonies.AutreExoneration.ImmeublePublicOuHlm(UNIT),
-  'agricultural-or-buyback': Cgi234nonies.AutreExoneration.ExploitationAgricoleOuRachat(UNIT),
-  'mixed-economy-or-mines': Cgi234nonies.AutreExoneration.SocieteEconomieMixteOuHouilleres(UNIT),
-  'holiday-village': Cgi234nonies.AutreExoneration.VillageDeVacances(UNIT),
-  'non-profit': Cgi234nonies.AutreExoneration.OrganismeSansButLucratif(UNIT),
-  'anah-rehabilitation': Cgi234nonies.AutreExoneration.RehabilitationAnah(UNIT),
-  'vacancy-and-agreement': Cgi234nonies.AutreExoneration.VacanceEtConvention(UNIT),
+const OTHER_EXEMPTIONS: Record<RentalIncomeExemption, Cgi_234_nonies.AutreExoneration> = {
+  'lease-to-state': Cgi_234_nonies.AutreExoneration.LocationALEtat(UNIT),
+  'social-aid': Cgi_234_nonies.AutreExoneration.AideSociale(UNIT),
+  'life-or-unlimited-lease': Cgi_234_nonies.AutreExoneration.AVieOuDureeIllimitee(UNIT),
+  'public-or-hlm-building': Cgi_234_nonies.AutreExoneration.ImmeublePublicOuHlm(UNIT),
+  'agricultural-or-buyback': Cgi_234_nonies.AutreExoneration.ExploitationAgricoleOuRachat(UNIT),
+  'mixed-economy-or-mines': Cgi_234_nonies.AutreExoneration.SocieteEconomieMixteOuHouilleres(UNIT),
+  'holiday-village': Cgi_234_nonies.AutreExoneration.VillageDeVacances(UNIT),
+  'non-profit': Cgi_234_nonies.AutreExoneration.OrganismeSansButLucratif(UNIT),
+  'anah-rehabilitation': Cgi_234_nonies.AutreExoneration.RehabilitationAnah(UNIT),
+  'vacancy-and-agreement': Cgi_234_nonies.AutreExoneration.VacanceEtConvention(UNIT),
 }
 
 /** Cgi_234_nonies.location on the closing day, or LawNotHeldError before the text. */
 function scopeOf(closingDate: string, letting: Letting, rentCents: number): RentalIncomeScope {
-  const r = Cgi234nonies.location({
+  const r = Cgi_234_nonies.location({
     dateAppreciationIn: date(closingDate),
     achevementImmeubleIn: date(letting.buildingCompletedOn),
     loyerAnnuelDuLocalIn: money(rentCents, 'yearlyRentCents'),
     soumiseALaTvaIn: letting.subjectToVat,
-    autreExonerationIn: letting.exemption ? OTHER_EXEMPTIONS[letting.exemption] : Cgi234nonies.AutreExoneration.Aucune(UNIT),
+    autreExonerationIn: letting.exemption ? OTHER_EXEMPTIONS[letting.exemption] : Cgi_234_nonies.AutreExoneration.Aucune(UNIT),
   })
   if (!r.applicable) throw new LawNotHeldError('le champ de la contribution sur les revenus locatifs (CGI, art. 234 nonies)', closingDate)
   const e = r.exoneration

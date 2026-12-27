@@ -10,16 +10,16 @@
  * Pcg_1215_51.soldesBancaires, art. 1215-51), the 442 subdivisions from law-missing.ts.
  */
 
-import { dividendesAPayer, Origine } from '@kledg/law/Pcg_1214_45'
-import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
+import * as Pcg_1214_45 from '@kledg/law/Pcg_1214_45'
+import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
 import { UNIT } from '@kledg/law/valeurs'
 import { listed } from '@/lib/accounting/pcg-labels'
 import type { SettlementLine } from '@/lib/vat-returns/settlement'
 import { withholdingAccounts } from './law-missing'
 import type { Form2777, PaymentWithholding } from './rules'
 
-const PAYABLE = listed(dividendesAPayer({ origineIn: Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite)
-const BANK = listed(soldesBancaires({ soldesIn: [] }).compte)
+const PAYABLE = listed(Pcg_1214_45.dividendesAPayer({ origineIn: Pcg_1214_45.Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite)
+const BANK = listed(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)
 
 /** The lines of the entry of a payment. */
 export function paymentEntryLines(asOf: string, w: Pick<PaymentWithholding, 'regime' | 'incomeTaxCents' | 'socialCents'>, grossCents: number, netCents: number): SettlementLine[] {

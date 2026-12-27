@@ -27,10 +27,10 @@
  * checks out.
  */
 
-import { comptesCourants } from '@kledg/law/Pcg_1214_45'
-import * as CcomL12324 from '@kledg/law/Ccom_l123_24'
-import * as CcomL22543 from '@kledg/law/Ccom_l225_43'
-import * as CcomL22712 from '@kledg/law/Ccom_l227_12'
+import * as Pcg_1214_45 from '@kledg/law/Pcg_1214_45'
+import * as Ccom_l123_24 from '@kledg/law/Ccom_l123_24'
+import * as Ccom_l225_43 from '@kledg/law/Ccom_l225_43'
+import * as Ccom_l227_12 from '@kledg/law/Ccom_l227_12'
 import { UNIT, date, textInForce } from '@kledg/law/valeurs'
 import { formatCentsFr } from '@/lib/utils/money'
 import { partnerAdvancePresumedDistributed } from '@/lib/tax-audit/law-missing'
@@ -80,10 +80,10 @@ const notHeld = (what: string, asOf: string) => `Kledg ne connaît pas ${what} e
 
 /** Whether the SAS may let its président's current account go into debit (C. com. L227-12 with L225-43, `Ccom_l227_12.operationInterdite`). */
 function presidentOverdraftForbidden(asOf: string, naturalPerson: boolean): { forbidden: boolean; sources: TextSource[] } {
-  const l22712 = textInForce(CcomL22712, asOf)
+  const l22712 = textInForce(Ccom_l227_12, asOf)
   if (!l22712) throw new Error(notHeld('l’article L227-12 du Code de commerce', asOf))
-  const r = CcomL22712.operationInterdite({ dateAppreciationIn: date(asOf), personneMoraleIn: !naturalPerson, lienIn: CcomL22543.Lien.LuiMeme(UNIT), operationIn: CcomL22543.Operation.Decouvert(UNIT), operationCouranteBancaireIn: false })
-  const l22543 = textInForce(CcomL22543, asOf)?.text?.url
+  const r = Ccom_l227_12.operationInterdite({ dateAppreciationIn: date(asOf), personneMoraleIn: !naturalPerson, lienIn: Ccom_l225_43.Lien.LuiMeme(UNIT), operationIn: Ccom_l225_43.Operation.Decouvert(UNIT), operationCouranteBancaireIn: false })
+  const l22543 = textInForce(Ccom_l225_43, asOf)?.text?.url
   return {
     forbidden: r.interdite,
     sources: [...(l22712.text?.url ? [{ label: 'Code de commerce, art. L227-12', url: l22712.text.url }] : []), ...(l22543 ? [{ label: 'Code de commerce, art. L225-43', url: l22543 }] : [])],
@@ -92,10 +92,10 @@ function presidentOverdraftForbidden(asOf: string, naturalPerson: boolean): { fo
 
 export function companyChecks(facts: CompanyCheckFacts): CompanyCheck[] {
   const checks: CompanyCheck[] = []
-  const bankText = textInForce(CcomL12324, facts.asOf)
+  const bankText = textInForce(Ccom_l123_24, facts.asOf)
   if (!bankText) throw new Error(notHeld('l’article L123-24 du Code de commerce', facts.asOf))
   const bank = {
-    required: CcomL12324.compteBancaire({ dateAppreciationIn: date(facts.asOf), commercantIn: facts.commercial }).compteObligatoire,
+    required: Ccom_l123_24.compteBancaire({ dateAppreciationIn: date(facts.asOf), commercantIn: facts.commercial }).compteObligatoire,
     sources: bankText.text?.url ? [{ label: 'Code de commerce, art. L123-24', url: bankText.text.url }] : [],
   }
   if (bank.required && facts.bankAccounts === 0 && facts.bankLedgerAccountsUsed === 0) {
@@ -110,7 +110,7 @@ export function companyChecks(facts: CompanyCheckFacts): CompanyCheck[] {
     })
   }
 
-  const partners = String(comptesCourants({}).compteDesAssocies)
+  const partners = String(Pcg_1214_45.comptesCourants({}).compteDesAssocies)
   for (const account of facts.currentAccounts) {
     if (!account.code.startsWith(partners) || account.debitBalanceCents <= 0) continue
     const presumption = partnerAdvancePresumedDistributed({ asOf: facts.asOf, debitCents: account.debitBalanceCents })

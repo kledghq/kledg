@@ -11,15 +11,15 @@
  */
 
 import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
-import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { textInForce, UNIT } from '@kledg/law/valeurs'
-import { formulaires as form2502of2025ByMillesime } from '@kledg/law/Ts2502_declaration'
+import * as Ts2502_declaration from '@kledg/law/Ts2502_declaration'
 import { chartLabel, listed, pcgCitation } from '@/lib/accounting/pcg-labels'
 import { firstDayInForce, formatLawDay } from '@/lib/utils/law-format'
 import { payrollTaxRates, payrollTaxYearRules, reliefAmounts } from './rules'
 
 /** The forms cited, of the millésime of each (`formulaires` of the form-level modules). */
-const form2502of2025 = form2502of2025ByMillesime[2025]
+const form2502of2025 = Ts2502_declaration.formulaires[2025]
 
 export interface PayrollTaxSource {
   label: string
@@ -28,7 +28,7 @@ export interface PayrollTaxSource {
 
 const BOFIP = 'https://bofip.impots.gouv.fr/bofip/'
 /** The charge and the debt of the tax (PCG art. 1214-44 and list of art. 1121-1, @kledg/law `Pcg_1214_44.autresImpots`): 6311 and 447. */
-const PAYROLL_TAX = autresImpots({ impotIn: AutreImpot.TaxeSurLesSalaires(UNIT) })
+const PAYROLL_TAX = Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.TaxeSurLesSalaires(UNIT) })
 const PAYROLL_TAX_ACCOUNTS = { charge: listed(PAYROLL_TAX.compteDeCharge), credit: listed(PAYROLL_TAX.compteCredite) }
 const accountText = (ref: { number: string; label: string }) => `${ref.number} ${chartLabel(ref.label)}`
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'

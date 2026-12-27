@@ -34,13 +34,13 @@
 import * as Cgi_158 from '@kledg/law/Cgi_158'
 import * as Ccom_l232_13 from '@kledg/law/Ccom_l232_13'
 import { date, isoDate, UNIT, cents, decimal, money, textInForce } from '@kledg/law/valeurs'
-import * as Cgi119Bis from '@kledg/law/Cgi_119_bis'
-import * as Cgi1671C from '@kledg/law/Cgi_1671_c'
-import * as Cgi187 from '@kledg/law/Cgi_187'
-import * as Ifu2561 from '@kledg/law/Ifu2561_feuillet'
-import * as Ifu2561Types from '@kledg/law/Ifu2561_feuillet_types'
-import * as Rcm2777 from '@kledg/law/Rcm2777_declaration'
-import * as Rcm2777Types from '@kledg/law/Rcm2777_declaration_types'
+import * as Cgi_119_bis from '@kledg/law/Cgi_119_bis'
+import * as Cgi_1671_c from '@kledg/law/Cgi_1671_c'
+import * as Cgi_187 from '@kledg/law/Cgi_187'
+import * as Ifu2561_feuillet from '@kledg/law/Ifu2561_feuillet'
+import * as Ifu2561_feuillet_types from '@kledg/law/Ifu2561_feuillet_types'
+import * as Rcm2777_declaration from '@kledg/law/Rcm2777_declaration'
+import * as Rcm2777_declaration_types from '@kledg/law/Rcm2777_declaration_types'
 import { millesimeIn } from '@/lib/law/millesime'
 import { percentOf4 } from '@/lib/law/numbers'
 import { textSource, textSources, type TextSource } from '@/lib/law/text-source'
@@ -50,7 +50,7 @@ import { LawNotHeldError } from '@/lib/corporate-tax/rules'
 import { form2777LineLabels, ifuZoneLabels, TREATY_FORMS, type Form2777LineCode, type IfuZone } from './law-missing'
 
 /** A line at a rate of the 2777-SD (cadres 6 and 7). */
-type Form2777RateLine = keyof typeof Rcm2777Types.LigneATaux
+type Form2777RateLine = keyof typeof Rcm2777_declaration_types.LigneATaux
 
 export const BENEFICIARY_KINDS = ['natural', 'legal'] as const
 export type BeneficiaryKind = (typeof BENEFICIARY_KINDS)[number]
@@ -126,8 +126,8 @@ const bpOf = (rate: number) => Math.round(rate * 10_000)
  * @kledg/law holds no rule that day.
  */
 function nonResidentDividendOf(asOf: string, grossCents: number, kind: BeneficiaryKind, beneficiaryAbroad: boolean, nonCooperativeState: boolean): { inScope: boolean; ratePercent: number; withholdingCents: number; sources: TextSource[] } | null {
-  if (!textInForce(Cgi119Bis, asOf)) return null
-  const r = Cgi119Bis.retenueSurLesProduitsDistribues({
+  if (!textInForce(Cgi_119_bis, asOf)) return null
+  const r = Cgi_119_bis.retenueSurLesProduitsDistribues({
     dateAppreciationIn: date(asOf),
     produitsDesArticles108A117BisIn: true,
     montantBrutIn: money(grossCents, 'grossCents'),
@@ -137,12 +137,12 @@ function nonResidentDividendOf(asOf: string, grossCents: number, kind: Beneficia
     payeDansUnEtatNonCooperatifIn: nonCooperativeState,
     sommesDuADeLArticle111In: false,
     distributionDeSocieteDeCapitalRisqueIn: false,
-    beneficiaireIn: kind === 'natural' ? Cgi187.Beneficiaire.PersonnePhysique(UNIT) : Cgi187.Beneficiaire.PersonneMorale(UNIT),
-    produitIn: Cgi187.Produit.AutresRevenus(UNIT),
+    beneficiaireIn: kind === 'natural' ? Cgi_187.Beneficiaire.PersonnePhysique(UNIT) : Cgi_187.Beneficiaire.PersonneMorale(UNIT),
+    produitIn: Cgi_187.Produit.AutresRevenus(UNIT),
     preuveDuDebiteurIn: false,
   })
   if (!r.applicable) return null
-  const sources = [...textSources(asOf, [['CGI, art. 119 bis', Cgi119Bis]]), ...(r.dansLeChamp ? textSources(asOf, [['CGI, art. 187', Cgi187]]) : [])]
+  const sources = [...textSources(asOf, [['CGI, art. 119 bis', Cgi_119_bis]]), ...(r.dansLeChamp ? textSources(asOf, [['CGI, art. 187', Cgi_187]]) : [])]
   return { inScope: r.dansLeChamp, ratePercent: percentOf4(r.taux), withholdingCents: cents(r.retenue), sources }
 }
 
@@ -154,15 +154,15 @@ function nonResidentDividendOf(asOf: string, grossCents: number, kind: Beneficia
  * @kledg/law holds no rule that day (Cgi_187.tauxDeLaRetenue).
  */
 export function nonResidentRateBp(input: { asOf: string; kind: BeneficiaryKind; nonCooperativeState?: boolean }): { rateBp: number; sources: TextSource[] } | null {
-  if (!textInForce(Cgi187, input.asOf)) return null
-  const law = Cgi187.tauxDeLaRetenue({
+  if (!textInForce(Cgi_187, input.asOf)) return null
+  const law = Cgi_187.tauxDeLaRetenue({
     dateAppreciationIn: date(input.asOf),
-    beneficiaireIn: input.kind === 'natural' ? Cgi187.Beneficiaire.PersonnePhysique(UNIT) : Cgi187.Beneficiaire.PersonneMorale(UNIT),
-    produitIn: Cgi187.Produit.AutresRevenus(UNIT),
+    beneficiaireIn: input.kind === 'natural' ? Cgi_187.Beneficiaire.PersonnePhysique(UNIT) : Cgi_187.Beneficiaire.PersonneMorale(UNIT),
+    produitIn: Cgi_187.Produit.AutresRevenus(UNIT),
     payeDansUnEtatNonCooperatifIn: input.nonCooperativeState ?? false,
     preuveDuDebiteurIn: false,
   })
-  return law.applicable ? { rateBp: Math.round(percentOf4(law.taux) * 100), sources: textSources(input.asOf, [['CGI, art. 187', Cgi187]]) } : null
+  return law.applicable ? { rateBp: Math.round(percentOf4(law.taux) * 100), sources: textSources(input.asOf, [['CGI, art. 187', Cgi_187]]) } : null
 }
 
 /** The prélèvements sociaux on `grossCents` of dividends paid on `asOf` to a natural person domiciled in France (dividendSocialLeviesOf: CSS art. L136-7, L136-8; ordonnance n° 96-50; CGI art. 235 ter). */
@@ -383,17 +383,17 @@ export function form2777Of(month: string, payments: readonly RecordedPayment[], 
   }
   const chosen = formMillesime(Number(due.dueDate.slice(0, 4)), holds2777, '2777-SD')
   if (!chosen) throw new LawNotHeldError('les lignes de la 2777-SD', due.dueDate)
-  const r = Rcm2777.declaration({
-    millesimeIn: millesimeIn(Rcm2777, chosen.millesime, '2777-SD'),
+  const r = Rcm2777_declaration.declaration({
+    millesimeIn: millesimeIn(Rcm2777_declaration, chosen.millesime, '2777-SD'),
     moisDeclareIn: date(more.month),
-    ligneServieIn: Rcm2777Types.Declaration2777.Mensuelle(UNIT),
+    ligneServieIn: Rcm2777_declaration_types.Declaration2777.Mensuelle(UNIT),
     paiementsIn: lawPayments.map((p, i) => ({
-      nature: Rcm2777Types.NatureDuPaiement.RevenusDistribues(UNIT),
+      nature: Rcm2777_declaration_types.NatureDuPaiement.RevenusDistribues(UNIT),
       datePaiement: date(p.paidOn),
       basePrelevement: money(p.withholdingBaseCents, `payments[${i}].withholdingBaseCents`),
       baseContributions: money(p.socialLeviesBaseCents, `payments[${i}].socialLeviesBaseCents`),
     })),
-    basesIn: more.bases.map((b, i) => ({ ligne: Rcm2777Types.LigneATaux[b.line](UNIT), base: money(b.baseCents, `bases[${i}].baseCents`) })),
+    basesIn: more.bases.map((b, i) => ({ ligne: Rcm2777_declaration_types.LigneATaux[b.line](UNIT), base: money(b.baseCents, `bases[${i}].baseCents`) })),
     cadre5In: [],
     retenuesConventionnellesIn: more.conventionalWithholdings.map((w, i) => ({ personnePhysique: w.naturalPerson, taux: decimal(`${w.rateBasisPoints}/10000`), base: money(w.baseCents, `conventionalWithholdings[${i}].baseCents`) })),
     montantHlIn: money(0),
@@ -414,7 +414,7 @@ export function form2777Of(month: string, payments: readonly RecordedPayment[], 
     verseAbcIn: money(0),
     verseAbdIn: money(0),
     creditTcIn: money(0),
-    demandeIn: Rcm2777Types.DemandeSurCredit.AucuneDemande(UNIT),
+    demandeIn: Rcm2777_declaration_types.DemandeSurCredit.AucuneDemande(UNIT),
   })
   const form = {
     AB: { baseCents: cents(r.baseAb), amountCents: cents(r.ligneAb) },
@@ -541,16 +541,16 @@ export function ifuOf(year: number, payments: readonly RecordedPayment[], benefi
     if (!chosen) continue
     if (!record.resident) {
       // A beneficiary not domiciled in France: the gross in BN and the retenue operated (social levies excluded, 0 when exempted) in BP (the millésime chosen)
-      const law = Ifu2561.zonesDuNonResident({ millesimeIn: millesimeIn(Ifu2561, chosen.millesime, '2561'), paiementsIn: record.payments.map((p, i) => ({ montantBrut: money(p.grossCents, `payments[${i}].grossCents`), retenue: money(p.incomeTaxCents, `payments[${i}].incomeTaxCents`) })) })
+      const law = Ifu2561_feuillet.zonesDuNonResident({ millesimeIn: millesimeIn(Ifu2561_feuillet, chosen.millesime, '2561'), paiementsIn: record.payments.map((p, i) => ({ montantBrut: money(p.grossCents, `payments[${i}].grossCents`), retenue: money(p.incomeTaxCents, `payments[${i}].incomeTaxCents`) })) })
       const amounts = { BN: cents(law.bn), BP: cents(law.bp) }
       record.boxes = (['BN', 'BP'] as const).map((zone) => ({ zone, box: zones[zone].box, label: zones[zone].label, amountCents: amounts[zone] })).filter((b) => b.zone === 'BN' || b.amountCents > 0)
       continue
     }
     if (record.kind !== 'natural') continue
-    const N = Ifu2561Types.NatureDuRevenu
-    const L = Ifu2561Types.PrelevementsSociaux
-    const law = Ifu2561.zonesDuBeneficiaire({
-      millesimeIn: millesimeIn(Ifu2561, chosen.millesime, '2561'),
+    const N = Ifu2561_feuillet_types.NatureDuRevenu
+    const L = Ifu2561_feuillet_types.PrelevementsSociaux
+    const law = Ifu2561_feuillet.zonesDuBeneficiaire({
+      millesimeIn: millesimeIn(Ifu2561_feuillet, chosen.millesime, '2561'),
       paiementsIn: record.payments.map((p, i) => ({
         nature: (eligible ? N.RevenusDistribuesEligibles : N.RevenusDistribuesNonEligibles)(UNIT),
         montantBrut: money(p.grossCents, `payments[${i}].grossCents`),
@@ -577,9 +577,9 @@ export function ifuOf(year: number, payments: readonly RecordedPayment[], benefi
 /** The 2777 and IFU deadlines, for the calendar: due dates from @kledg/law (Cgi_1671_c.versement, ifuObligationOf); null when no rule is held. */
 export function form2777DueDateOf(month: string): { dueDate: string; sources: TextSource[] } | null {
   const asOf = `${month}-01`
-  if (!textInForce(Cgi1671C, asOf)) return null
-  const law = Cgi1671C.versement({ dateAppreciationIn: date(asOf) })
-  return law.applicable ? { dueDate: isoDate(law.dateLimite), sources: textSources(asOf, [['CGI, art. 1671 C', Cgi1671C]]) } : null
+  if (!textInForce(Cgi_1671_c, asOf)) return null
+  const law = Cgi_1671_c.versement({ dateAppreciationIn: date(asOf) })
+  return law.applicable ? { dueDate: isoDate(law.dateLimite), sources: textSources(asOf, [['CGI, art. 1671 C', Cgi_1671_c]]) } : null
 }
 
 export function ifuDueDateOf(year: number): { dueDate: string; sources: TextSource[] } | null {

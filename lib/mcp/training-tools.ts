@@ -27,15 +27,15 @@ import { TRAINING_REPORT_C_LINES } from '@/lib/training-report/origins'
 import { TRAINING_REPORT_READ } from '@/lib/training-report/permissions'
 import { loadPayrollTax } from '@/lib/payroll-tax/load-payroll-tax.service'
 import { PAYROLL_TAX_READ } from '@/lib/payroll-tax/permissions'
-import * as Cgian369 from '@kledg/law/Cgian3_369'
+import * as Cgian3_369 from '@kledg/law/Cgian3_369'
 import * as Cgi_1679 from '@kledg/law/Cgi_1679'
 import * as Cgi_1679_a from '@kledg/law/Cgi_1679_a'
 import * as Cgi_231 from '@kledg/law/Cgi_231'
 import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
 import * as Travail_r6352_23 from '@kledg/law/Travail_r6352_23'
 import { cents, date, integer, isoDate, money, textInForce, type Versioned, decimal, UNIT } from '@kledg/law/valeurs'
-import * as Cgian2205 from '@kledg/law/Cgian2_205'
-import * as Cgian2206 from '@kledg/law/Cgian2_206'
+import * as Cgian2_205 from '@kledg/law/Cgian2_205'
+import * as Cgian2_206 from '@kledg/law/Cgian2_206'
 import { formatEuros, formatLawDay, lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null | undefined) => (cents === null || cents === undefined ? null : fromCents(cents))
@@ -47,12 +47,12 @@ const lastYear = (asOf: string) => Number(asOf.slice(0, 4)) - 1
 function coefficientFigures(asOf: string) {
   const year = lastYear(asOf)
   const d = date(`${year}-12-31`)
-  if (!textInForce(Cgian2206, d)) throw new Error(`CGI ann. II art. 206: aucune règle de @kledg/law au ${year}-12-31`)
-  if (!textInForce(Cgian2205, d)) throw new Error(`CGI ann. II art. 205: aucune règle de @kledg/law au ${year}-12-31`)
-  const coefficient = Cgian2206.coefficientDeduction({
+  if (!textInForce(Cgian2_206, d)) throw new Error(`CGI ann. II art. 206: aucune règle de @kledg/law au ${year}-12-31`)
+  if (!textInForce(Cgian2_205, d)) throw new Error(`CGI ann. II art. 205: aucune règle de @kledg/law au ${year}-12-31`)
+  const coefficient = Cgian2_206.coefficientDeduction({
     dateAppreciationIn: d,
     coefficientAssujettissementIn: decimal(1),
-    usageIn: Cgian2206.UsageOperations.Mixte(UNIT),
+    usageIn: Cgian2_206.UsageOperations.Mixte(UNIT),
     chiffreAffairesOuvrantDroitIn: money(1),
     chiffreAffairesImposableIn: money(3),
     coefficientAdmissionIn: decimal(1),
@@ -76,8 +76,8 @@ function payrollTaxFigures(asOf: string) {
     return label
   }
   if (!Cgi_1679_a.abattement({ millesimeIn: integer(year, 'year'), taxeIn: money(0) }).montantConnu) throw new Error(`CGI art. 1679 A: aucune règle de @kledg/law au ${year}-12-31`)
-  if (textInForce(Cgian369, asOf) === null) throw new Error(`CGI ann. III art. 369: aucune règle de @kledg/law au ${asOf}`)
-  const frequency = Cgian369.periodiciteVersements({ dateAppreciationIn: date(asOf), taxeAnneePrecedenteIn: money(0) })
+  if (textInForce(Cgian3_369, asOf) === null) throw new Error(`CGI ann. III art. 369: aucune règle de @kledg/law au ${asOf}`)
+  const frequency = Cgian3_369.periodiciteVersements({ dateAppreciationIn: date(asOf), taxeAnneePrecedenteIn: money(0) })
   return {
     year,
     liability: cited(Cgi_231.texteApplicable, 'CGI, art. 231, 1', 'CGI art. 231, 1'),

@@ -26,7 +26,7 @@
  * still to come.
  */
 
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { optional, UNIT } from '@kledg/law/valeurs'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { computeCaf, computeSig, type Caf, type Sig } from './sig'
@@ -127,12 +127,12 @@ export function computeFinancialIndicators(input: {
 }
 
 /** The VAT accounts of the flows (Pcg_1214_44.compteDeTaxe of @kledg/law, PCG art. 1214-44). */
-const COLLECTED = String(compteDeTaxe({ taxeIn: Taxe.Collectee(UNIT) }).compte)
+const COLLECTED = String(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.Collectee(UNIT) }).compte)
 const DEDUCTIBLE_GOODS_AND_SERVICES = (() => {
-  const r = compteDeTaxe({ taxeIn: Taxe.DeductibleSurAutresBiensEtServices(UNIT) })
+  const r = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.DeductibleSurAutresBiensEtServices(UNIT) })
   return String(optional(r.subdivision) ?? r.compte)
 })()
-const INTRA_COMMUNITY_DUE = String(compteDeTaxe({ taxeIn: Taxe.DueIntracommunautaire(UNIT) }).compte)
+const INTRA_COMMUNITY_DUE = String(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.DueIntracommunautaire(UNIT) }).compte)
 
 /**
  * VAT flows of the year from the movements of its accounts (opening entry

@@ -4,9 +4,9 @@
  * Implémente les règles PCG 2026 Art. 211-6, 213-1 à 213-9, 214-1 à 214-19
  */
 
-import { Rubrique } from '@kledg/law/Pcg_1212_28'
-import { dotation, Element } from '@kledg/law/Pcg_1221_68'
-import { montantAmortissable } from '@kledg/law/Pcg_214_4'
+import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
+import * as Pcg_1221_68 from '@kledg/law/Pcg_1221_68'
+import * as Pcg_214_4 from '@kledg/law/Pcg_214_4'
 import { cents, money, optional, UNIT } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { toCents } from '@/lib/utils/money'
@@ -113,7 +113,7 @@ export async function createFixedAssetWithPCGValidation(
   const amortizableAmount = data.amortizableAmount || data.acquisitionValue
   // At most the gross value: Pcg_214_4.montantAmortissable of @kledg/law with no residual value (PCG art. 214-4)
   const grossCents = toCents(data.acquisitionValue) ?? 0
-  const ceiling = cents(montantAmortissable({ valeurBruteIn: money(grossCents, 'grossCents'), valeurResiduelleIn: money(0), residuelleSignificativeEtMesurableIn: false }).montant)
+  const ceiling = cents(Pcg_214_4.montantAmortissable({ valeurBruteIn: money(grossCents, 'grossCents'), valeurResiduelleIn: money(0), residuelleSignificativeEtMesurableIn: false }).montant)
   if ((toCents(amortizableAmount) ?? 0) > ceiling) {
     warnings.push({
       code: 'PCG-214-4',
@@ -190,7 +190,7 @@ export async function createFixedAssetWithPCGValidation(
   })
 
   // Depreciation of a fixed asset: credit 28, debit 681 (Pcg_1221_68.dotation of @kledg/law, PCG art. 1212-28, 1221-68)
-  const allowance = dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn: Rubrique.Exploitation(UNIT) })
+  const allowance = Pcg_1221_68.dotation({ elementIn: Pcg_1221_68.Element.Amortissement(UNIT), rubriqueIn: Pcg_1212_28.Rubrique.Exploitation(UNIT) })
   const credited = optional(allowance.compteCredite)
   if (credited === null) throw new Error('@kledg/law gives no depreciation account')
   const depreciationRoot = String(credited)

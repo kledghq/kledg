@@ -36,8 +36,8 @@
  */
 
 import { z } from 'zod'
-import * as Cgi235terc from '@kledg/law/Cgi_235_ter_c'
-import { exercicesConcernes } from '@kledg/law/Loi_2026_103_7'
+import * as Cgi_235_ter_c from '@kledg/law/Cgi_235_ter_c'
+import * as Loi_2026_103_7 from '@kledg/law/Loi_2026_103_7'
 import { cents, date, decimal, decimalOf, isoDate, money, percentOf, textInForce } from '@kledg/law/valeurs'
 import { formatLawDay } from '@/lib/utils/law-format'
 import { MAX_AMOUNT_CENTS } from '@/lib/utils/money'
@@ -227,16 +227,16 @@ export function nonProfessionalAssetsTaxOf(input: NonProfessionalAssetsInput & {
 
 /** How the tax of the exercice closed on `endDate` is declared and paid (CGI art. 235 ter C, V, 1° and VII, 1°; CGI art. 1668, 2). The article names no form and the relevé de solde 2572-SD no line: the annex is drafted by the company. */
 function filingOf(endDate: string): NonProfessionalAssetsTaxResult['filing'] {
-  if (textInForce(Cgi235terc, endDate) === null) return null
-  const law = Cgi235terc.paiement({ dateAppreciationIn: date(endDate) })
+  if (textInForce(Cgi_235_ter_c, endDate) === null) return null
+  const law = Cgi_235_ter_c.paiement({ dateAppreciationIn: date(endDate) })
   return { annexToResultReturn: law.annexeALaDeclarationDeResultat, paymentDeadline: isoDate(law.dateLimiteDePaiement) }
 }
 
 /** Cgi_235_ter_c.taxeActifsNonProfessionnels on the closing day; null when @kledg/law holds no text for it. */
 function taxOf(endDate: string, f: { assetsCents: number; naturalPersonShare: number; decisionPowerInFact: boolean; passiveCents: number; productsCents: number; baseCents: number }) {
-  if (textInForce(Cgi235terc, endDate) === null) return null
+  if (textInForce(Cgi_235_ter_c, endDate) === null) return null
   if (f.naturalPersonShare < 0 || f.naturalPersonShare > 1) throw new RangeError(`naturalPersonShare must be between 0 and 1, got ${f.naturalPersonShare}`)
-  return Cgi235terc.taxeActifsNonProfessionnels({
+  return Cgi_235_ter_c.taxeActifsNonProfessionnels({
     dateAppreciationIn: date(endDate),
     valeurVenaleDesActifsIn: positiveMoney(f.assetsCents, 'assetsMarketValueCents'),
     partDetenueParUnePersonnePhysiqueIn: decimal(f.naturalPersonShare),
@@ -248,7 +248,7 @@ function taxOf(endDate: string, f: { assetsCents: number; naturalPersonShare: nu
 }
 
 /** First closing day the tax concerns (loi n° 2026-103 du 19 février 2026, art. 7, II), shown to the user. */
-const firstClosingOf = (endDate: string) => isoDate(exercicesConcernes({ dateAppreciationIn: date(endDate) }).premiereCloture)
+const firstClosingOf = (endDate: string) => isoDate(Loi_2026_103_7.exercicesConcernes({ dateAppreciationIn: date(endDate) }).premiereCloture)
 
 const positiveMoney = (amountCents: number, name: string) => {
   if (amountCents < 0) throw new RangeError(`${name} must not be negative, got ${amountCents}`)
@@ -273,8 +273,8 @@ export interface NonProfessionalAssetsDeadline {
  */
 export function nonProfessionalAssetsDeadline(endDate: string, facts: NonProfessionalAssetsFacts): NonProfessionalAssetsDeadline | null {
   if (!facts.baseCents || facts.baseCents <= 0) return null
-  if (textInForce(Cgi235terc, endDate) === null) return null
-  const law = Cgi235terc.paiement({ dateAppreciationIn: date(endDate) })
+  if (textInForce(Cgi_235_ter_c, endDate) === null) return null
+  const law = Cgi_235_ter_c.paiement({ dateAppreciationIn: date(endDate) })
   if (!law.exerciceConcerne) return null
   return {
     key: endDate,

@@ -40,11 +40,11 @@
  * those columns stay at zero.
  */
 
-import * as Cgian44J from '@kledg/law/Cgian4_4_j'
+import * as Cgian4_4_j from '@kledg/law/Cgian4_4_j'
 import { textSources, type TextSource } from '@/lib/law/text-source'
-import * as Releve2067 from '@kledg/law/Releve2067_releve'
+import * as Releve2067_releve from '@kledg/law/Releve2067_releve'
 import { cents, date, int, integer, money, textInForce } from '@kledg/law/valeurs'
-import * as Cgi54quater from '@kledg/law/Cgi_54_quater'
+import * as Cgi_54_quater from '@kledg/law/Cgi_54_quater'
 import { depenseOf, type ForeignExpense } from '@/lib/corporate-tax/facts'
 import { formatEuros } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
@@ -52,7 +52,7 @@ import { formulaireOf, holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 
 /** The 2067-SD of the millésime and its notice (`formulaires` of Releve2067_releve); empty when it is not held. */
 function form2067Sources(millesime: number): TextSource[] {
-  const form = formulaireOf(Releve2067.formulaires, millesime)
+  const form = formulaireOf(Releve2067_releve.formulaires, millesime)
   if (!form) return []
   return [
     { label: `Formulaire ${form.form} (cerfa n° ${form.cerfa})`, url: form.url },
@@ -218,8 +218,8 @@ export function generalExpensesStatement(facts: GeneralExpensesFacts): GeneralEx
   const vehicles = facts.inputs.vehiclesAndPropertyCents
   const totals = facts.persons.map((p) => p.directPayCents + p.benefitsInKindCents).filter((cents) => cents > 0)
   const notHeld: GeneralExpensesStatement = { status: 'not-held', thresholds: null, bestPaid: [], form: null, unattributedPayCents: 0, categories: [], reasons: [], returnStatements: null }
-  if (!textInForce(Cgian44J, facts.closing)) return notHeld
-  const r = Cgian44J.releveDesFraisGeneraux({
+  if (!textInForce(Cgian4_4_j, facts.closing)) return notHeld
+  const r = Cgian4_4_j.releveDesFraisGeneraux({
     dateAppreciationIn: date(facts.closing),
     entrepriseConcerneeIn: true,
     effectifIn: integer(Math.max(0, Math.trunc(facts.employees)), 'employees'),
@@ -242,7 +242,7 @@ export function generalExpensesStatement(facts: GeneralExpensesFacts): GeneralEx
     giftsCents: cents(r.seuilCadeaux),
     advertisingObjectUnitCents: cents(r.valeurUnitaireObjetsPublicitaires),
     receptionCents: cents(r.seuilReception),
-    sources: [...textSources(facts.closing, [['CGI, ann. IV, art. 4 J', Cgian44J], ['CGI, art. 54 quater', Cgi54quater]]), CGI_ANN4_4K],
+    sources: [...textSources(facts.closing, [['CGI, ann. IV, art. 4 J', Cgian4_4_j], ['CGI, art. 54 quater', Cgi_54_quater]]), CGI_ANN4_4K],
   }
 
   const form = form2067Of(facts, gifts.cents, reception.cents)
@@ -287,8 +287,8 @@ export function generalExpensesStatement(facts: GeneralExpensesFacts): GeneralEx
     reasons.push(`${euros(unattributedPayCents)} de rémunérations sont comptabilisées au compte 641 sans bulletin de paie dans Kledg : si une personne en a reçu plus de ${euros(thresholds.individualPayCents)}, le relevé est dû.`)
   }
   // The relevés of art. 54 quater: the 2067 when a category is certainly above its threshold, the relevé of the expenses of art. 238 A typed on the IS page
-  const text54 = textInForce(Cgi54quater, facts.closing)
-  const statements = text54 ? Cgi54quater.relevesAFournir({ dateAppreciationIn: date(facts.closing), fraisGenerauxAuDelaDuSeuilIn: certain, depensesIn: (facts.foreignExpenses ?? []).map(depenseOf) }) : null
+  const text54 = textInForce(Cgi_54_quater, facts.closing)
+  const statements = text54 ? Cgi_54_quater.relevesAFournir({ dateAppreciationIn: date(facts.closing), fraisGenerauxAuDelaDuSeuilIn: certain, depensesIn: (facts.foreignExpenses ?? []).map(depenseOf) }) : null
   const filed = statements && text54 ? { generalExpenses: statements.releveDesFraisGeneraux, nonCooperativeState: statements.secondReleve, sources: text54.text?.url ? [{ label: 'CGI, art. 54 quater', url: text54.text.url }] : [] } : null
   if (filed?.nonCooperativeState && statements) {
     reasons.push(`Le second relevé de l’article 54 quater est aussi à joindre à la déclaration de résultat : ${euros(cents(statements.montantAuSecondReleve))} de dépenses déduites payées à un bénéficiaire ou sur un compte dans un État ou territoire non coopératif (CGI, art. 238 A, troisième alinéa), indiquées sur la page de l’impôt sur les sociétés.`)
@@ -303,11 +303,11 @@ function form2067Of(facts: GeneralExpensesFacts, giftsCents: number, receptionCe
   if (facts.millesime === undefined) return null
   const paid = facts.persons.filter((p) => p.directPayCents + p.benefitsInKindCents > 0)
   // The form of the closing's millésime, else the nearest one held: the 2067-SD of a year comes out in its spring
-  const held = nearestHeldMillesime(facts.millesime, (millesime) => holdsMillesime(Releve2067, millesime))
+  const held = nearestHeldMillesime(facts.millesime, (millesime) => holdsMillesime(Releve2067_releve, millesime))
   if (!held) return null
   const zero = money(0)
-  const r = Releve2067.releveDeFraisGeneraux({
-    millesimeIn: millesimeIn(Releve2067, held.millesime, '2067-SD'),
+  const r = Releve2067_releve.releveDeFraisGeneraux({
+    millesimeIn: millesimeIn(Releve2067_releve, held.millesime, '2067-SD'),
     dateClotureIn: date(facts.closing),
     entrepriseConcerneeIn: true,
     effectifIn: integer(Math.max(0, Math.trunc(facts.employees)), 'employees'),

@@ -20,7 +20,7 @@
  * distance, whatever their order.
  */
 
-import * as Cgian46B from '@kledg/law/Cgian4_6_b'
+import * as Cgian4_6_b from '@kledg/law/Cgian4_6_b'
 import { UNIT, cents, date, decimal, integer, textInForce } from '@kledg/law/valeurs'
 import { textSource } from '@/lib/law/text-source'
 
@@ -32,10 +32,10 @@ export const VEHICLE_LABELS: Record<VehicleType, string> = {
   MOPED: 'Cyclomoteur (50 cm³ au plus)',
 }
 
-const LAW_VEHICLE: Record<VehicleType, keyof typeof Cgian46B.Categorie> = { CAR: 'Automobile', MOTORCYCLE: 'Motocyclette', MOPED: 'Cyclomoteur' }
+const LAW_VEHICLE: Record<VehicleType, keyof typeof Cgian4_6_b.Categorie> = { CAR: 'Automobile', MOTORCYCLE: 'Motocyclette', MOPED: 'Cyclomoteur' }
 
 /** The headings of the power columns of the scale (CGI ann. IV art. 6 B), null for the one row of a moped. */
-const POWER_LABELS: Record<Cgian46B.Puissance['tag'], string | null> = {
+const POWER_LABELS: Record<Cgian4_6_b.Puissance['tag'], string | null> = {
   TroisCVEtMoins: '3 CV et moins',
   QuatreCV: '4 CV',
   CinqCV: '5 CV',
@@ -62,10 +62,10 @@ export interface MileageScaleRef {
 export function annualAllowanceCents(input: { year: number; vehicle: VehicleType; fiscalPower: number; electric: boolean; distanceKm: number }): { cents: number; source: string; powerClass: string } | null {
   // The scale applied to the income of a year is the one in force on 31 December of the next year
   const asOf = `${String(input.year + 1).padStart(4, '0')}-12-31`
-  const source = textSource('CGI, annexe IV, art. 6 B', Cgian46B, asOf)
-  if (!source || !textInForce(Cgian46B, asOf)) return null
+  const source = textSource('CGI, annexe IV, art. 6 B', Cgian4_6_b, asOf)
+  if (!source || !textInForce(Cgian4_6_b, asOf)) return null
   if (!Number.isFinite(input.distanceKm) || input.distanceKm < 0) throw new RangeError(`distanceKm must be a distance at least 0, got ${input.distanceKm}`)
-  const law = Cgian46B.fraisKilometriques({ dateAppreciationIn: date(asOf), categorieIn: Cgian46B.Categorie[LAW_VEHICLE[input.vehicle]](UNIT), puissanceIn: integer(input.vehicle === 'MOPED' ? 0 : input.fiscalPower, 'fiscalPower'), distanceIn: decimal(String(input.distanceKm)), electriqueIn: input.electric })
+  const law = Cgian4_6_b.fraisKilometriques({ dateAppreciationIn: date(asOf), categorieIn: Cgian4_6_b.Categorie[LAW_VEHICLE[input.vehicle]](UNIT), puissanceIn: integer(input.vehicle === 'MOPED' ? 0 : input.fiscalPower, 'fiscalPower'), distanceIn: decimal(String(input.distanceKm)), electriqueIn: input.electric })
   return { cents: cents(law.montant), source: source.label, powerClass: powerClassOf(POWER_LABELS[law.puissanceDeLaLigne.tag]) }
 }
 

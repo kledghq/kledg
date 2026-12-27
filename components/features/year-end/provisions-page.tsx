@@ -22,19 +22,19 @@ import type { YearRef } from '@/lib/year-end/inventory'
 import type { DoubtfulReceivable } from '@/lib/provisions/doubtful-receivables.service'
 import { AssessmentDialog, ProvisionDialog, type ProvisionDraft } from './provision-dialogs'
 import { AdjustmentBadge, euros, sendJson, useJson } from './shared'
-import { niveauxDeTaux, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
-import { factureDeVente } from '@kledg/law/Pcg_1214_41'
-import { compteDeDepreciation } from '@kledg/law/Pcg_1214_49'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
+import * as Pcg_1214_49 from '@kledg/law/Pcg_1214_49'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { formatBp } from '@/lib/utils/law-format'
 
 /** Doubtful customers (PCG art. 1214-41), through @kledg/law. */
-const DOUBTFUL_CUSTOMERS = String(factureDeVente({}).compteDesClientsDouteux)
+const DOUBTFUL_CUSTOMERS = String(Pcg_1214_41.factureDeVente({}).compteDesClientsDouteux)
 
 /** The normal VAT rate of mainland France on `day`, basis points; null on a day no rule is held for. */
 function normalRateBp(day: string): number | null {
   const d = date(day)
-  const levels = niveauxDeTaux({ dateAppreciationIn: d, territoireIn: TerritoireDesTaux.Metropole(UNIT) })
+  const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
   return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den)
 }
@@ -332,7 +332,7 @@ function DoubtfulReceivablesCard({
   }
 
   // The impairment account of third-party accounts and its allowance account (PCG art. 1214-49), through @kledg/law
-  const impairment = compteDeDepreciation({ exceptionnelleIn: false })
+  const impairment = Pcg_1214_49.compteDeDepreciation({ exceptionnelleIn: false })
   // The base excluding the VAT at the normal rate of the closing day (CGI art. 278; CIBS L213-151 from 2027), through @kledg/law
   const normalBp = normalRateBp(fiscalYear.endDate)
   const baseNote = (openInclTaxCents: number) =>

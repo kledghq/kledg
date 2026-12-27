@@ -51,27 +51,27 @@
  *   which stay.
  */
 
-import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
-import { conversionDeCloture, Nature as CurrencyItemNature } from '@kledg/law/Pcg_420_5'
-import { provisionPourPerteDeChange } from '@kledg/law/Pcg_420_6'
-import { liquiditesEnDevises } from '@kledg/law/Pcg_420_7'
-import { ecartDeConversion, ElementEnDevises } from '@kledg/law/Pcg_420_8'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import * as Pcg_420_5 from '@kledg/law/Pcg_420_5'
+import * as Pcg_420_6 from '@kledg/law/Pcg_420_6'
+import * as Pcg_420_7 from '@kledg/law/Pcg_420_7'
+import * as Pcg_420_8 from '@kledg/law/Pcg_420_8'
 import { cents, date, decimal, money, UNIT } from '@kledg/law/valeurs'
 import { chartAccount, currentChartDay, listed, listedOrNull, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
 import { held } from '@/lib/corporate-tax/rules'
 
 /** The subdivision of 476 or 477 of a conversion difference (Pcg_420_8.ecartDeConversion of @kledg/law, PCG art. 420-8). */
 function conversionAccount(item: 'receivable' | 'debt', increase: boolean): ChartAccountRef {
-  const r = ecartDeConversion({ elementIn: item === 'receivable' ? ElementEnDevises.Creance(UNIT) : ElementEnDevises.Dette(UNIT), augmentationIn: increase })
+  const r = Pcg_420_8.ecartDeConversion({ elementIn: item === 'receivable' ? Pcg_420_8.ElementEnDevises.Creance(UNIT) : Pcg_420_8.ElementEnDevises.Dette(UNIT), augmentationIn: increase })
   const ref = listedOrNull(r.subdivision) ?? listedOrNull(r.compte)
   if (!ref) throw new Error(`@kledg/law gives no conversion account for a ${item}`)
   return chartAccount(ref)
 }
 
 /** The account of the list of the PCG that records `role` (`Pcg_1121_1.compteDuRole`), with its label, on the chart of today. */
-function roleAccount(role: Role): ChartAccountRef {
+function roleAccount(role: Pcg_1121_1.Role): ChartAccountRef {
   const asOf = currentChartDay()
-  const rule = compteDuRole({ dateAppreciationIn: date(asOf), roleIn: role })
+  const rule = Pcg_1121_1.compteDuRole({ dateAppreciationIn: date(asOf), roleIn: role })
   held(rule, 'les comptes de la liste du PCG (art. 1121-1)', asOf)
   return chartAccount(listed(rule.numero))
 }
@@ -87,11 +87,11 @@ export const CONVERSION_ACCOUNTS = {
   debtLoss: conversionAccount('debt', true),
   receivableGain: conversionAccount('receivable', true),
   debtGain: conversionAccount('debt', false),
-  provision: roleAccount(Role.ProvisionsPourPertesDeChange(UNIT)),
-  dotation: roleAccount(Role.DotationsAuxProvisionsFinancieres(UNIT)),
-  reprise: roleAccount(Role.ReprisesSurProvisionsFinancieres(UNIT)),
-  exchangeLoss: roleAccount(Role.PertesDeChangeFinancieres(UNIT)),
-  exchangeGain: roleAccount(Role.GainsDeChangeFinanciers(UNIT)),
+  provision: roleAccount(Pcg_1121_1.Role.ProvisionsPourPertesDeChange(UNIT)),
+  dotation: roleAccount(Pcg_1121_1.Role.DotationsAuxProvisionsFinancieres(UNIT)),
+  reprise: roleAccount(Pcg_1121_1.Role.ReprisesSurProvisionsFinancieres(UNIT)),
+  exchangeLoss: roleAccount(Pcg_1121_1.Role.PertesDeChangeFinancieres(UNIT)),
+  exchangeGain: roleAccount(Pcg_1121_1.Role.GainsDeChangeFinanciers(UNIT)),
 } as const
 
 /** Reference of the entry of the conversion differences (476, 477) of a closing. */
@@ -328,7 +328,7 @@ export function convertCurrency(
   for (const p of positions) {
     if (p.currency !== currency) continue
     if (p.kind === 'cash') {
-      const r = liquiditesEnDevises({ montantEnDevisesIn: decimal(decimalOfCents(p.foreignCents)), coursAuComptantIn: decimal(rate), montantComptabiliseIn: money(p.bookedCents, 'bookedCents'), couvertureIn: false })
+      const r = Pcg_420_7.liquiditesEnDevises({ montantEnDevisesIn: decimal(decimalOfCents(p.foreignCents)), coursAuComptantIn: decimal(rate), montantComptabiliseIn: money(p.bookedCents, 'bookedCents'), couvertureIn: false })
       // Cash owed (an overdraft): a higher converted amount is a loss
       const lossCents = cents(p.owed ? r.gainDeChange : r.perteDeChange)
       const gainCents = cents(p.owed ? r.perteDeChange : r.gainDeChange)
@@ -340,7 +340,7 @@ export function convertCurrency(
       if (gainCents > 0) cashLines.push(accountLine({ code: p.accountCode, label: p.accountLabel }, gainCents, 0), accountLine(A.exchangeGain, 0, gainCents))
       continue
     }
-    const law = conversionDeCloture({ natureIn: p.kind === 'receivable' ? CurrencyItemNature.Creance(UNIT) : CurrencyItemNature.Dette(UNIT), montantEnMonnaieEtrangereIn: decimal(decimalOfCents(p.foreignCents)), coursDeClotureIn: decimal(rate), montantComptabiliseIn: money(p.bookedCents, 'bookedCents') })
+    const law = Pcg_420_5.conversionDeCloture({ natureIn: p.kind === 'receivable' ? Pcg_420_5.Nature.Creance(UNIT) : Pcg_420_5.Nature.Dette(UNIT), montantEnMonnaieEtrangereIn: decimal(decimalOfCents(p.foreignCents)), coursDeClotureIn: decimal(rate), montantComptabiliseIn: money(p.bookedCents, 'bookedCents') })
     const r = { assetDifferenceCents: cents(law.ecartActif), liabilityDifferenceCents: cents(law.ecartPassif) }
     converted.push({ ...p, convertedCents: cents(law.montantConverti), lossCents: r.assetDifferenceCents, gainCents: r.liabilityDifferenceCents })
     unrealisedLossCents += r.assetDifferenceCents
@@ -356,7 +356,7 @@ export function convertCurrency(
   }
   // Art. 420-6, 3°: the position serves the provision alone, the differences above stay in full
   if (globalPosition) {
-    requiredProvisionCents = cents(provisionPourPerteDeChange({
+    requiredProvisionCents = cents(Pcg_420_6.provisionPourPerteDeChange({
       devisesIn: [{ elements: [{ perteLatente: money(unrealisedLossCents), gainLatent: money(unrealisedGainCents), risqueCouvert: money(0), instrumentDeCouverture: false, dansLaPosition: true }] }],
       positionGlobaleRetenueIn: true,
     }).provision)

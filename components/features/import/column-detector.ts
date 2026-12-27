@@ -6,7 +6,7 @@
  */
 
 import type { FECColumnMapping } from '@/lib/import/types'
-import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import * as Lpf_a47_a_1 from '@kledg/law/Lpf_a47_a_1'
 import { date, textInForce } from '@kledg/law/valeurs'
 import { FEC_DEBIT_CREDIT, fecFields } from '@/lib/fec/law'
 import { lawToday } from '@/lib/utils/law-format'
@@ -49,8 +49,8 @@ interface FecImportField {
 /** The zones of the FEC in their order (LPF art. A47 A-1, VII, `Lpf_a47_a_1.champs` of @kledg/law, debit and credit columns). */
 function fecImportFields(): FecImportField[] {
   const today = lawToday()
-  if (!textInForce(Fec, today)) throw new Error(`Lpf_a47_a_1.champs: aucune règle de @kledg/law au ${today}`)
-  const fields = fecFields(Fec.champs({ dateAppreciationIn: date(today), ...FEC_DEBIT_CREDIT }))
+  if (!textInForce(Lpf_a47_a_1, today)) throw new Error(`Lpf_a47_a_1.champs: aucune règle de @kledg/law au ${today}`)
+  const fields = fecFields(Lpf_a47_a_1.champs({ dateAppreciationIn: date(today), ...FEC_DEBIT_CREDIT }))
   return fields.flatMap((field) => {
     if (!(field.name in FIELD_LABELS)) return []
     const key = field.name as keyof FECColumnMapping

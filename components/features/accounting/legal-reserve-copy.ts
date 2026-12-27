@@ -5,7 +5,7 @@
  * subject. Null when @kledg/law holds no version on `asOf`.
  */
 
-import * as CcomL23210 from '@kledg/law/Ccom_l232_10'
+import * as Ccom_l232_10 from '@kledg/law/Ccom_l232_10'
 import { date, money, textInForce } from '@kledg/law/valeurs'
 import { formatBp } from '@/lib/utils/law-format'
 import { bpOf } from '@/lib/law/numbers'
@@ -24,8 +24,8 @@ export interface LegalReserveRule {
 }
 
 export function legalReserveRule(asOf: string): LegalReserveRule | null {
-  if (!textInForce(CcomL23210, asOf)) return null
-  const r = CcomL23210.reserveLegale({ dateAppreciationIn: date(asOf), societeSoumiseIn: true, beneficeIn: money(0), pertesAnterieuresIn: money(0), reserveLegaleIn: money(0), capitalSocialIn: money(0) })
+  if (!textInForce(Ccom_l232_10, asOf)) return null
+  const r = Ccom_l232_10.reserveLegale({ dateAppreciationIn: date(asOf), societeSoumiseIn: true, beneficeIn: money(0), pertesAnterieuresIn: money(0), reserveLegaleIn: money(0), capitalSocialIn: money(0) })
   return {
     levy: formatBp(bpOf(r.fractionDuBenefice)),
     cap: formatBp(bpOf(r.fractionDuCapital)),

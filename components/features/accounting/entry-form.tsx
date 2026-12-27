@@ -35,8 +35,8 @@ import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year
 import { DatePicker } from '@/components/ui/date-picker'
 import { logger } from '@/lib/logger'
 import { centsToDecimal, parseCents, sumCents } from '@/lib/utils/money'
-import * as Fec from '@kledg/law/Lpf_a47_a_1'
-import { ecriture } from '@kledg/law/Pcg_1031_1'
+import * as Lpf_a47_a_1 from '@kledg/law/Lpf_a47_a_1'
+import * as Pcg_1031_1 from '@kledg/law/Pcg_1031_1'
 import { date as lawDate, money, textInForce } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 import { isoDateToLocal, localDateToIso } from '@/lib/utils/date'
@@ -86,7 +86,7 @@ const entryLineSchema = z.object({
  * at least, debits equal to credits to the cent, and some amount.
  */
 function checkEntryBalance(lines: Array<z.infer<typeof entryLineSchema>>, ctx: z.RefinementCtx) {
-  const balance = ecriture({ lignesIn: lines.map((line) => ({ debit: money(parseCents(line.debit || 0) ?? 0), credit: money(parseCents(line.credit || 0) ?? 0) })) })
+  const balance = Pcg_1031_1.ecriture({ lignesIn: lines.map((line) => ({ debit: money(parseCents(line.debit || 0) ?? 0), credit: money(parseCents(line.credit || 0) ?? 0) })) })
   if (!balance.auMoinsDeuxLignes) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Au moins 2 lignes requises' })
   else if (balance.totalDebit !== balance.totalCredit) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Le total débit doit être égal au total crédit' })
   else if (balance.sansMontant) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Saisissez au moins un montant au débit et au crédit' })
@@ -106,8 +106,8 @@ function checkLineCurrencies(date: string, lines: Array<z.infer<typeof entryLine
       ctx.addIssue({ code: 'custom', path: ['lines', index, 'currencyCode'], message: 'Devise invalide\u00a0: le code à trois lettres de la devise étrangère, par exemple USD' })
       return
     }
-    if (!textInForce(Fec, asOf)) return
-    const paired = Fec.zonesLiees({
+    if (!textInForce(Lpf_a47_a_1, asOf)) return
+    const paired = Lpf_a47_a_1.zonesLiees({
       dateAppreciationIn: lawDate(asOf),
       zonesIn: { compAuxNum: false, compAuxLib: false, ecritureLet: false, dateLet: false, montantdevise: line.currencyAmountCents != null, idevise: code !== '' },
     })

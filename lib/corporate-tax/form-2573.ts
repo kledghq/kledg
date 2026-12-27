@@ -32,10 +32,10 @@
  */
 
 import type { TextSource } from '@/lib/law/text-source'
-import * as Cgi1668 from '@kledg/law/Cgi_1668'
-import * as Cgi220quinquies from '@kledg/law/Cgi_220_quinquies'
-import * as Remb2573 from '@kledg/law/Remb2573_demande'
-import * as Remb2573Types from '@kledg/law/Remb2573_demande_types'
+import * as Cgi_1668 from '@kledg/law/Cgi_1668'
+import * as Cgi_220_quinquies from '@kledg/law/Cgi_220_quinquies'
+import * as Remb2573_demande from '@kledg/law/Remb2573_demande'
+import * as Remb2573_demande_types from '@kledg/law/Remb2573_demande_types'
 import { UNIT, cents, date, decimal, integer, isoDate, money } from '@kledg/law/valeurs'
 import { formatLawDay } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
@@ -45,7 +45,7 @@ import { inForce } from './rules'
 /** The case of a claim on the 2573-SD (`CasDeRemboursement`). */
 type Form2573Case = 'notRefundable' | 'nonReportableRefundable' | 'periodExpired' | 'immediateRefund' | 'immediateRefundInDifficulty'
 
-const CASES: Record<Remb2573Types.CasDeRemboursement['tag'], Form2573Case> = {
+const CASES: Record<Remb2573_demande_types.CasDeRemboursement['tag'], Form2573Case> = {
   NonRemboursable: 'notRefundable',
   NonReportableRestituable: 'nonReportableRefundable',
   ReportablePeriodeEchue: 'periodExpired',
@@ -55,7 +55,7 @@ const CASES: Record<Remb2573Types.CasDeRemboursement['tag'], Form2573Case> = {
 
 /** The 2573-SD of the millésime (`formulaires` of Remb2573_demande); empty when it is not held. */
 function form2573Sources(millesime: number): TextSource[] {
-  const form = formulaireOf(Remb2573.formulaires, millesime)
+  const form = formulaireOf(Remb2573_demande.formulaires, millesime)
   return form ? [{ label: `Formulaire ${form.form} (cerfa n° ${form.cerfa}) et ses précisions, page 3`, url: form.url }] : []
 }
 
@@ -98,8 +98,8 @@ export interface RefundClaimsInput {
 
 export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
   const claims: RefundClaim[] = []
-  inForce(Cgi1668, 'la liquidation de l’impôt sur les sociétés (CGI, art. 1668, 2)', input.closing)
-  const liquidation = Cgi1668.liquidation({
+  inForce(Cgi_1668, 'la liquidation de l’impôt sur les sociétés (CGI, art. 1668, 2)', input.closing)
+  const liquidation = Cgi_1668.liquidation({
     dateAppreciationIn: date(input.closing),
     impotDuIn: money(Math.max(input.taxDueCents, 0)),
     acomptesVersesIn: money(Math.max(input.instalmentsPaidCents, 0)),
@@ -122,21 +122,21 @@ export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
   }
   const carryBack = input.carryBackClaimCents ?? 0
   if (carryBack > 0) {
-    inForce(Cgi220quinquies, 'le remboursement de la créance de report en arrière (CGI, art. 220 quinquies)', input.closing)
-    const refundRule = Cgi220quinquies.remboursementDeLaCreance({ dateAppreciationIn: date(input.closing), creanceIn: money(carryBack), creanceUtiliseeIn: money(0), dateDemandeIn: date(input.asOf), procedureOuverteIn: false, procedureDeConciliationIn: false })
+    inForce(Cgi_220_quinquies, 'le remboursement de la créance de report en arrière (CGI, art. 220 quinquies)', input.closing)
+    const refundRule = Cgi_220_quinquies.remboursementDeLaCreance({ dateAppreciationIn: date(input.closing), creanceIn: money(carryBack), creanceUtiliseeIn: money(0), dateDemandeIn: date(input.asOf), procedureOuverteIn: false, procedureDeConciliationIn: false })
     const refund = { term: isoDate(refundRule.dateTerme), refundableCents: cents(refundRule.montantRemboursable) }
     const requestYear = Number(input.asOf.slice(0, 4))
     // The form of the year of the request, else the nearest one held: the 2573-SD of a year comes out during it
-    const heldMillesime = nearestHeldMillesime(requestYear, (millesime) => holdsMillesime(Remb2573, millesime))
-    const d = heldMillesime && Remb2573.demande({
-      millesimeIn: millesimeIn(Remb2573, heldMillesime.millesime, '2573-SD'),
+    const heldMillesime = nearestHeldMillesime(requestYear, (millesime) => holdsMillesime(Remb2573_demande, millesime))
+    const d = heldMillesime && Remb2573_demande.demande({
+      millesimeIn: millesimeIn(Remb2573_demande, heldMillesime.millesime, '2573-SD'),
       creancesIn: [
         {
-          nature: Remb2573Types.NatureDeLaCreance.ReportEnArriereDesDeficits(UNIT),
+          nature: Remb2573_demande_types.NatureDeLaCreance.ReportEnArriereDesDeficits(UNIT),
           anneeDOrigine: integer(Number(input.closing.slice(0, 4))),
           periodeDImputationEchue: input.asOf > refund.term,
-          motif: Remb2573Types.Motif.AucunMotif(UNIT),
-          procedure: Remb2573Types.Procedure.AucuneProcedure(UNIT),
+          motif: Remb2573_demande_types.Motif.AucunMotif(UNIT),
+          procedure: Remb2573_demande_types.Procedure.AucuneProcedure(UNIT),
           dateDOuvertureDeLaProcedure: date(input.asOf),
           montant: money(input.asOf > refund.term ? refund.refundableCents : carryBack, 'carryBack'),
           dateDeLaDemande: date(input.asOf),
@@ -147,7 +147,7 @@ export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
       imputationsIn: [],
     })
     const line = d ? (d.lignes[0] ?? null) : null
-    const useRule = Cgi220quinquies.utilisationDeLaCreance({ dateAppreciationIn: date(input.closing), creanceDisponibleIn: money(carryBack), dateClotureExerciceIn: date(input.closing), impotDuIn: money(0) })
+    const useRule = Cgi_220_quinquies.utilisationDeLaCreance({ dateAppreciationIn: date(input.closing), creanceDisponibleIn: money(carryBack), dateClotureExerciceIn: date(input.closing), impotDuIn: money(0) })
     const use = { firstClosing: isoDate(useRule.premiereCloture), lastClosing: isoDate(useRule.derniereCloture) }
     claims.push({
       id: 'carry-back',

@@ -8,10 +8,10 @@
 
 import { describe, expect, it } from 'vitest'
 import { classifyEntries as classifyWith, declaredRates, importInferableRates, inferableRates, inferRate as inferRateIn, isSettlementEntry, splitInvoiceVat, type VatEntry, type VatInvoiceSource } from '../classify'
-import * as Demande3519 from '@kledg/law/Demande3519_2017_demande'
-import * as Cgi298Septies from '@kledg/law/Cgi_298_septies'
-import * as Cgian22420C from '@kledg/law/Cgian2_242_0_c'
-import * as CibsL213212 from '@kledg/law/Cibs_l213_212'
+import * as Demande3519_2017_demande from '@kledg/law/Demande3519_2017_demande'
+import * as Cgi_298_septies from '@kledg/law/Cgi_298_septies'
+import * as Cgian2_242_0_c from '@kledg/law/Cgian2_242_0_c'
+import * as Cibs_l213_212 from '@kledg/law/Cibs_l213_212'
 import { UNIT, cents, date, money, percentOf } from '@kledg/law/valeurs'
 import { EMPTY_VAT_ADJUSTMENTS, isEmptyAdjustments, parseBaseLines, toComputeAdjustments, typedBaseLineCodes } from '../adjustments'
 import { computeVatReturn, refundMinimumEuros, roundEuros, type VatReturnAdjustments, type VatReturnComputation } from '../compute'
@@ -890,16 +890,16 @@ describe('minimum of a refund request (CGI ann. II art. 242-0 C, LEGIARTI0000300
     expect(refundMinimumEuros('CA12', '2026-12-31')).toBe(150)
     expect(refundMinimumEuros('CA12', '2026-06-30')).toBe(150)
     expect(refundMinimumEuros('CA3', undefined)).toBeNull()
-    const minimum = (asOf: string, demande: Cgian22420C.Demande, creditCents: number) => {
-      const r = Cgian22420C.montantMinimal({ dateAppreciationIn: date(asOf), demandeIn: demande, membreDeGroupeIn: false, creditIn: money(creditCents) })
+    const minimum = (asOf: string, demande: Cgian2_242_0_c.Demande, creditCents: number) => {
+      const r = Cgian2_242_0_c.montantMinimal({ dateAppreciationIn: date(asOf), demandeIn: demande, membreDeGroupeIn: false, creditIn: money(creditCents) })
       return { minimumCents: cents(r.montantMinimal), admissible: r.recevable }
     }
-    expect(minimum('2026-09-30', Cgian22420C.Demande.RegimeNormal(UNIT), 75_999)).toEqual({ minimumCents: 76_000, admissible: false })
-    expect(minimum('2026-12-31', Cgian22420C.Demande.Annuelle(UNIT), 15_000)).toEqual({ minimumCents: 15_000, admissible: true })
+    expect(minimum('2026-09-30', Cgian2_242_0_c.Demande.RegimeNormal(UNIT), 75_999)).toEqual({ minimumCents: 76_000, admissible: false })
+    expect(minimum('2026-12-31', Cgian2_242_0_c.Demande.Annuelle(UNIT), 15_000)).toEqual({ minimumCents: 15_000, admissible: true })
     // The form 3519 prints the same thresholds
-    const request = (depotIn: Demande3519.Depot) => Demande3519.demandeDeRemboursement({ depotIn, remboursementDemandeIn: money(60_000), creditIn: money(60_000) })
-    const interim = request(Demande3519.Depot.EnCoursDAnnee(UNIT))
-    const yearEnd = request(Demande3519.Depot.FinDAnnee(UNIT))
+    const request = (depotIn: Demande3519_2017_demande.Depot) => Demande3519_2017_demande.demandeDeRemboursement({ depotIn, remboursementDemandeIn: money(60_000), creditIn: money(60_000) })
+    const interim = request(Demande3519_2017_demande.Depot.EnCoursDAnnee(UNIT))
+    const yearEnd = request(Demande3519_2017_demande.Depot.FinDAnnee(UNIT))
     expect([cents(interim.seuil) / 100, interim.recevable]).toEqual([760, false])
     expect([cents(yearEnd.seuil) / 100, yearEnd.recevable]).toEqual([150, true])
   })
@@ -1134,8 +1134,8 @@ describe('press at 1,05 % in Guadeloupe, Martinique and La Réunion (CGI art. 29
   const press = sale(1_000_000, 10_500, '701000')
 
   it('holds the rate of the law', () => {
-    const cgi = (overseas: boolean) => Cgi298Septies.tauxPresse({ dateAppreciationIn: date('2026-12-31'), supportIn: Cgi298Septies.Support.PublicationImprimee(UNIT), territoireIn: overseas ? Cgi298Septies.Territoire.GuadeloupeMartiniqueReunion(UNIT) : Cgi298Septies.Territoire.FranceMetropolitaine(UNIT), conditionsRempliesIn: true })
-    const cibs = (overseas: boolean) => CibsL213212.tauxPresse({ dateAppreciationIn: date('2027-01-01'), operationIn: CibsL213212.Operation.PublicationDePresse(UNIT), territoireIn: overseas ? CibsL213212.Territoire.GuadeloupeMartiniqueReunion(UNIT) : CibsL213212.Territoire.Metropole(UNIT), conditionsRempliesIn: true })
+    const cgi = (overseas: boolean) => Cgi_298_septies.tauxPresse({ dateAppreciationIn: date('2026-12-31'), supportIn: Cgi_298_septies.Support.PublicationImprimee(UNIT), territoireIn: overseas ? Cgi_298_septies.Territoire.GuadeloupeMartiniqueReunion(UNIT) : Cgi_298_septies.Territoire.FranceMetropolitaine(UNIT), conditionsRempliesIn: true })
+    const cibs = (overseas: boolean) => Cibs_l213_212.tauxPresse({ dateAppreciationIn: date('2027-01-01'), operationIn: Cibs_l213_212.Operation.PublicationDePresse(UNIT), territoireIn: overseas ? Cibs_l213_212.Territoire.GuadeloupeMartiniqueReunion(UNIT) : Cibs_l213_212.Territoire.Metropole(UNIT), conditionsRempliesIn: true })
     for (const rate of [cgi, cibs]) {
       expect(rate(true).eligible).toBe(true)
       expect(percentOf(rate(true).taux)).toBe(1.05)

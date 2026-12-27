@@ -18,8 +18,8 @@
  * accounts in the layout editor.
  */
 
-import { classementDesTravaux, millesimesDeClassementDesTravaux } from '@kledg/law/F2050_2052'
-import { classementDesTravaux as classementDesTravaux2033B, millesimesDisponibles as millesimes2033B } from '@kledg/law/F2033_2033_b'
+import * as F2050_2052 from '@kledg/law/F2050_2052'
+import * as F2033_2033_b from '@kledg/law/F2033_2033_b'
 import { millesimeIn } from '@/lib/law/millesime'
 import type { DefaultIncomeStatementConfigEntry } from './default-pcg-config-complete-2026'
 
@@ -39,8 +39,8 @@ const WORKS_AS_GOODS_SECTORS = new Set(['construction'])
  * default layouts.
  */
 function worksHeading(suppliesLabourAndMaterials: boolean): { heading: 'goods' | 'services'; codes: ReadonlySet<string> } {
-  const r = classementDesTravaux({ millesimeIn: millesimeIn({ millesimesDisponibles: millesimesDeClassementDesTravaux }, LAYOUT_MILLESIME, '2052-SD'), fournitMainDOeuvreEtMateriauxIn: suppliesLabourAndMaterials })
-  const r2033B = classementDesTravaux2033B({ millesimeIn: millesimeIn({ millesimesDisponibles: millesimes2033B }, LAYOUT_MILLESIME, '2033-B-SD'), fournitMainDOeuvreEtMateriauxIn: suppliesLabourAndMaterials })
+  const r = F2050_2052.classementDesTravaux({ millesimeIn: millesimeIn({ millesimesDisponibles: F2050_2052.millesimesDeClassementDesTravaux }, LAYOUT_MILLESIME, '2052-SD'), fournitMainDOeuvreEtMateriauxIn: suppliesLabourAndMaterials })
+  const r2033B = F2033_2033_b.classementDesTravaux({ millesimeIn: millesimeIn({ millesimesDisponibles: F2033_2033_b.millesimesDisponibles }, LAYOUT_MILLESIME, '2033-B-SD'), fournitMainDOeuvreEtMateriauxIn: suppliesLabourAndMaterials })
   const heading = r.rubrique.tag === 'ProductionVendueDeBiens' ? 'goods' : 'services'
   if (r2033B.rubrique.tag !== r.rubrique.tag) throw new Error('Les formulaires 2052-SD et 2033-B-SD ne classent pas les travaux vendus sous la même rubrique.')
   return { heading, codes: new Set([...r.cases.map((c) => c.tag.replace(/^Case/, '')), r2033B.ligne.tag.replace(/^Case/, '')]) }

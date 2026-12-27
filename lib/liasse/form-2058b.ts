@@ -27,8 +27,8 @@
  * Box codes: form n° 2058-B-SD 2026 and notice n° 2032-NOT-SD.
  */
 
-import * as F2058B from '@kledg/law/F2050_2058_b'
-import { NatureDuCadreIII } from '@kledg/law/F2050_2058_b_types'
+import * as F2050_2058_b from '@kledg/law/F2050_2058_b'
+import * as F2050_2058_b_types from '@kledg/law/F2050_2058_b_types'
 import { millesimeIn } from '@/lib/law/millesime'
 import { money, UNIT } from '@kledg/law/valeurs'
 import type { AccountYear } from '@/lib/annexe/build-annexe'
@@ -44,7 +44,7 @@ const KINDS: readonly ProvisionKind[] = ['CongesAPayer', 'ProvisionsPourRisquesE
 /** The dotation and reprise boxes cadre III prints for a kind, in the order of the table: `casesDuCadreIII` of the 2058-B module. */
 function slotsOf(kind: ProvisionKind, millesime: number): ReadonlyArray<[string, string]> {
   const box = (c: { tag: string }) => c.tag.replace(/^Case/, '')
-  return F2058B.casesDuCadreIII({ millesimeIn: millesimeIn(F2058B, millesime, '2058-B-SD'), natureIn: NatureDuCadreIII[kind](UNIT) }).lignes.map((l) => [box(l.dotation), box(l.reprise)] as [string, string])
+  return F2050_2058_b.casesDuCadreIII({ millesimeIn: millesimeIn(F2050_2058_b, millesime, '2058-B-SD'), natureIn: F2050_2058_b_types.NatureDuCadreIII[kind](UNIT) }).lignes.map((l) => [box(l.dotation), box(l.reprise)] as [string, string])
 }
 
 export interface Form2058BInput {
@@ -116,7 +116,7 @@ export function buildForm2058B(input: Form2058BInput, millesime: number): Liasse
   // YN and YO: `provisionsNonDeductibles` on the boxes of every slot of cadre III, in the order of the table
   const slots = KINDS.flatMap((kind) => slotsOf(kind, millesime))
   const boxCents = (box: string) => money(cents[box] ?? 0, `2058-B-SD ${box}`)
-  const r = F2058B.provisionsNonDeductibles({ millesimeIn: millesimeIn(F2058B, millesime, '2058-B-SD'), dotationsIn: slots.map(([d]) => boxCents(d)), reprisesIn: slots.map(([, re]) => boxCents(re)) })
+  const r = F2050_2058_b.provisionsNonDeductibles({ millesimeIn: millesimeIn(F2050_2058_b, millesime, '2058-B-SD'), dotationsIn: slots.map(([d]) => boxCents(d)), reprisesIn: slots.map(([, re]) => boxCents(re)) })
   const law = { lines: { YN: lawEuros(r.ligneYn), YO: lawEuros(r.ligneYo) } }
   const yn = { ...sumCells('YN', "Total des dotations, à reporter ligne WI du tableau n° 2058-A-SD", column(0), 'record'), value: eurosAmount(law.lines.YN) }
   const yo = { ...sumCells('YO', 'Total des reprises, à reporter ligne WU du tableau n° 2058-A-SD', column(1), 'record'), value: eurosAmount(law.lines.YO) }
@@ -130,8 +130,8 @@ export function buildForm2058B(input: Form2058BInput, millesime: number): Liasse
   const componentsTyped = rowAnswered(answers, 'components2058B', 'components')
   const componentsOpeningCents = centsAt(answers, 'components2058B', 'components', 'opening')
   const componentsImputationsCents = centsAt(answers, 'components2058B', 'components', 'imputations')
-  const leaveLaw = F2058B.cadreIIEtComposants({
-    millesimeIn: millesimeIn(F2058B, millesime, '2058-B-SD'),
+  const leaveLaw = F2050_2058_b.cadreIIEtComposants({
+    millesimeIn: millesimeIn(F2050_2058_b, millesime, '2058-B-SD'),
     dotationsCongesPayesIn: money(leaveDotationsCents),
     montantAuDebutIn: money(componentsTyped ? componentsOpeningCents : 0),
     imputationsIn: money(componentsTyped ? componentsImputationsCents : 0),

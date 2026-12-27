@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { ModeEntree, valeurEntree } from '@kledg/law/Pcg_213_1'
+import * as Pcg_213_1 from '@kledg/law/Pcg_213_1'
 import { UNIT } from '@kledg/law/valeurs'
 import { acquisitionArticle, calculateAcquisitionCost, validateAcquisitionCost, type AssetAcquisition } from '../../assets/initial-valuation'
 
@@ -36,9 +36,9 @@ describe('calculateAcquisitionCost (PCG art. 213-8)', () => {
 describe('entry modes (PCG art. 213-1 to 213-3, https://www.anc.gouv.fr, PCG au 1er janvier 2026, page 16)', () => {
   it('holds the four modes of art. 213-1 with the basis @kledg/law gives them', () => {
     expect(
-      ([['purchase', ModeEntree.AcquisTitreOnereux], ['production', ModeEntree.ProduitParLEntite], ['gift', ModeEntree.AcquisTitreGratuit], ['exchange', ModeEntree.AcquisParVoieDEchange]] as const).map(([mode, entry]) => [
+      ([['purchase', Pcg_213_1.ModeEntree.AcquisTitreOnereux], ['production', Pcg_213_1.ModeEntree.ProduitParLEntite], ['gift', Pcg_213_1.ModeEntree.AcquisTitreGratuit], ['exchange', Pcg_213_1.ModeEntree.AcquisParVoieDEchange]] as const).map(([mode, entry]) => [
         mode,
-        valeurEntree({ modeIn: entry(UNIT), constammentRenouveleeIn: false }).base.tag,
+        Pcg_213_1.valeurEntree({ modeIn: entry(UNIT), constammentRenouveleeIn: false }).base.tag,
         acquisitionArticle(mode),
       ]),
     ).toEqual([

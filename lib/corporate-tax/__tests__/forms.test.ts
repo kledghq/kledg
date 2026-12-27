@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import * as CibsL421135 from '@kledg/law/Cibs_l421_135'
+import * as Cibs_l421_135 from '@kledg/law/Cibs_l421_135'
 import { UNIT, cents, date } from '@kledg/law/valeurs'
 import { manualAdjustments, parentSubsidiaryAdjustments, type ManualLine } from '../adjustments'
 import { corporateTaxChecks, type CheckInput } from '../checks'
@@ -192,7 +192,7 @@ describe('annual taxes on vehicles (CIBS art. L. 421-107, L. 421-108)', () => {
   })
 
   it('weights the tariffs that follow each other in the year by their days (pollutants, 1 March 2026)', () => {
-    const tariffOn = (day: string) => cents(CibsL421135.tarifPolluants({ dateAppreciationIn: date(day), categorieIn: CibsL421135.CategoriePolluants.Categorie1(UNIT) }).tarif)
+    const tariffOn = (day: string) => cents(Cibs_l421_135.tarifPolluants({ dateAppreciationIn: date(day), categorieIn: Cibs_l421_135.CategoriePolluants.Categorie1(UNIT) }).tarif)
     expect([tariffOn('2026-02-28'), tariffOn('2026-03-01')]).toEqual([10_000, 13_000])
     const year = vehicleTaxes({ usedFrom: '2026-01-01', usedTo: '2026-12-31', scale: 'wltp', co2GramsPerKm: 120, pollutantCategory: '1' })
     if (!year) throw new Error('no vehicle tariff held for 2026')

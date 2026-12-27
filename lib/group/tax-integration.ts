@@ -55,12 +55,12 @@
  *    have to be reviewed in that light.
  */
 
-import * as Cgi209 from '@kledg/law/Cgi_209'
-import * as Cgi216 from '@kledg/law/Cgi_216'
-import * as Cgi219 from '@kledg/law/Cgi_219'
-import * as Cgi223a from '@kledg/law/Cgi_223_a'
-import * as Cgi223b from '@kledg/law/Cgi_223_b'
-import * as Cgi223i from '@kledg/law/Cgi_223_i'
+import * as Cgi_209 from '@kledg/law/Cgi_209'
+import * as Cgi_216 from '@kledg/law/Cgi_216'
+import * as Cgi_219 from '@kledg/law/Cgi_219'
+import * as Cgi_223_a from '@kledg/law/Cgi_223_a'
+import * as Cgi_223_b from '@kledg/law/Cgi_223_b'
+import * as Cgi_223_i from '@kledg/law/Cgi_223_i'
 import { cents, date, decimalOf, integer, money, textInForce } from '@kledg/law/valeurs'
 import { inForce, roundToEuro, socialContributionOf } from '@/lib/corporate-tax/rules'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -94,8 +94,8 @@ const INTEGRATION_NOTICE =
 
 /** Holding giving access to the group on `asOf` (art. 223 A, I: 95 %), in basis points: the `seuil` of Cgi_223_a.detentionGroupe (versions from 2014). */
 export function integrationThresholdBp(asOf: string): number {
-  inForce(Cgi223a, 'le seuil de détention de l’intégration fiscale (CGI, art. 223 A)', asOf)
-  const rule = Cgi223a.detentionGroupe({ dateAppreciationIn: date(asOf), titresDuCapitalIn: integer(1), titresDetenusIn: integer(0), titresDesSalariesIn: integer(0) })
+  inForce(Cgi_223_a, 'le seuil de détention de l’intégration fiscale (CGI, art. 223 A)', asOf)
+  const rule = Cgi_223_a.detentionGroupe({ dateAppreciationIn: date(asOf), titresDuCapitalIn: integer(1), titresDetenusIn: integer(0), titresDesSalariesIn: integer(0) })
   return Math.round(decimalOf(rule.seuil) * 10_000)
 }
 
@@ -111,12 +111,12 @@ export function integrationThresholdBp(asOf: string): number {
 export function groupDividendEffect(asOf: string, dividendsCents: number, parentRegime: boolean, membersForMoreThanOneExercice: boolean): { amountCents: number; groupRate: number; outsideRate: number; deductedRate: number; costShareDeductedCents: number } {
   const what = 'le régime des dividendes entre sociétés du groupe (CGI, art. 216 et 223 B)'
   if (dividendsCents < 0) throw new RangeError(`dividendsCents must not be negative, got ${dividendsCents}`)
-  inForce(Cgi223b, what, asOf)
-  inForce(Cgi216, what, asOf)
+  inForce(Cgi_223_b, what, asOf)
+  inForce(Cgi_216, what, asOf)
   const d = date(asOf)
-  const deduction = Cgi223b.produitsDeParticipationDuGroupe({ dateAppreciationIn: d, produitsIn: money(dividendsCents), regimeDesSocietesMeresIn: parentRegime, versanteMembreDepuisPlusDUnExerciceIn: membersForMoreThanOneExercice })
+  const deduction = Cgi_223_b.produitsDeParticipationDuGroupe({ dateAppreciationIn: d, produitsIn: money(dividendsCents), regimeDesSocietesMeresIn: parentRegime, versanteMembreDepuisPlusDUnExerciceIn: membersForMoreThanOneExercice })
   const costShare = (sameTaxGroup: boolean) =>
-    Cgi216.quotePartFraisEtCharges({ dateAppreciationIn: d, produitsDesParticipationsIn: money(dividendsCents), societesDuMemeGroupeIn: sameTaxGroup, membresDepuisPlusDUnExerciceIn: sameTaxGroup && membersForMoreThanOneExercice, filialeEuropeenneEligibleIn: false })
+    Cgi_216.quotePartFraisEtCharges({ dateAppreciationIn: d, produitsDesParticipationsIn: money(dividendsCents), societesDuMemeGroupeIn: sameTaxGroup, membresDepuisPlusDUnExerciceIn: sameTaxGroup && membersForMoreThanOneExercice, filialeEuropeenneEligibleIn: false })
   const outside = costShare(false)
   const inGroup = costShare(true)
   const costShareDeductedCents = cents(deduction.quotePartRetranchee)
@@ -335,13 +335,13 @@ function taxOfGroup(asOf: string, taxableProfitCents: number, turnoverCents: num
   // Twelve-month exercices (art. 223 A): IS of the result d'ensemble at the rates of the parent's closing day, with the
   // group's chiffre d'affaires and the parent's capital conditions (Cgi_219.impotSurLesSocietes, CGI art. 219, I)
   const twelveMonths = { months: 12, days: 365 }
-  inForce(Cgi219, 'l’impôt sur les sociétés du groupe (CGI, art. 219, I et 223 A)', asOf)
+  inForce(Cgi_219, 'l’impôt sur les sociétés du groupe (CGI, art. 219, I et 223 A)', asOf)
   const lawWith = (capitalEntierementLibereIn: boolean, detentionPersonnesPhysiquesIn: boolean) => {
-    const r = Cgi219.impotSurLesSocietes({
+    const r = Cgi_219.impotSurLesSocietes({
       dateAppreciationIn: date(asOf),
       beneficeImposableIn: money(taxableProfitCents),
       chiffreAffairesIn: money(turnoverCents),
-      dureeExerciceIn: Cgi219.DureeExercice.MoisEntiers(integer(12)),
+      dureeExerciceIn: Cgi_219.DureeExercice.MoisEntiers(integer(12)),
       capitalEntierementLibereIn,
       detentionPersonnesPhysiquesIn,
     })
@@ -372,7 +372,7 @@ function taxOfGroup(asOf: string, taxableProfitCents: number, turnoverCents: num
  * than twelve months is admitted once per period of the option, which Kledg
  * does not hold (to check).
  */
-function exerciceCheck(exercice: Cgi223a.ExercicesDuGroupe | 'unknown' | null): Pick<IntegrationCheck, 'status' | 'detail'> {
+function exerciceCheck(exercice: Cgi_223_a.ExercicesDuGroupe | 'unknown' | null): Pick<IntegrationCheck, 'status' | 'detail'> {
   if (!exercice) return { status: 'ko', detail: 'L’exercice n’a pas les dates de celui de la holding.' }
   if (exercice === 'unknown') return { status: 'check', detail: 'Kledg ne connaît pas la règle des exercices du groupe à cette date : à vérifier.' }
   if (!exercice.memesDates) return { status: 'ko', detail: 'L’exercice n’a pas les dates de celui de la holding.' }
@@ -447,8 +447,8 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
     // Dates and length of the exercice (Cgi_223_a.exercicesDuGroupe, CGI art. 223 A); liability to IS is its own check below
     const exercice =
       c.fiscalYear && parentYear
-        ? textInForce(Cgi223a, c.fiscalYear.endDate)
-          ? Cgi223a.exercicesDuGroupe({
+        ? textInForce(Cgi_223_a, c.fiscalYear.endDate)
+          ? Cgi_223_a.exercicesDuGroupe({
               dateAppreciationIn: date(c.fiscalYear.endDate),
               soumiseALImpotSurLesSocietesIn: true,
               ouvertureIn: date(c.fiscalYear.startDate),
@@ -596,9 +596,9 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
     if (deficits === 0 || c.resultBeforeDeficitsCents <= 0) return { companyId: c.id, openingCents: opening, usableCents: 0 }
     const what = 'l’imputation des déficits antérieurs à l’intégration (CGI, art. 223 I)'
     // The article applies the limit of art. 209, I: both texts must hold a version on the day
-    inForce(Cgi223i, what, asOf)
-    inForce(Cgi209, what, asOf)
-    const law = Cgi223i.deficitsAnterieurs({ dateAppreciationIn: date(asOf), resultatDeLaSocieteIn: money(c.resultBeforeDeficitsCents), profitsRetranchesIn: money(0), pertesAjouteesIn: money(0), deficitsAnterieursALEntreeIn: money(deficits), abandonsProcedureIn: money(0) })
+    inForce(Cgi_223_i, what, asOf)
+    inForce(Cgi_209, what, asOf)
+    const law = Cgi_223_i.deficitsAnterieurs({ dateAppreciationIn: date(asOf), resultatDeLaSocieteIn: money(c.resultBeforeDeficitsCents), profitsRetranchesIn: money(0), pertesAjouteesIn: money(0), deficitsAnterieursALEntreeIn: money(deficits), abandonsProcedureIn: money(0) })
     return { companyId: c.id, openingCents: opening, usableCents: cents(law.deficitImpute) }
   })
   const openingCents = byCompany.reduce((s, b) => s + Math.max(b.openingCents ?? 0, 0), 0)

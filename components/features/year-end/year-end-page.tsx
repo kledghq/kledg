@@ -19,25 +19,25 @@ import type { AdjustmentStatus } from '@/lib/year-end/inventory'
 import { movementText, provisionsPageUrl } from './provisions-page'
 import { CurrencyClosingItem, EntryLink } from './currency-closing-item'
 import { AdjustmentBadge, euros, sendJson, useJson } from './shared'
-import { reprise } from '@kledg/law/Pcg_1211_13'
-import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1211_13 from '@kledg/law/Pcg_1211_13'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
-import { ecartDeConversion, ElementEnDevises } from '@kledg/law/Pcg_420_8'
+import * as Pcg_420_8 from '@kledg/law/Pcg_420_8'
 import { date, money, optional, UNIT } from '@kledg/law/valeurs'
 import { roleAccount } from '@/lib/accounting/pcg-labels'
 
 /** The grant account and the accounts of its yearly share (PCG art. 1211-13), through @kledg/law. */
-const GRANT_SHARE = reprise({ quotePartIn: money(0) })
+const GRANT_SHARE = Pcg_1211_13.reprise({ quotePartIn: money(0) })
 
 /** Conversion difference accounts (PCG art. 420-8): a receivable that decreases goes to the asset side, one that increases to the liability side, through @kledg/law. */
-const conversionAccount = (augmentationIn: boolean) => optional(ecartDeConversion({ elementIn: ElementEnDevises.Creance(UNIT), augmentationIn }).compte)?.toString()
+const conversionAccount = (augmentationIn: boolean) => optional(Pcg_420_8.ecartDeConversion({ elementIn: Pcg_420_8.ElementEnDevises.Creance(UNIT), augmentationIn }).compte)?.toString()
 const CONVERSION_ASSET = conversionAccount(false)
 const CONVERSION_LIABILITY = conversionAccount(true)
 
 /** The account of the list of PCG art. 1121-1 (932-1 before 2025) for a role, in the fiscal year opened on `asOf` (Pcg_1121_1.compteDuRole, else Pcg2019_932_1.compteDuRole, of @kledg/law). */
 function listedNumber(role: 'ProvisionsPourPertesDeChange' | 'PertesDeChangeFinancieres' | 'GainsDeChangeFinanciers', asOf: string): string {
   const day = date(asOf)
-  const account = roleAccount(compteDuRole({ dateAppreciationIn: day, roleIn: Role[role](UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: day, roleIn: Pcg2019_932_1.Role[role](UNIT) }))
+  const account = roleAccount(Pcg_1121_1.compteDuRole({ dateAppreciationIn: day, roleIn: Pcg_1121_1.Role[role](UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: day, roleIn: Pcg2019_932_1.Role[role](UNIT) }))
   return account ? account.number : 'de la liste du PCG'
 }
 

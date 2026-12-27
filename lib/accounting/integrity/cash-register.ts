@@ -17,10 +17,10 @@
  * handled in ledger-archive.service.ts and archive-basis.ts. Pure and client-safe.
  */
 
-import * as Cgi1770 from '@kledg/law/Cgi_1770_duodecies'
-import * as Cgi286 from '@kledg/law/Cgi_286'
-import * as CibsL21640 from '@kledg/law/Cibs_l216_40'
-import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgi_1770_duodecies from '@kledg/law/Cgi_1770_duodecies'
+import * as Cgi_286 from '@kledg/law/Cgi_286'
+import * as Cibs_l216_40 from '@kledg/law/Cibs_l216_40'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { cents, date, integer, int, textInForce } from '@kledg/law/valeurs'
 import type { TextSource } from '@/lib/law/text-source'
 
@@ -103,7 +103,7 @@ interface CashSystemRule {
  */
 function recorded(asOf: string, franchise: boolean): CashSystemRule | null {
   const day = date(asOf)
-  const r = Tva.logicielDeCaisse({
+  const r = Ordonnance_2025_1247_49.logicielDeCaisse({
     dateAppreciationIn: day,
     operationsSansFactureIn: true,
     franchise293BIn: franchise,
@@ -114,9 +114,9 @@ function recorded(asOf: string, franchise: boolean): CashSystemRule | null {
   })
   if (r.code.tag === 'AucunCode') return null
   // The format of the archived data of CGI art. 286, I, 3° bis, whose wording stays in force after 2026 (not an output of the scope)
-  const cgi = textInForce(Cgi286, day)
+  const cgi = textInForce(Cgi_286, day)
   const archived = cgi
-    ? Cgi286.logicielDeCaisse({ dateAppreciationIn: day, operationsSansFactureIn: true, enregistreesParLogicielOuCaisseIn: true, franchise293BIn: franchise, franchise293BBisIn: false, remboursementForfaitaireIn: false, exclusivementExonereesIn: false }).restitutionAuFormatDeLAdministration
+    ? Cgi_286.logicielDeCaisse({ dateAppreciationIn: day, operationsSansFactureIn: true, enregistreesParLogicielOuCaisseIn: true, franchise293BIn: franchise, franchise293BBisIn: false, remboursementForfaitaireIn: false, exclusivementExonereesIn: false }).restitutionAuFormatDeLAdministration
     : false
   const cgiSources = sourceOf('CGI, art. 286, I, 3° bis et II, 2', cgi?.text)
   return {
@@ -127,7 +127,7 @@ function recorded(asOf: string, franchise: boolean): CashSystemRule | null {
     archivedDataInAdministrationFormat: archived,
     sources:
       r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
-        ? [...sourceOf('CIBS, art. L216-40', textInForce(CibsL21640, day)?.text), ...cgiSources, ...sourceOf('CGI, art. 1770 duodecies', textInForce(Cgi1770, day)?.text)]
+        ? [...sourceOf('CIBS, art. L216-40', textInForce(Cibs_l216_40, day)?.text), ...cgiSources, ...sourceOf('CGI, art. 1770 duodecies', textInForce(Cgi_1770_duodecies, day)?.text)]
         : cgiSources,
   }
 }
@@ -135,9 +135,9 @@ function recorded(asOf: string, franchise: boolean): CashSystemRule | null {
 /** The fine of CGI art. 1770 duodecies for one cash system without the proof, from `asOf`; null when no version is held. */
 function fineOf(asOf: string): { perSoftwareCents: number; complyWithinDays: number; newFineIfNotComplied: boolean; sources: TextSource[] } | null {
   const day = date(asOf)
-  const text = textInForce(Cgi1770, day)
+  const text = textInForce(Cgi_1770_duodecies, day)
   if (!text) return null
-  const r = Cgi1770.amende({ dateAppreciationIn: day, logicielsNonJustifiesIn: integer(1), pointDeDepartIn: day, misEnConformiteIn: false })
+  const r = Cgi_1770_duodecies.amende({ dateAppreciationIn: day, logicielsNonJustifiesIn: integer(1), pointDeDepartIn: day, misEnConformiteIn: false })
   return { perSoftwareCents: cents(r.amendeParLogiciel), complyWithinDays: int(r.delaiEnJours), newFineIfNotComplied: r.nouvelleAmendeEncourue, sources: sourceOf('CGI, art. 1770 duodecies', text.text) }
 }
 

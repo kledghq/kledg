@@ -23,7 +23,7 @@
  */
 
 import { REVALUATION_ROWS, answered, centsAt, rowAnswered, type LiasseAnswers } from './answers'
-import * as F2054Bis from '@kledg/law/F2050_2054_bis'
+import * as F2050_2054_bis from '@kledg/law/F2050_2054_bis'
 import { millesimeIn } from '@/lib/law/millesime'
 import { money } from '@kledg/law/valeurs'
 import { cell, check, eurosAmount, lawEuros, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
@@ -53,9 +53,9 @@ export function buildForm2054Bis(answers: LiasseAnswers, millesime: number): Lia
     }
   })
   // Columns 5 and 6 and line 10: `ecartsDeReevaluation` of the 2054 bis module
-  const year = millesimeIn(F2054Bis, millesime, '2054 bis-SD')
+  const year = millesimeIn(F2050_2054_bis, millesime, '2054 bis-SD')
   const column = (key: keyof (typeof typedRows)[number]) => typedRows.map((t) => money(t[key], key))
-  const r = F2054Bis.ecartsDeReevaluation({
+  const r = F2050_2054_bis.ecartsDeReevaluation({
     millesimeIn: year,
     augmentationsDuBrutIn: column('grossIncreaseCents'),
     augmentationsDesAmortissementsIn: column('depreciationIncreaseCents'),
@@ -85,7 +85,7 @@ export function buildForm2054Bis(answers: LiasseAnswers, millesime: number): Lia
   })
   const line1 = wholeEuros(centsAt(answers, DEFICITS, 'cadreB', 'openingFraction'), liasseDay(millesime))
   const sumOf = (key: 'extraDepreciationCents' | 'residualFractionCents') => typedRows.reduce((s, t) => s + t[key], 0)
-  const imputed = F2054Bis.deficitsImputesSurLaProvisionSpeciale({
+  const imputed = F2050_2054_bis.deficitsImputesSurLaProvisionSpeciale({
     millesimeIn: year,
     ligne1In: money(centsAt(answers, DEFICITS, 'cadreB', 'openingFraction'), 'openingFractionCents'),
     totalColonne3In: money(sumOf('extraDepreciationCents'), 'column3TotalCents'),

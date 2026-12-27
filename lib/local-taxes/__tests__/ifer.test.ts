@@ -8,8 +8,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import * as Cgi1519d from '@kledg/law/Cgi_1519_d'
-import * as Cgi1724 from '@kledg/law/Cgi_1724'
+import * as Cgi_1519_d from '@kledg/law/Cgi_1519_d'
+import * as Cgi_1724 from '@kledg/law/Cgi_1724'
 import { cents, date, decimal } from '@kledg/law/valeurs'
 import { IferBodySchema, iferDeadlines, iferInstallationsOf, iferYear, type IferInstallationRecord } from '../ifer'
 
@@ -48,8 +48,8 @@ describe('iferYear', () => {
 
   it('rounds the total to the euro (CGI art. 1724)', () => {
     const installations: IferInstallationRecord[] = [{ id: 'w', kind: 'wind', powerKw: 150.5 }]
-    const law = Cgi1519d.impositionEolienne({ dateAppreciationIn: date('2026-12-31'), puissanceKwIn: decimal(150.5) })
-    const rounded = cents(Cgi1724.arrondiEuro({ dateAppreciationIn: date('2026-12-31'), montantIn: law.montant }).montantArrondi)
+    const law = Cgi_1519_d.impositionEolienne({ dateAppreciationIn: date('2026-12-31'), puissanceKwIn: decimal(150.5) })
+    const rounded = cents(Cgi_1724.arrondiEuro({ dateAppreciationIn: date('2026-12-31'), montantIn: law.montant }).montantArrondi)
     const v = iferYear({ year: 2026, installations, cfeAvisCents: null })
     expect(v.computed?.totalCents).toBe(cents(law.montant))
     expect(v.computed?.dueCents).toBe(rounded)

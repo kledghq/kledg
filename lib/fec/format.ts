@@ -21,7 +21,7 @@
  */
 
 import * as Ccom_r123_221 from '@kledg/law/Ccom_r123_221'
-import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import * as Lpf_a47_a_1 from '@kledg/law/Lpf_a47_a_1'
 import { date, integer, textInForce } from '@kledg/law/valeurs'
 import { fecFileNameOf, fecJeu, type FecCharacterSet } from './law'
 
@@ -35,8 +35,8 @@ export const FEC_CHARACTER_SET: FecCharacterSet = 'utf8'
  * that day.
  */
 export function fecCharacterSetAllowed(characterSet: FecCharacterSet, asOf: string): boolean | null {
-  if (!textInForce(Fec, asOf)) return null
-  return Fec.codageDesCaracteres({ dateAppreciationIn: date(asOf), jeuIn: fecJeu(characterSet) }).admis
+  if (!textInForce(Lpf_a47_a_1, asOf)) return null
+  return Lpf_a47_a_1.codageDesCaracteres({ dateAppreciationIn: date(asOf), jeuIn: fecJeu(characterSet) }).admis
 }
 
 /**
@@ -113,8 +113,8 @@ export function normalizeSiren(siren: string | null | undefined, asOf: string = 
  */
 export function fecFileName(siren: string, closingDateAaaammjj: string): string {
   const closing = `${closingDateAaaammjj.slice(0, 4)}-${closingDateAaaammjj.slice(4, 6)}-${closingDateAaaammjj.slice(6, 8)}`
-  if (!textInForce(Fec, closing)) throw new RangeError(`no version of LPF art. A47 A-1 on ${closing}`)
-  return `${fecFileNameOf(siren, Fec.nomDuFichier({ dateAppreciationIn: date(closing) }))}.txt`
+  if (!textInForce(Lpf_a47_a_1, closing)) throw new RangeError(`no version of LPF art. A47 A-1 on ${closing}`)
+  return `${fecFileNameOf(siren, Lpf_a47_a_1.nomDuFichier({ dateAppreciationIn: date(closing) }))}.txt`
 }
 
 /** Matches a FEC file name, with or without extension. */

@@ -14,7 +14,7 @@
  */
 
 import type { TextSource } from '@/lib/law/text-source'
-import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { UNIT } from '@kledg/law/valeurs'
 import { businessPurchaseDutyOf, corporateActRegistrationOf, registrationDutyPayerOf, shareTransferDutyOf, vatCessationLaw, type BusinessPurchaseDuty, type CorporateAct, type ShareTransferDuty } from './law'
 import { listed, pcgCitation } from '@/lib/accounting/pcg-labels'
@@ -208,7 +208,7 @@ export function businessPurchaseOf(facts: { date: string; valueCents: number; as
   const small = ask(false, false)
   if (!declaration || !deed || !small) return { status: 'no-rule', message: noRule('des droits sur les cessions de fonds de commerce (CGI, art. 719)', facts.date) }
   const d = declaration
-  const duties = autresImpots({ impotIn: AutreImpot.DroitsDEnregistrementEtDeTimbre(UNIT) })
+  const duties = Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.DroitsDEnregistrementEtDeTimbre(UNIT) })
   const accounts = { charge: listed(duties.compteDeCharge), credit: listed(duties.compteCredite), sources: [pcgCitation('1214-44', 167), pcgCitation('1121-1', 133)] }
   const lines: BusinessPurchaseLine[] = d.amountDueCents > 0
     ? [

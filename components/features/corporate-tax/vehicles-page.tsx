@@ -19,9 +19,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Amount, ConfirmDialog, EmptyState, Field, PageHeader, formatDisplayDate } from '@/components/shared'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
-import * as CibsL421125 from '@kledg/law/Cibs_l421_125'
-import * as CibsL421127 from '@kledg/law/Cibs_l421_127'
-import * as CibsL421139 from '@kledg/law/Cibs_l421_139'
+import * as Cibs_l421_125 from '@kledg/law/Cibs_l421_125'
+import * as Cibs_l421_127 from '@kledg/law/Cibs_l421_127'
+import * as Cibs_l421_139 from '@kledg/law/Cibs_l421_139'
 import { date, decimal, decimalOf, int, percentOf, textInForce } from '@kledg/law/valeurs'
 import { formatPercent, lawToday } from '@/lib/utils/law-format'
 import type { VehicleBody, VehicleRegisterView, VehicleRow, VehicleTaxYear, VehicleYearLine } from '@/lib/corporate-tax/vehicle-register.service'
@@ -72,8 +72,8 @@ const EXEMPTION_NOTES: Record<NonNullable<VehicleYearLine['co2Exemption']>, stri
 function soleProprietorNote(asOf: string): string {
   const articles: string[] = []
   const rules = [
-    ['CIBS, art. L421-127', CibsL421127, () => CibsL421127.exoneration({ dateAppreciationIn: date(asOf), personnePhysiqueEnNomPropreIn: true }).exonere],
-    ['CIBS, art. L421-139', CibsL421139, () => CibsL421139.exoneration({ dateAppreciationIn: date(asOf), personnePhysiqueEnNomPropreIn: true }).exonere],
+    ['CIBS, art. L421-127', Cibs_l421_127, () => Cibs_l421_127.exoneration({ dateAppreciationIn: date(asOf), personnePhysiqueEnNomPropreIn: true }).exonere],
+    ['CIBS, art. L421-139', Cibs_l421_139, () => Cibs_l421_139.exoneration({ dateAppreciationIn: date(asOf), personnePhysiqueEnNomPropreIn: true }).exonere],
   ] as const
   for (const [label, module, exempt] of rules) {
     if (!textInForce(module, asOf) || !exempt()) return 'Les taxes annuelles des véhicules d’un entrepreneur individuel suivent les exonérations en vigueur chaque année, calculées ci-dessous.'
@@ -419,7 +419,7 @@ function exemptionNote(line: VehicleYearLine): string | null {
  * power, and the largest emissions and power it still applies to.
  */
 function e85AllowanceHint(asOf: string): string {
-  const rules = textInForce(CibsL421125, asOf) ? CibsL421125.abattementE85({ dateAppreciationIn: date(asOf), superethanolE85In: true, emissionsIn: decimal(0), puissanceIn: BigInt(0) }) : null
+  const rules = textInForce(Cibs_l421_125, asOf) ? Cibs_l421_125.abattementE85({ dateAppreciationIn: date(asOf), superethanolE85In: true, emissionsIn: decimal(0), puissanceIn: BigInt(0) }) : null
   if (!rules || !rules.abattementPrevu) return 'Abattement pour le superéthanol E85 (CIBS, art. L. 421-125)\u00a0: règle non disponible pour cette date dans @kledg/law.'
   return `Abattement de ${formatPercent(percentOf(rules.tauxAbattementEmissions))} sur les émissions de CO2 ou de ${int(rules.abattementPuissance)} CV sur la puissance, sauf au-delà de ${decimalOf(rules.emissionsMaximales)} g/km ou de ${int(rules.puissanceMaximale)} CV (CIBS, art. L. 421-125).`
 }

@@ -22,7 +22,7 @@
  *   and its recoverable VAT add up to that sum to the cent.
  */
 
-import * as Cgian2205 from '@kledg/law/Cgian2_205'
+import * as Cgian2_205 from '@kledg/law/Cgian2_205'
 import { cents, date, Decimal, money, textInForce } from '@kledg/law/valeurs'
 import { type ExpenseCategory } from './categories'
 import { mileageAllowance, type VehicleType } from './mileage-scale'
@@ -95,10 +95,10 @@ const yearOf = (day: string) => Number(day.slice(0, 4))
 /** The VAT deductible at a coefficient on a day (CGI ann. II art. 205 and 206, @kledg/law `Cgian2_205.taxeDeductible`); null when the law holds no rule for the day. */
 function deductibleOn(day: string, vatCents: number, percent: number): number | null {
   const d = date(day)
-  if (!textInForce(Cgian2205, d)) return null
+  if (!textInForce(Cgian2_205, d)) return null
   const p = Math.max(0, Math.min(percent, 100))
   if (!Number.isInteger(p)) throw new RangeError('deductionPercent must be a whole percent')
-  return cents(Cgian2205.taxeDeductible({ dateAppreciationIn: d, taxeIn: money(vatCents, 'vatCents'), coefficientDeductionIn: new Decimal(BigInt(p), BigInt(100)) }).taxeDeductible)
+  return cents(Cgian2_205.taxeDeductible({ dateAppreciationIn: d, taxeIn: money(vatCents, 'vatCents'), coefficientDeductionIn: new Decimal(BigInt(p), BigInt(100)) }).taxeDeductible)
 }
 
 /**

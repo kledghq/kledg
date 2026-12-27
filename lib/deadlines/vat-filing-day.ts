@@ -20,7 +20,7 @@
  * - CIBS art. A161-30: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049803722
  */
 
-import * as Cgian439 from '@kledg/law/Cgian4_39'
+import * as Cgian4_39 from '@kledg/law/Cgian4_39'
 import { date, int, integer, UNIT } from '@kledg/law/valeurs'
 
 type VatFilingPlace = 'paris_inner_ring' | 'other' | 'non_residents'
@@ -31,7 +31,7 @@ type VatFilingLegalForm = 'sole_trader' | 'company' | 'sa' | 'other'
  * the 15th to the 24th; null on a day no grid is held for. Weekends and
  * holidays are not applied.
  */
-function vatFilingDay(input: { asOf: string; place: VatFilingPlace; legalForm: VatFilingLegalForm; siren?: string; surname?: string; importVat?: boolean; lieu?: Cgian439.LieuImposition }): number | null {
+function vatFilingDay(input: { asOf: string; place: VatFilingPlace; legalForm: VatFilingLegalForm; siren?: string; surname?: string; importVat?: boolean; lieu?: Cgian4_39.LieuImposition }): number | null {
   const d = date(input.asOf)
   const paris = input.place === 'paris_inner_ring'
   const needsSiren = paris && (input.legalForm === 'company' || input.legalForm === 'sa')
@@ -42,11 +42,11 @@ function vatFilingDay(input: { asOf: string; place: VatFilingPlace; legalForm: V
   const nameAToH = needsName && initial <= 'H'
   const sirenStart = BigInt(needsSiren ? Number(input.siren!.slice(0, 2)) : 0)
   const importVat = input.importVat ?? false
-  const L = Cgian439.LieuImposition
-  const F = Cgian439.FormeJuridique
+  const L = Cgian4_39.LieuImposition
+  const F = Cgian4_39.FormeJuridique
   const lieu = input.lieu ?? { paris_inner_ring: L.ParisPetiteCouronne, other: L.AutresDepartements, non_residents: L.NonEtablis }[input.place](UNIT)
   const forme = { sole_trader: F.EntrepriseIndividuelle, company: F.SocieteAutreQueSA, sa: F.SocieteAnonyme, other: F.Autre }[input.legalForm]
-  const r = Cgian439.jourLimite({
+  const r = Cgian4_39.jourLimite({
     dateAppreciationIn: d,
     lieuIn: lieu,
     formeIn: forme(UNIT),
@@ -74,7 +74,7 @@ export function legalVatFilingDay(facts: VatFilingFacts, asOf: string): number |
   // A postal code has five digits, from 01000 to 99999 (asserted by Cgian4_39.lieuDuCodePostal).
   if (!/^\d{5}$/.test(postalCode) || Number(postalCode) < 1000) return null
   // Paris, Hauts-de-Seine, Seine-Saint-Denis and Val-de-Marne, the first column of the grid (CIBS art. A161-29 from 2025).
-  const where = Cgian439.lieuDuCodePostal({ dateAppreciationIn: date(asOf), codePostalIn: integer(Number(postalCode), 'postalCode') })
+  const where = Cgian4_39.lieuDuCodePostal({ dateAppreciationIn: date(asOf), codePostalIn: integer(Number(postalCode), 'postalCode') })
   if (!where.applicable) return null
   const place = where.parisPetiteCouronne ? 'paris_inner_ring' : 'other'
   const siren = (facts.siren ?? '').replace(/\s/g, '')

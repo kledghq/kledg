@@ -17,7 +17,7 @@
  * taxed line.
  */
 
-import { exoneration, OperationExoneree } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date } from '@kledg/law/valeurs'
 
 export const VAT_EXEMPTIONS = {
@@ -26,7 +26,7 @@ export const VAT_EXEMPTIONS = {
 
 /** The mention of the exemption of a training line on `day` (CGI art. 261, 4, 4° a; CIBS art. L213-93 from 2027); throws for a day before the first wording held. */
 export function trainingExemptionMention(day: string): string {
-  const { code } = exoneration({ dateAppreciationIn: date(day), operationIn: OperationExoneree.FormationProfessionnelleContinue(true) })
+  const { code } = Ordonnance_2025_1247_49.exoneration({ dateAppreciationIn: date(day), operationIn: Ordonnance_2025_1247_49.OperationExoneree.FormationProfessionnelleContinue(true) })
   if (code.tag === 'AucunCode') throw new RangeError(`Kledg ne connaît pas l'exonération de la formation professionnelle continue en vigueur le ${day}.`)
   return code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'Exonération de TVA, article L. 213-93 du CIBS' : 'Exonération de TVA, article 261, 4, 4° a du CGI'
 }

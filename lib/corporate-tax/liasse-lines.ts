@@ -8,10 +8,10 @@
  * `tableMillesime`). Pure, shared by the client (named import).
  */
 
-import * as F2033B from '@kledg/law/F2033_2033_b'
-import { Retraitement as Retraitement2033B } from '@kledg/law/F2033_2033_b_types'
-import * as F2058A from '@kledg/law/F2050_2058_a'
-import { Retraitement as Retraitement2058A } from '@kledg/law/F2050_2058_a_types'
+import * as F2033_2033_b from '@kledg/law/F2033_2033_b'
+import * as F2033_2033_b_types from '@kledg/law/F2033_2033_b_types'
+import * as F2050_2058_a from '@kledg/law/F2050_2058_a'
+import * as F2050_2058_a_types from '@kledg/law/F2050_2058_a_types'
 import { UNIT, optional } from '@kledg/law/valeurs'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
@@ -39,7 +39,7 @@ const RETRAITEMENTS = {
   otherDeduction: 'DeductionDiverse',
   controlledForeignCompanyProfit: 'BeneficesArticle209B',
   sumptuaryExpenses: 'DepensesSomptuaires',
-} as const satisfies Record<string, keyof typeof Retraitement2033B & keyof typeof Retraitement2058A>
+} as const satisfies Record<string, keyof typeof F2033_2033_b_types.Retraitement & keyof typeof F2050_2058_a_types.Retraitement>
 
 export type LiasseAdjustment = keyof typeof RETRAITEMENTS
 
@@ -59,15 +59,15 @@ const dont2058A = (r: { ligne: { tag: string }; dontZi: boolean; case2a: boolean
 /** The line of an adjustment on a table of a millésime (`ligneDuRetraitement` of the 2033-B and 2058-A modules). */
 const TABLES = {
   simplified: {
-    module: F2033B,
+    module: F2033_2033_b,
     lineOf: (millesime: number, a: LiasseAdjustment) => {
-      const r = F2033B.ligneDuRetraitement({ millesimeIn: millesimeIn(F2033B, millesime, '2033-B-SD'), retraitementIn: Retraitement2033B[RETRAITEMENTS[a]](UNIT) })
+      const r = F2033_2033_b.ligneDuRetraitement({ millesimeIn: millesimeIn(F2033_2033_b, millesime, '2033-B-SD'), retraitementIn: F2033_2033_b_types.Retraitement[RETRAITEMENTS[a]](UNIT) })
       return dont2033B({ ...r, dont: optional(r.dont) })
     },
   },
   normal: {
-    module: F2058A,
-    lineOf: (millesime: number, a: LiasseAdjustment) => dont2058A(F2058A.ligneDuRetraitement({ millesimeIn: millesimeIn(F2058A, millesime, '2058-A-SD'), retraitementIn: Retraitement2058A[RETRAITEMENTS[a]](UNIT) })),
+    module: F2050_2058_a,
+    lineOf: (millesime: number, a: LiasseAdjustment) => dont2058A(F2050_2058_a.ligneDuRetraitement({ millesimeIn: millesimeIn(F2050_2058_a, millesime, '2058-A-SD'), retraitementIn: F2050_2058_a_types.Retraitement[RETRAITEMENTS[a]](UNIT) })),
   },
 }
 

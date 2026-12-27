@@ -8,20 +8,20 @@
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { largestWhere } from '@/lib/utils/largest-where'
 import { partnerInterestLimitRate } from '@/lib/corporate-tax/partner-interest-rate'
-import * as Acompte2571 from '@kledg/law/Acompte2571_releve'
-import { Imputation } from '@kledg/law/Acompte2571_releve_types'
+import * as Acompte2571_releve from '@kledg/law/Acompte2571_releve'
+import * as Acompte2571_releve_types from '@kledg/law/Acompte2571_releve_types'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
-import * as F2033D from '@kledg/law/F2033_2033_d'
-import * as F2058B from '@kledg/law/F2050_2058_b'
+import * as F2033_2033_d from '@kledg/law/F2033_2033_d'
+import * as F2050_2058_b from '@kledg/law/F2050_2058_b'
 import { UNIT, cents, money, percentOf, date, decimal, int, integer, textInForce } from '@kledg/law/valeurs'
-import * as Cgi1668d from '@kledg/law/Cgi_1668_d'
-import * as Cgi209 from '@kledg/law/Cgi_209'
-import * as Cgi219 from '@kledg/law/Cgi_219'
-import * as Cgi235terzc from '@kledg/law/Cgi_235_ter_zc'
-import * as Cgian3359 from '@kledg/law/Cgian3_359'
+import * as Cgi_1668_d from '@kledg/law/Cgi_1668_d'
+import * as Cgi_209 from '@kledg/law/Cgi_209'
+import * as Cgi_219 from '@kledg/law/Cgi_219'
+import * as Cgi_235_ter_zc from '@kledg/law/Cgi_235_ter_zc'
+import * as Cgian3_359 from '@kledg/law/Cgian3_359'
 
 /** A credit or surplus a relevé 2571-SD sets off (lines A07 to A16), as its `Imputation`. */
-type InstalmentCredit = keyof typeof Imputation
+type InstalmentCredit = keyof typeof Acompte2571_releve_types.Imputation
 
 /** A percent with up to three decimals: 0.825 gives "0,825 %". */
 export function formatPrecisePercent(percent: number): string {
@@ -52,12 +52,12 @@ export interface CorporateTaxRates {
 
 /** Rates of CGI art. 219, I and the ceilings of the reduced rate (b), for an exercice closed on `asOf` (Cgi_219.impotSurLesSocietes on twelve months). */
 export const corporateTaxRates = memo((asOf: string): CorporateTaxRates | null => {
-  if (textInForce(Cgi219, asOf) === null) return null
-  const rule = Cgi219.impotSurLesSocietes({
+  if (textInForce(Cgi_219, asOf) === null) return null
+  const rule = Cgi_219.impotSurLesSocietes({
     dateAppreciationIn: date(asOf),
     beneficeImposableIn: money(0),
     chiffreAffairesIn: money(0),
-    dureeExerciceIn: Cgi219.DureeExercice.MoisEntiers(integer(12)),
+    dureeExerciceIn: Cgi_219.DureeExercice.MoisEntiers(integer(12)),
     capitalEntierementLibereIn: true,
     detentionPersonnesPhysiquesIn: true,
   })
@@ -75,8 +75,8 @@ export const corporateTaxRates = memo((asOf: string): CorporateTaxRates | null =
  * partMinimalePersonnesPhysiques); null when the law holds no rule on `asOf`.
  */
 export const naturalPersonsShareBp = memo((asOf: string): number | null => {
-  if (textInForce(Cgi219, asOf) === null) return null
-  const r = Cgi219.detentionCapital({ dateAppreciationIn: date(asOf), capitalSouscritNonAppeleIn: money(0), capitalAppeleNonVerseIn: money(0), partPersonnesPhysiquesIn: decimal(0), societesIn: [], partCapitalRisqueSansDependanceIn: decimal(0) })
+  if (textInForce(Cgi_219, asOf) === null) return null
+  const r = Cgi_219.detentionCapital({ dateAppreciationIn: date(asOf), capitalSouscritNonAppeleIn: money(0), capitalAppeleNonVerseIn: money(0), partPersonnesPhysiquesIn: decimal(0), societesIn: [], partCapitalRisqueSansDependanceIn: decimal(0) })
   return bpOf(percentOf(r.partMinimalePersonnesPhysiques))
 })
 
@@ -101,7 +101,7 @@ export function article39WaiverWindow(): { firstClosing: string; lastClosing: st
 const waiverWindow = memo((): { firstClosing: string; lastClosing: string } | null => {
   const raises = (n: number) => {
     const asOf = dayOf(n)
-    return textInForce(Cgi209, asOf) !== null && Cgi209.parametresImputationDeficits({ dateAppreciationIn: date(asOf) }).majorationAbandonsArticle39
+    return textInForce(Cgi_209, asOf) !== null && Cgi_209.parametresImputationDeficits({ dateAppreciationIn: date(asOf) }).majorationAbandonsArticle39
   }
   let inside: number | null = null
   for (let y = 2000; y <= 2040 && inside === null; y++) {
@@ -122,16 +122,16 @@ const waiverWindow = memo((): { firstClosing: string; lastClosing: string } | nu
 
 /** Contribution sociale of CGI art. 235 ter ZC: rate and allowance for an exercice closed on `asOf` (Cgi_235_ter_zc.parametresContributionSociale). */
 export const socialContributionFigures = memo((asOf: string): { rateBp: number; allowanceCents: number } | null => {
-  if (textInForce(Cgi235terzc, asOf) === null) return null
-  const rule = Cgi235terzc.parametresContributionSociale({ dateAppreciationIn: date(asOf) })
+  if (textInForce(Cgi_235_ter_zc, asOf) === null) return null
+  const rule = Cgi_235_ter_zc.parametresContributionSociale({ dateAppreciationIn: date(asOf) })
   return { rateBp: bpOf(percentOf(rule.taux)), allowanceCents: cents(rule.abattementDouzeMois) }
 })
 
 /** Instalments of the contribution sociale (CGI art. 1668 D, Cgi_1668_d.parametresVersementsAnticipes): rate of one instalment on the reference tax above the allowance. */
 export const socialContributionInstalmentFigures = memo((asOf: string): { instalmentPercent: number; allowanceCents: number } | null => {
   const contribution = socialContributionFigures(asOf)
-  if (!contribution || textInForce(Cgi1668d, asOf) === null) return null
-  const rule = Cgi1668d.parametresVersementsAnticipes({ dateAppreciationIn: date(asOf) })
+  if (!contribution || textInForce(Cgi_1668_d, asOf) === null) return null
+  const rule = Cgi_1668_d.parametresVersementsAnticipes({ dateAppreciationIn: date(asOf) })
   const instalments = int(rule.nombreDeVersements)
   if (instalments === 0) return null
   return { instalmentPercent: Math.round((percentOf(rule.taux) * 1000) / instalments) / 1000, allowanceCents: contribution.allowanceCents }
@@ -139,24 +139,24 @@ export const socialContributionInstalmentFigures = memo((asOf: string): { instal
 
 /** Deficit carry-forward of CGI art. 209, I: the fixed limit and the share of the profit above it, for an exercice closed on `asOf` (Cgi_209.parametresImputationDeficits). */
 export const deficitFigures = memo((asOf: string): { limitCents: number; shareAboveBp: number } | null => {
-  if (textInForce(Cgi209, asOf) === null) return null
-  const rule = Cgi209.parametresImputationDeficits({ dateAppreciationIn: date(asOf) })
+  if (textInForce(Cgi_209, asOf) === null) return null
+  const rule = Cgi_209.parametresImputationDeficits({ dateAppreciationIn: date(asOf) })
   return { limitCents: cents(rule.montantFixe), shareAboveBp: bpOf(percentOf(rule.fractionExcedent)) }
 })
 
 /** Acomptes of the IS (CGI art. 1668, 1; ann. III art. 359) due on `asOf`: share of the reference tax per acompte, and the reference tax up to which none is due (Cgian3_359.parametresAcompte). */
 export const instalmentFigures = memo((asOf: string): { shareBp: number; exemptUpToCents: number | null } | null => {
-  if (textInForce(Cgian3359, asOf) === null) return null
-  const rule = Cgian3359.parametresAcompte({ dateAppreciationIn: date(asOf) })
+  if (textInForce(Cgian3_359, asOf) === null) return null
+  const rule = Cgian3_359.parametresAcompte({ dateAppreciationIn: date(asOf) })
   return { shareBp: bpOf(percentOf(rule.fractionDeLImpot)), exemptUpToCents: cents(rule.seuilDispense) }
 })
 
 /** Rates of the calculation aid of the relevé 2571-SD of a millésime (`releveDAcompte` of the 2571 modules, its taux): lines A01, A02, B01, and the B01 amount up to which nothing is paid. */
 export const instalmentFormFigures = memo((key: string): { a01Bp: number; a02Bp: number; b01Bp: number; b01FreeUpToCents: number | null } | null => {
   const millesime = Number(key)
-  if (!Number.isSafeInteger(millesime) || !holdsMillesime(Acompte2571, millesime)) return null
+  if (!Number.isSafeInteger(millesime) || !holdsMillesime(Acompte2571_releve, millesime)) return null
   const zero = money(0)
-  const r = Acompte2571.releveDAcompte({
+  const r = Acompte2571_releve.releveDAcompte({
     millesimeIn: integer(millesime),
     beneficeTauxNormalIn: zero, beneficeTauxReduitIn: zero, resultatBrevetsIn: zero, regularisationPremierAcompteIn: zero, imputationsIn: [],
     recettesRevenusLocatifsIn: zero, impotDeReferenceContributionSocialeIn: zero, regularisationContributionSocialeIn: zero,
@@ -194,8 +194,8 @@ export function isInstalmentCreditKind(kind: string): kind is InstalmentCreditKi
  */
 export function instalmentCreditLabel(kind: InstalmentCreditKind, millesime: number): string {
   const { credit, name } = INSTALMENT_CREDITS[kind]
-  if (!holdsMillesime(Acompte2571, millesime)) return `Acomptes\u00a0: ${name} (relevé 2571-SD ${millesime} non tenu par Kledg)`
-  const line = Acompte2571.ligneDImputation({ millesimeIn: millesimeIn(Acompte2571, millesime, '2571-SD'), imputationIn: Imputation[credit](UNIT) })
+  if (!holdsMillesime(Acompte2571_releve, millesime)) return `Acomptes\u00a0: ${name} (relevé 2571-SD ${millesime} non tenu par Kledg)`
+  const line = Acompte2571_releve.ligneDImputation({ millesimeIn: millesimeIn(Acompte2571_releve, millesime, '2571-SD'), imputationIn: Acompte2571_releve_types.Imputation[credit](UNIT) })
   return `Acomptes, ligne ${line.ligne.tag.replace(/^Ligne/, '')}\u00a0: ${name}${line.premierAcompteSeulement ? ' (premier acompte seulement)' : ''}`
 }
 
@@ -211,10 +211,10 @@ export function instalmentCreditLabel(kind: InstalmentCreditKind, millesime: num
 export function previousDeficitsBox(regime: 'simplified' | 'normal', startDate: string): { form: string; box: string } | null {
   const previousClosing = new Date(Date.parse(`${startDate}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10)
   const wanted = previousClosing.slice(5, 10) === '12-31' ? Number(previousClosing.slice(0, 4)) + 1 : Number(previousClosing.slice(0, 4))
-  const held = nearestHeldMillesime(wanted, (millesime) => holdsMillesime(regime === 'simplified' ? F2033D : F2058B, millesime))
+  const held = nearestHeldMillesime(wanted, (millesime) => holdsMillesime(regime === 'simplified' ? F2033_2033_d : F2050_2058_b, millesime))
   if (!held) return null
   // The last box of the table is the total left to carry
-  const cases = regime === 'simplified' ? F2033D.casesDesDeficits({ millesimeIn: millesimeIn(F2033D, held.millesime, '2033-D-SD') }).cases : F2058B.casesDesDeficits({ millesimeIn: millesimeIn(F2058B, held.millesime, '2058-B-SD') }).cases
+  const cases = regime === 'simplified' ? F2033_2033_d.casesDesDeficits({ millesimeIn: millesimeIn(F2033_2033_d, held.millesime, '2033-D-SD') }).cases : F2050_2058_b.casesDesDeficits({ millesimeIn: millesimeIn(F2050_2058_b, held.millesime, '2058-B-SD') }).cases
   const total = cases.at(-1)
   return total ? { form: regime === 'simplified' ? '2033-D-SD' : '2058-B-SD', box: total.tag.replace(/^Case/, '').replace(/Bis$/, ' bis').replace(/Ter$/, ' ter') } : null
 }

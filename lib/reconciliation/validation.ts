@@ -12,9 +12,9 @@
  */
 
 import { vatIncludedInCents, vatOnBaseCents } from '@/lib/invoices/amounts'
-import { niveauxDeTaux, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, UNIT, optional } from '@kledg/law/valeurs'
-import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr, isIsoDate } from '@/lib/utils/date'
 import type { BankSide } from '@/lib/banking/side'
@@ -83,19 +83,19 @@ export const MESSAGES = {
  */
 export function maxVatRatePercent(asOf: string): number | null {
   const d = date(asOf)
-  const levels = niveauxDeTaux({ dateAppreciationIn: d, territoireIn: TerritoireDesTaux.Metropole(UNIT) })
+  const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
   return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den) / 100
 }
 
 /** The subdivision of the list for a VAT movement (Pcg_1214_44.compteDeTaxe of @kledg/law, PCG art. 1214-44 and 1121-1). */
-function vatSubdivision(taxe: Taxe): string {
-  const subdivision = optional(compteDeTaxe({ taxeIn: taxe }).subdivision)
+function vatSubdivision(taxe: Pcg_1214_44.Taxe): string {
+  const subdivision = optional(Pcg_1214_44.compteDeTaxe({ taxeIn: taxe }).subdivision)
   if (subdivision === null) throw new Error(`PCG art. 1214-44 names no subdivision for ${taxe.tag}`)
   return String(subdivision)
 }
-const DEDUCTIBLE_VAT_ACCOUNTS = [vatSubdivision(Taxe.DeductibleSurImmobilisations(UNIT)), vatSubdivision(Taxe.DeductibleSurAutresBiensEtServices(UNIT))]
-const COLLECTED_VAT_ACCOUNT = vatSubdivision(Taxe.Collectee(UNIT))
+const DEDUCTIBLE_VAT_ACCOUNTS = [vatSubdivision(Pcg_1214_44.Taxe.DeductibleSurImmobilisations(UNIT)), vatSubdivision(Pcg_1214_44.Taxe.DeductibleSurAutresBiensEtServices(UNIT))]
+const COLLECTED_VAT_ACCOUNT = vatSubdivision(Pcg_1214_44.Taxe.Collectee(UNIT))
 
 /** Deductible VAT (PCG art. 1214-44: 44562 on fixed assets, 44566 on goods and services). */
 export const isDeductibleVatAccount = (code: string) => DEDUCTIBLE_VAT_ACCOUNTS.some((root) => code.startsWith(root))

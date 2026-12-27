@@ -18,12 +18,11 @@
  */
 
 import * as Cgi_158 from '@kledg/law/Cgi_158'
-import * as Cgi219 from '@kledg/law/Cgi_219'
+import * as Cgi_219 from '@kledg/law/Cgi_219'
 import { date, integer, money, percentOf, textInForce, UNIT, absent, present } from '@kledg/law/valeurs'
-import { DureeExercice } from '@kledg/law/Cgi_219'
-import * as F2065 from '@kledg/law/F2065_2065'
-import * as F2065Bis from '@kledg/law/F2065_2065_bis'
-import { RegimeDImposition, Visa } from '@kledg/law/F2065_2065_types'
+import * as F2065_2065 from '@kledg/law/F2065_2065'
+import * as F2065_2065_bis from '@kledg/law/F2065_2065_bis'
+import * as F2065_2065_types from '@kledg/law/F2065_2065_types'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { percentOf4 } from '@/lib/law/numbers'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
@@ -34,7 +33,7 @@ import { addressLine, type CompanyIdentity } from './capital'
 import { amount, cell, check, field, flag, lawEuros, manual, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseSection } from './cells'
 
 /** Cadre F (CES) of the 2065-SD: the millésimes that hold `contributionExceptionnelleGrandesEntreprises` (`millesimesDeContributionExceptionnelleGrandesEntreprises` of F2065_2065). */
-const F2065_CES = { millesimesDisponibles: F2065.millesimesDeContributionExceptionnelleGrandesEntreprises }
+const F2065_CES = { millesimesDisponibles: F2065_2065.millesimesDeContributionExceptionnelleGrandesEntreprises }
 
 export interface CoverInput {
   regime: CorporateTaxRegime
@@ -96,7 +95,7 @@ function exceptionalContributionCell(closing: string, figures: CoverInput['excep
   const millesime = liasseMillesimeOf(closing)
   // No fallback to another millésime: the contribution is temporary, its rates and the exercices it covers are those of the loi de finances of each year
   if (!holdsMillesime(F2065_CES, millesime)) return manual(null, CES_LABEL, `Kledg ne tient pas ce cadre du formulaire 2065-SD du millésime ${millesime}\u00a0: la contribution, temporaire, suit la loi de finances de chaque année, Kledg ne la calcule pas sur le formulaire d'une autre année. Remplissez-le à la main d'après la notice 2065-SD de l'année.`)
-  const r = F2065.contributionExceptionnelleGrandesEntreprises({
+  const r = F2065_2065.contributionExceptionnelleGrandesEntreprises({
     millesimeIn: millesimeIn(F2065_CES, millesime, '2065-SD, cadre F'),
     chiffreDAffairesExerciceIn: money(turnoverCents, 'turnoverCents'),
     chiffreDAffairesExercicePrecedentIn: money(previousTurnoverCents, 'previousTurnoverCents'),
@@ -117,22 +116,22 @@ function exceptionalContributionCell(closing: string, figures: CoverInput['excep
  */
 function labelRates(closing: string) {
   const unknown = 'à un taux que Kledg ne connaît pas pour cette date'
-  const known = textInForce(Cgi219, closing) !== null
+  const known = textInForce(Cgi_219, closing) !== null
   const bp = (rate: Parameters<typeof percentOf>[0]) => `à ${formatBp(Math.round(percentOf(rate) * 100))}`
-  const gain = (nature: Cgi219.NatureGain) => Cgi219.tauxPlusValueLongTerme({ dateAppreciationIn: date(closing), natureIn: nature })
-  const longTerm = (nature: Cgi219.NatureGain) => (known ? bp(gain(nature).taux) : unknown)
+  const gain = (nature: Cgi_219.NatureGain) => Cgi_219.tauxPlusValueLongTerme({ dateAppreciationIn: date(closing), natureIn: nature })
+  const longTerm = (nature: Cgi_219.NatureGain) => (known ? bp(gain(nature).taux) : unknown)
   const abatementPercent = textInForce(Cgi_158, closing) ? percentOf4(Cgi_158.abattementDividendes({ dateAppreciationIn: date(closing), dividendesIn: money(0) }).tauxAbattement) : null
   const reduced = known
-    ? Cgi219.impotSurLesSocietes({ dateAppreciationIn: date(closing), beneficeImposableIn: money(0), chiffreAffairesIn: money(0), dureeExerciceIn: Cgi219.DureeExercice.MoisEntiers(integer(12)), capitalEntierementLibereIn: true, detentionPersonnesPhysiquesIn: true }).tauxReduit
+    ? Cgi_219.impotSurLesSocietes({ dateAppreciationIn: date(closing), beneficeImposableIn: money(0), chiffreAffairesIn: money(0), dureeExerciceIn: Cgi_219.DureeExercice.MoisEntiers(integer(12)), capitalEntierementLibereIn: true, detentionPersonnesPhysiquesIn: true }).tauxReduit
     : null
   return {
     reduced: reduced ? bp(reduced) : 'au taux réduit',
-    patent: longTerm(Cgi219.NatureGain.ResultatNetArticle238(UNIT)),
-    ventureCapital: longTerm(Cgi219.NatureGain.PartsDeCapitalRisque(UNIT)),
-    realEstate: longTerm(Cgi219.NatureGain.TitresPreponderanceImmobiliereCotes(UNIT)),
-    participations: longTerm(Cgi219.NatureGain.TitresDeParticipation(UNIT)),
+    patent: longTerm(Cgi_219.NatureGain.ResultatNetArticle238(UNIT)),
+    ventureCapital: longTerm(Cgi_219.NatureGain.PartsDeCapitalRisque(UNIT)),
+    realEstate: longTerm(Cgi_219.NatureGain.TitresPreponderanceImmobiliereCotes(UNIT)),
+    participations: longTerm(Cgi_219.NatureGain.TitresDeParticipation(UNIT)),
     // CGI art. 219, IV (19 %), the "autres plus-values imposables à 19 %"
-    article219IV: known ? bp(gain(Cgi219.NatureGain.AutreElementActif(UNIT)).tauxDuIv) : unknown,
+    article219IV: known ? bp(gain(Cgi_219.NatureGain.AutreElementActif(UNIT)).tauxDuIv) : unknown,
     abatement: abatementPercent !== null ? `de ${formatBp(Math.round(abatementPercent * 100))}` : 'prévu à l’article 158, 3, 2° du CGI',
   }
 }
@@ -149,8 +148,8 @@ function labelRates(closing: string) {
 function bisDistributions(millesime: number, paid: { grossCents: number; eligibleCents: number } | null, loansCents: number | undefined) {
   const zero = money(0)
   const noLoss = { aLOuverture: zero, imputee: zero, realisee: zero }
-  const r = F2065Bis.annexe({
-    millesimeIn: millesimeIn(F2065Bis, millesime, '2065 bis-SD'),
+  const r = F2065_2065_bis.annexe({
+    millesimeIn: millesimeIn(F2065_2065_bis, millesime, '2065 bis-SD'),
     ligneAIn: money(paid?.grossCents ?? 0, 'distributions.a'),
     ligneBIn: zero,
     ligneCIn: zero,
@@ -178,7 +177,7 @@ function distributionCells(input: CoverInput, abatement: string): LiasseCell[] {
   const paid = input.distributions ?? null
   const loansCents = input.partnerLoansCents !== undefined ? Math.max(input.partnerLoansCents, 0) : undefined
   // The millésime of the closing, else the nearest one held until the form of the year is published (said in the note)
-  const held = nearestHeldMillesime(liasseMillesimeOf(closing), (m) => holdsMillesime(F2065Bis, m))
+  const held = nearestHeldMillesime(liasseMillesimeOf(closing), (m) => holdsMillesime(F2065_2065_bis, m))
   const law = held ? { ...held, ...bisDistributions(held.millesime, paid, loansCents) } : null
   const other = law ? millesimeWarning('2065 bis-SD', law) : null
   const otherNote = other ? ` ${other}` : ''
@@ -215,7 +214,7 @@ function resultBoxes(input: CoverInput) {
   if (!is) return null
   const { startDate, endDate } = input.fiscalYear
   const duration = durationOf(startDate, endDate)
-  const held = nearestHeldMillesime(liasseMillesimeOf(endDate), (m) => holdsMillesime(F2065, m))
+  const held = nearestHeldMillesime(liasseMillesimeOf(endDate), (m) => holdsMillesime(F2065_2065, m))
   if (!held) return null
   const zero = money(0)
   const months = duration.months
@@ -226,7 +225,7 @@ function resultBoxes(input: CoverInput) {
   const common = {
     exerciceOuvertLeIn: date(startDate),
     exerciceClosLeIn: date(endDate),
-    dureeExerciceIn: months !== null ? DureeExercice.MoisEntiers(positive(months, 'length.months')) : DureeExercice.Jours(positive(duration.days, 'length.days')),
+    dureeExerciceIn: months !== null ? Cgi_219.DureeExercice.MoisEntiers(positive(months, 'length.months')) : Cgi_219.DureeExercice.Jours(positive(duration.days, 'length.days')),
     resultatDEnsembleDuGroupeIn: false,
     pmeInnovanteIn: false,
     taxationAuTonnageIn: false,
@@ -250,12 +249,12 @@ function resultBoxes(input: CoverInput) {
     recettesNettesLocativesIn: zero,
     comptabiliteInformatiseeIn: true,
   }
-  const r = F2065.declaration({
+  const r = F2065_2065.declaration({
     ...common,
-    millesimeIn: millesimeIn(F2065, held.millesime, '2065-SD'),
-    regimeIn: input.regime === 'simplified' ? RegimeDImposition.RegimeSimplifieDImposition(UNIT) : RegimeDImposition.RegimeReelNormal(UNIT),
+    millesimeIn: millesimeIn(F2065_2065, held.millesime, '2065-SD'),
+    regimeIn: input.regime === 'simplified' ? F2065_2065_types.RegimeDImposition.RegimeSimplifieDImposition(UNIT) : F2065_2065_types.RegimeDImposition.RegimeReelNormal(UNIT),
     // The millésime 2025 alone prints the visa (none: Kledg does not hold a viseur); the CES and CTM boxes of the 2026 cadre F are computed apart
-    visaIn: held.millesime === 2025 ? present(Visa.AucunVisa(UNIT)) : absent,
+    visaIn: held.millesime === 2025 ? present(F2065_2065_types.Visa.AucunVisa(UNIT)) : absent,
     cesChiffreDAffairesExercicePrecedentIn: zero,
     cesImpotExerciceIn: zero,
     cesImpotExercicePrecedentIn: zero,

@@ -33,7 +33,7 @@ import { validateAccountingEntry } from '@/lib/accounting/validator'
 import { sequentialPartOf } from '@/lib/accounting/services/generate-next-entry-number.service'
 import { isOpeningJournal } from '@/lib/fec/format'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
-import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import * as Lpf_a47_a_1 from '@kledg/law/Lpf_a47_a_1'
 import { date, textInForce } from '@kledg/law/valeurs'
 import { FEC_REGIME, fecEcritures, fecLineZones, fecPresentation } from '@/lib/fec/law'
 import { entryBalance } from '@/lib/accounting/entry-balance'
@@ -158,9 +158,9 @@ const isAsciiDigit = (code: number) => code >= 48 && code <= 57
 
 /** Whether the first three characters of an account number are digits (Lpf_a47_a_1.ligne of @kledg/law, information 5). */
 function accountStartsWithDigits(asOf: CalendarDay, accountCode: string): boolean {
-  if (!textInForce(Fec, asOf)) return true
+  if (!textInForce(Lpf_a47_a_1, asOf)) return true
   const read = { dateAppreciationIn: date(asOf), regimeIn: FEC_REGIME, presentationIn: fecPresentation() }
-  const check = Fec.ligne({ ...read, ...fecLineZones(Fec.champs(read), ['', '', '', '', accountCode]) })
+  const check = Lpf_a47_a_1.ligne({ ...read, ...fecLineZones(Lpf_a47_a_1.champs(read), ['', '', '', '', accountCode]) })
   return !check.erreurs.some((e) => e.nature.tag === 'CompteHorsPlan')
 }
 
@@ -186,8 +186,8 @@ function numberingWarnings(entries: PlannedEntry[], fiscalYears: Map<number, Pla
     const numbered = list.map((e) => ({ e, seq: sequentialPartOf(e.entryNumber) }))
     if (numbered.some((x) => x.seq === null)) continue
     const scope = journal ? ` (journal ${journal})` : ''
-    if (!textInForce(Fec, fy.end)) continue
-    const order = Fec.ecritures({
+    if (!textInForce(Lpf_a47_a_1, fy.end)) continue
+    const order = Lpf_a47_a_1.ecritures({
       dateAppreciationIn: date(fy.end),
       ecrituresIn: fecEcritures(
         numbered.map(({ e, seq }) => ({

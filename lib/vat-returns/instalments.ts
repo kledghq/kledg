@@ -30,8 +30,8 @@
  */
 
 import type { TextSource } from '@/lib/law/text-source'
-import * as Cgi287 from '@kledg/law/Cgi_287'
-import * as Loi202512738 from '@kledg/law/Loi_2025_127_38'
+import * as Cgi_287 from '@kledg/law/Cgi_287'
+import * as Loi_2025_127_38 from '@kledg/law/Loi_2025_127_38'
 import { absent, cents, date, money, optional, present, textInForce } from '@kledg/law/valeurs'
 import { instalment3514Worksheets, type Instalment3514Worksheet } from './annexes'
 import { instalmentReduction } from './law-missing'
@@ -78,11 +78,11 @@ export function vatInstalmentsOfYear(year: number, facts: VatInstalmentFacts | u
   const previousVatCents = facts?.previousVatCents ?? null
   const asOf = date(`${year}-01-01`)
   const transitional = options.transitionalExerciceEnd === undefined ? absent : present(date(options.transitionalExerciceEnd))
-  const version = Cgi287.texteApplicableRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: transitional }).texte.tag
+  const version = Cgi_287.texteApplicableRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: transitional }).texte.tag
   const law =
     version === 'AucunTexte'
       ? null
-      : Cgi287.acomptesRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: transitional, taxeDueExercicePrecedentIn: money(previousVatCents ?? 0, 'previousVatCents') })
+      : Cgi_287.acomptesRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: transitional, taxeDueExercicePrecedentIn: money(previousVatCents ?? 0, 'previousVatCents') })
   const provided = law !== null && law.acomptesPrevus
   const known = previousVatCents !== null
   const exempt = provided && known && law.dispense
@@ -124,10 +124,10 @@ export function vatInstalmentsOfYear(year: number, facts: VatInstalmentFacts | u
 }
 
 /** CGI art. 287 in the version that governs the simplified regime, and loi n° 2025-127, art. 38, VI (its end) once in force; links from the modules' versions. */
-function instalmentSources(version: Exclude<Cgi287.Texte['tag'], 'AucunTexte'>, asOf: ReturnType<typeof date>): TextSource[] {
-  const loi = textInForce(Loi202512738, asOf)
+function instalmentSources(version: Exclude<Cgi_287.Texte['tag'], 'AucunTexte'>, asOf: ReturnType<typeof date>): TextSource[] {
+  const loi = textInForce(Loi_2025_127_38, asOf)
   return [
-    { label: 'CGI, art. 287', url: Cgi287.versions[version].url },
+    { label: 'CGI, art. 287', url: Cgi_287.versions[version].url },
     ...(loi?.text?.url ? [{ label: 'Loi n° 2025-127 du 14 février 2025, art. 38, VI', url: loi.text.url }] : []),
   ]
 }

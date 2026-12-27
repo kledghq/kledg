@@ -32,10 +32,10 @@ import { ExpenseTotals } from './expense-totals'
 import { mealLineTreatment } from '@/lib/expense-reports/exploitant-meals'
 import type { MealRuleView } from '@/lib/expense-reports/meal-rule.service'
 import { MealTreatmentNote } from './meal-split-note'
-import * as Cgian46B from '@kledg/law/Cgian4_6_b'
-import * as Cgian2242noniesA from '@kledg/law/Cgian2_242_nonies_a'
-import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
-import { niveauxDeTaux, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cgian4_6_b from '@kledg/law/Cgian4_6_b'
+import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
+import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, cents, date, decimal, integer, money, textInForce } from '@kledg/law/valeurs'
 import { formatEuros, lawToday } from '@/lib/utils/law-format'
 
@@ -43,33 +43,33 @@ import { formatEuros, lawToday } from '@/lib/utils/law-format'
 function normalRateOn(day: string): string {
   const asOf = date(day || lawToday())
   const bp = (d: { num: bigint; den: bigint }) => String(Number((d.num * BigInt(10000)) / d.den))
-  const r = niveauxDeTaux({ dateAppreciationIn: asOf, territoireIn: TerritoireDesTaux.Metropole(UNIT) })
+  const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: asOf, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
   return r.code.tag === 'AucunCode' ? '' : bp(r.normal)
 }
 
 /** The lightened mentions of an invoice of no amount (CGI ann. II art. 242 nonies A, II): its ceiling. */
 const mentionsAllegees = (asOf: ReturnType<typeof date>) =>
-  Cgian2242noniesA.mentionsAllegees({ dateAppreciationIn: asOf, montantHorsTaxeIn: money(0), facture289I5In: false, emetteurEnFranchiseIn: false, livraison258A258BIn: false, livraisonExoneree262Ter298SexiesIn: false, operation289_0Ii1In: false })
+  Cgian2_242_nonies_a.mentionsAllegees({ dateAppreciationIn: asOf, montantHorsTaxeIn: money(0), facture289I5In: false, emetteurEnFranchiseIn: false, livraison258A258BIn: false, livraisonExoneree262Ter298SexiesIn: false, operation289_0Ii1In: false })
 
 /** The ceiling of a ticket that is enough to recover VAT (CGI ann. II art. 242 nonies A, II), today. */
 function ticketCeiling(): string {
   const asOf = date(lawToday())
-  if (!textInForce(Cgian2242noniesA, asOf)) return 'le plafond de la loi'
+  if (!textInForce(Cgian2_242_nonies_a, asOf)) return 'le plafond de la loi'
   return `${formatEuros(cents(mentionsAllegees(asOf).seuil))} HT`
 }
 
 /** The ceiling of a gift whose VAT is recoverable on `day` (Cgian4_28_00_a, CGI ann. IV art. 28-00 A). */
 function giftCeiling(day: string): string {
   const asOf = date(day || lawToday())
-  if (!textInForce(Cgian42800A, asOf)) return 'le plafond de la loi'
-  return `${formatEuros(cents(Cgian42800A.cadeauTresFaibleValeur({ dateAppreciationIn: asOf, valeurToutesTaxesComprisesIn: money(0) }).plafond))} TTC`
+  if (!textInForce(Cgian4_28_00_a, asOf)) return 'le plafond de la loi'
+  return `${formatEuros(cents(Cgian4_28_00_a.cadeauTresFaibleValeur({ dateAppreciationIn: asOf, valeurToutesTaxesComprisesIn: money(0) }).plafond))} TTC`
 }
 
 /** The increase of the mileage scale for an electric vehicle in the year of `day`, in whole percent (Cgian4_6_b.fraisKilometriques, CGI ann. IV art. 6 B, the scale in force on 31 December of the next year). */
 function electricIncrease(day: string): string | null {
   const asOf = `${Number((day || lawToday()).slice(0, 4)) + 1}-12-31`
-  if (!textInForce(Cgian46B, asOf)) return null
-  const rule = Cgian46B.fraisKilometriques({ dateAppreciationIn: date(asOf), categorieIn: Cgian46B.Categorie.Automobile(UNIT), puissanceIn: integer(4), distanceIn: decimal(1000), electriqueIn: true })
+  if (!textInForce(Cgian4_6_b, asOf)) return null
+  const rule = Cgian4_6_b.fraisKilometriques({ dateAppreciationIn: date(asOf), categorieIn: Cgian4_6_b.Categorie.Automobile(UNIT), puissanceIn: integer(4), distanceIn: decimal(1000), electriqueIn: true })
   const scale = cents(rule.montantBareme)
   return scale > 0 ? `${Math.round((cents(rule.majoration) * 100) / scale)}\u00a0%` : null
 }

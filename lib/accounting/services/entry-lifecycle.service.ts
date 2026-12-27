@@ -15,8 +15,8 @@
  * Every write goes through assertEntryWritableInFiscalYear (closed years).
  */
 
-import { mentions, texteApplicable } from '@kledg/law/Ccom_r123_174'
-import { caractereDefinitif } from '@kledg/law/Pcg_1031_3'
+import * as Ccom_r123_174 from '@kledg/law/Ccom_r123_174'
+import * as Pcg_1031_3 from '@kledg/law/Pcg_1031_3'
 import { date as lawDate } from '@kledg/law/valeurs'
 import { writeAuditLogInTx } from '@/lib/audit/in-transaction'
 import { CLOSING_JOURNAL, OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
@@ -312,8 +312,8 @@ export interface CreateEntryInput {
 export function entryWarnings(description: string | null | undefined, date: Date | string): PCGWarning[] {
   const day = calendarDayOf(date)
   if (!day) return []
-  if (texteApplicable({ dateAppreciationIn: lawDate(day) }).texte.tag === 'AucunTexte') return []
-  const r = mentions({
+  if (Ccom_r123_174.texteApplicable({ dateAppreciationIn: lawDate(day) }).texte.tag === 'AucunTexte') return []
+  const r = Ccom_r123_174.mentions({
     dateAppreciationIn: lawDate(day),
     origineIn: true,
     libelleIn: !!description && description.trim().length > 0,
@@ -333,7 +333,7 @@ export function entryWarnings(description: string | null | undefined, date: Date
 
 /** Throws unless the entry may still be modified or deleted: a validated entry is final (Pcg_1031_3.caractereDefinitif of @kledg/law, PCG art. 1031-3). */
 function assertEntryCanChange(entry: { status: string; entryNumber: string }, change: 'modify' | 'delete'): void {
-  const finality = caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: entry.status === 'validated' })
+  const finality = Pcg_1031_3.caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: entry.status === 'validated' })
   if (change === 'modify' ? !finality.modificationPermise : !finality.suppressionPermise) throw new ConflictError(immutableEntryMessage(entry.entryNumber))
 }
 

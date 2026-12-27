@@ -60,9 +60,9 @@
  */
 
 import type { TextSource } from '@/lib/law/text-source'
-import * as Cgi212 from '@kledg/law/Cgi_212'
-import * as Cgi212bis from '@kledg/law/Cgi_212_bis'
-import * as Cgi39 from '@kledg/law/Cgi_39'
+import * as Cgi_212 from '@kledg/law/Cgi_212'
+import * as Cgi_212_bis from '@kledg/law/Cgi_212_bis'
+import * as Cgi_39 from '@kledg/law/Cgi_39'
 import { cents, date, decimal, decimalOf, integer, money, textInForce, type Versioned } from '@kledg/law/valeurs'
 import { addIsoDays, isoDateToUtc, utcDaysInclusive } from '@/lib/utils/date'
 import type { Adjustment } from './compute'
@@ -186,15 +186,15 @@ const NO_CONDITIONAL: ConditionalFinancialBalances = { chargesCents: 0, incomeCe
  * account of the year. Null when @kledg/law holds no version that day.
  */
 export function financialChargeBalances(closing: string, balances: ReadonlyArray<{ code: string; balanceCents: number }>): { chargesCents: number; incomeCents: number; conditional: ConditionalFinancialBalances; sources: TextSource[] } | null {
-  if (textInForce(Cgi212bis, closing) === null) return null
+  if (textInForce(Cgi_212_bis, closing) === null) return null
   const asOf = date(closing)
-  const roots = Cgi212bis.comptesFinanciers({ dateAppreciationIn: asOf }).comptes.flatMap((l) => l.comptes.map(String))
+  const roots = Cgi_212_bis.comptesFinanciers({ dateAppreciationIn: asOf }).comptes.flatMap((l) => l.comptes.map(String))
   let chargesCents = 0
   let incomeCents = 0
   const conditional = { chargesCents: 0, incomeCents: 0, accounts: [] as string[] }
   for (const { code, balanceCents } of balances) {
     if (balanceCents === 0 || !roots.some((r) => code.startsWith(r))) continue
-    const line = Cgi212bis.comptesFinanciersDuCompte({ dateAppreciationIn: asOf, debutsDuNumeroIn: accountStarts(code) }).comptes[0]
+    const line = Cgi_212_bis.comptesFinanciersDuCompte({ dateAppreciationIn: asOf, debutsDuNumeroIn: accountStarts(code) }).comptes[0]
     if (!line) continue
     const charge = line.sens.tag === 'ChargeFinanciere'
     const amount = charge ? balanceCents : -balanceCents
@@ -205,7 +205,7 @@ export function financialChargeBalances(closing: string, balances: ReadonlyArray
     } else if (charge) chargesCents += amount
     else incomeCents += amount
   }
-  return { chargesCents: Math.max(chargesCents, 0), incomeCents: Math.max(incomeCents, 0), conditional, sources: sourceOf('CGI, art. 212 bis', Cgi212bis, closing) }
+  return { chargesCents: Math.max(chargesCents, 0), incomeCents: Math.max(incomeCents, 0), conditional, sources: sourceOf('CGI, art. 212 bis', Cgi_212_bis, closing) }
 }
 
 /** The inputs of the tax EBITDA of art. 212 bis, II, from the worksheet (cents). */
@@ -235,10 +235,10 @@ export function interestLimitsOf(input: InterestLimitsInput, partnerNonDeductibl
   const related = input.relatedLoans ?? []
   // The interest of the loans of related enterprises is a financial charge of the books Kledg may have left out (a conditional account): at least theirs
   const chargesCents = Math.max(financialChargesCents, related.reduce((s, l) => s + l.interestPaidCents, 0))
-  if (textInForce(Cgi212, input.closing) === null || textInForce(Cgi212bis, input.closing) === null) return null
+  if (textInForce(Cgi_212, input.closing) === null || textInForce(Cgi_212_bis, input.closing) === null) return null
   const asOf = date(input.closing)
   const ebitdaLaw = ebitda
-    ? Cgi212bis.resultatCorrige({
+    ? Cgi_212_bis.resultatCorrige({
         dateAppreciationIn: asOf,
         chargesFinancieresIn: positiveMoney(chargesCents, 'financialChargesCents'),
         produitsFinanciersIn: positiveMoney(financialIncomeCents, 'financialIncomeCents'),
@@ -254,12 +254,12 @@ export function interestLimitsOf(input: InterestLimitsInput, partnerNonDeductibl
   // Art. 212, I needs the limit rate of art. 39, 1, 3°: without it the loans are not passed and the worksheet says so
   const loans = limitRate !== null ? lawRelatedLoans(related) : []
   const rate = decimal(limitRate ?? 0)
-  const lines = loans.map((pret) => Cgi212.interetsDUnPret({ dateAppreciationIn: asOf, pretIn: pret, tauxArticle39In: rate }))
-  const article212 = Cgi212.interetsDesPrets({ dateAppreciationIn: asOf, pretsIn: loans, tauxArticle39In: rate })
+  const lines = loans.map((pret) => Cgi_212.interetsDUnPret({ dateAppreciationIn: asOf, pretIn: pret, tauxArticle39In: rate }))
+  const article212 = Cgi_212.interetsDesPrets({ dateAppreciationIn: asOf, pretsIn: loans, tauxArticle39In: rate })
   const relatedNonDeductible = cents(article212.interetsNonDeductibles)
-  const afterI = Cgi212bis.chargesApresArticle212({ dateAppreciationIn: asOf, chargesFinancieresDesComptesIn: money(chargesCents), interetsArticle212In: article212 }).chargesFinancieres
+  const afterI = Cgi_212_bis.chargesApresArticle212({ dateAppreciationIn: asOf, chargesFinancieresDesComptesIn: money(chargesCents), interetsArticle212In: article212 }).chargesFinancieres
   const withThin = thin && thin.relatedSumsCents > 0
-  const net = Cgi212bis.chargesFinancieresNettes({
+  const net = Cgi_212_bis.chargesFinancieresNettes({
     dateAppreciationIn: asOf,
     membreGroupeFiscalIn: false,
     chargesFinancieresIn: afterI,
@@ -308,7 +308,7 @@ export function interestLimitsOf(input: InterestLimitsInput, partnerNonDeductibl
     relatedNonDeductibleCents: limitRate !== null ? relatedNonDeductible : 0,
     thinlyCapitalised: net.sousCapitalisee,
     unansweredLenders: [...(input.unansweredLenders ?? [])],
-    sources: [...sourceOf('CGI, art. 212', Cgi212, input.closing), ...sourceOf('CGI, art. 212 bis', Cgi212bis, input.closing)],
+    sources: [...sourceOf('CGI, art. 212', Cgi_212, input.closing), ...sourceOf('CGI, art. 212 bis', Cgi_212_bis, input.closing)],
   }
 }
 
@@ -442,11 +442,11 @@ export function partnerInterest(given: PartnerInterestInput): PartnerInterest {
     return { ...base, result: null, limits, adjustments: related(limits) }
   }
   const yearFraction = input.duration.months !== null ? input.duration.months / 12 : input.duration.days / 365
-  if (textInForce(Cgi39, input.closing) === null) {
+  if (textInForce(Cgi_39, input.closing) === null) {
     const limits = interestLimitsOf(input, 0, rate)
     return { ...base, result: null, limits, adjustments: related(limits) }
   }
-  const law = Cgi39.interetsComptesAssocies({
+  const law = Cgi_39.interetsComptesAssocies({
     dateAppreciationIn: date(input.closing),
     interetsServisIn: positiveMoney(input.interestPaidCents, 'interestPaidCents'),
     sommesMisesADispositionIn: money(Math.max(input.averageLoansCents, 0)),

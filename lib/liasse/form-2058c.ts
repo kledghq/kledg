@@ -48,8 +48,8 @@
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
-import * as F2058CForm from '@kledg/law/F2050_2058_c'
-import { QualiteDansLeGroupe } from '@kledg/law/F2050_2058_c_types'
+import * as F2050_2058_c from '@kledg/law/F2050_2058_c'
+import * as F2050_2058_c_types from '@kledg/law/F2050_2058_c_types'
 import { millesimeIn } from '@/lib/law/millesime'
 import { decimal, decimalOf, int, money, UNIT } from '@kledg/law/valeurs'
 import { liasseLineOf, type LiasseLine } from './table-lines'
@@ -107,9 +107,9 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   const otherAllocations = manual('ZF', 'Autres répartitions', 'Tantièmes, parts de bénéfices des associés en industrie... : ne se lisent pas dans les comptes.')
   const retainedClosingCents = pick([RETAINED_EARNINGS_ACCOUNT]).reduce((s, a) => s - (a.openingCents + a.debitCents - a.creditCents), 0)
   const retainedClosing = books('ZG', 'Report à nouveau', retainedClosingCents, [RETAINED_EARNINGS_ACCOUNT])
-  const year = millesimeIn(F2058CForm, millesime, '2058-C-SD')
+  const year = millesimeIn(F2050_2058_c, millesime, '2058-C-SD')
   // Totals I and II: `affectationDuResultat`, the origins 0C, 0D, 0E and the allocations ZB, ZD, ZE, ZF (not typed: zero), ZG
-  const allocationLaw = F2058CForm.affectationDuResultat({
+  const allocationLaw = F2050_2058_c.affectationDuResultat({
     millesimeIn: year,
     originesIn: [opening([RETAINED_EARNINGS_ACCOUNT]), opening([RESULT_ACCOUNT]), fromReservesCents].map((c) => money(c)),
     affectationsIn: [credits([LEGAL_RESERVE_ACCOUNT]), credits([RESERVES_ACCOUNT], [LEGAL_RESERVE_ACCOUNT]), credits([DIVIDENDS_PAYABLE_ACCOUNT]), 0, retainedClosingCents].map((c) => money(c)),
@@ -119,7 +119,7 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   const totalII = { ...sumCells('ZH', 'Total II', [legal, otherReserves, dividends, otherAllocations, retainedClosing]), value: eurosAmount(allocation.lines.ZH) }
 
   // Renseignements divers: the lines of the 2058-SD, their boxes and accounts (`lignesDuTableau`)
-  const lawLines = F2058CForm.lignesDuTableau({ millesimeIn: year }).lignes.map((l) => liasseLineOf('2058-C', l))
+  const lawLines = F2050_2058_c.lignesDuTableau({ millesimeIn: year }).lignes.map((l) => liasseLineOf('2058-C', l))
   const line = (name: string): LiasseLine => {
     const found = lawLines.find((l) => l.line === name)
     if (!found) throw new Error(`The 2058-C module gives no line ${name} of the 2058-C-SD ${millesime}`)
@@ -153,11 +153,11 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   const taxCells = detailCells(taxParts)
   // The totals ZJ and YX add their rounded lines (`detailDesPostes` of the 2058-C module), the lines in the order of the form.
   const partCents = (parts: LiasseLine[]) => parts.map((l) => money(l.accounts.length > 0 ? chargeOf(l) : 0))
-  const detailLaw = F2058CForm.detailDesPostes({ millesimeIn: year, autresAchatsEtChargesExternesIn: partCents(externalParts), impotsEtTaxesIn: partCents(taxParts) })
+  const detailLaw = F2050_2058_c.detailDesPostes({ millesimeIn: year, autresAchatsEtChargesExternesIn: partCents(externalParts), impotsEtTaxesIn: partCents(taxParts) })
   const detailLines: Record<string, number> = { [boxOf(externalLine)]: lawEuros(detailLaw.ligneZj), [boxOf(taxesLine)]: lawEuros(detailLaw.ligneYx) }
   const detailTotal = (box: string) => detailLines[box]!
   // YY and YZ rounded to the euro (`montantsDeTva` of the 2058-C module)
-  const vatLaw = F2058CForm.montantsDeTva({ millesimeIn: year, tvaCollecteeIn: money(input.vat.collectedCents), tvaDeductibleBiensEtServicesIn: money(input.vat.deductibleCents) })
+  const vatLaw = F2050_2058_c.montantsDeTva({ millesimeIn: year, tvaCollecteeIn: money(input.vat.collectedCents), tvaDeductibleBiensEtServicesIn: money(input.vat.deductibleCents) })
   const vat = { lines: { YY: lawEuros(vatLaw.ligneYy), YZ: lawEuros(vatLaw.ligneYz) } }
   /** The "dont" line of a line: J8 of XQ, ES of ST, ZS of 9Z. */
   const partOf = (of: LiasseLine) => lawLines.find((l) => l.role === 'of' && l.of === of.line)
@@ -196,10 +196,10 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   // nor RG and RH, nor whether the company is in an integrated group (JA to JH): they stay to fill by hand and are not given to the law.
   const partnerRates = input.partnerLoanRatesBp && input.partnerLoanRatesBp.length > 0 ? input.partnerLoanRatesBp : null
   const zkLaw = partnerRates
-    ? F2058CForm.tauxServiAuxAssocies({ millesimeIn: year, sommesIn: partnerRates.map((bp) => ({ tauxDeRemuneration: decimal(`${bp ?? 0}/100`), tauxDIndexation: decimal(0) })) }).ligneZk
+    ? F2050_2058_c.tauxServiAuxAssocies({ millesimeIn: year, sommesIn: partnerRates.map((bp) => ({ tauxDeRemuneration: decimal(`${bp ?? 0}/100`), tauxDIndexation: decimal(0) })) }).ligneZk
     : decimal(0)
   const zero = money(0)
-  const diversLaw = F2058CForm.renseignementsDivers({
+  const diversLaw = F2050_2058_c.renseignementsDivers({
     millesimeIn: year,
     ligneZkIn: zkLaw,
     filialesEtParticipationsIn: input.subsidiaries.listed > 0,
@@ -207,7 +207,7 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
     investissementRecuIn: zero,
     societeJaIn: zero, societeJkIn: zero, societeJlIn: zero, societeJmIn: zero, societeJcIn: zero,
     groupeJdIn: zero, groupeJnIn: zero, groupeJoIn: zero, groupeJpIn: zero, groupeJfIn: zero,
-    qualiteDansLeGroupeIn: QualiteDansLeGroupe.HorsDuRegimeDeGroupe(UNIT),
+    qualiteDansLeGroupeIn: F2050_2058_c_types.QualiteDansLeGroupe.HorsDuRegimeDeGroupe(UNIT),
   })
   const misc = { ZK: decimalOf(zkLaw), ZR: int(diversLaw.ligneZr) }
   const zr = misc.ZR

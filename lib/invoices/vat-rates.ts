@@ -30,8 +30,8 @@
  * territory is refused (isFrenchVatRate, amounts.ts).
  */
 
-import { Collectivite } from '@kledg/law/Cibs_l211_7'
-import { niveauxDeTaux, TerritoireDesTaux, territoireDeTaxation } from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cibs_l211_7 from '@kledg/law/Cibs_l211_7'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, optional, UNIT, type CDate, type Decimal } from '@kledg/law/valeurs'
 
 /** Where an operation takes place, as CGI art. 294 and CIBS art. L211-7 name the places. */
@@ -55,10 +55,10 @@ const NO_VAT_BP = 0
 /** A Catala rate in basis points (0.2 is 2000). */
 const bp = (d: Decimal): number => Number((d.num * BigInt(10000)) / d.den)
 
-const TERRITOIRE: Record<VatTerritory, TerritoireDesTaux> = {
-  mainland: TerritoireDesTaux.Metropole(UNIT),
-  corsica: TerritoireDesTaux.Corse(UNIT),
-  overseas: TerritoireDesTaux.GuadeloupeMartiniqueReunion(UNIT),
+const TERRITOIRE: Record<VatTerritory, Ordonnance_2025_1247_49.TerritoireDesTaux> = {
+  mainland: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT),
+  corsica: Ordonnance_2025_1247_49.TerritoireDesTaux.Corse(UNIT),
+  overseas: Ordonnance_2025_1247_49.TerritoireDesTaux.GuadeloupeMartiniqueReunion(UNIT),
 }
 
 /**
@@ -67,7 +67,7 @@ const TERRITOIRE: Record<VatTerritory, TerritoireDesTaux> = {
  * rates of Corsica and overseas (Ordonnance_2025_1247_49.niveauxDeTaux).
  */
 function rateLevels(territory: VatTerritory, d: CDate): number[] | null {
-  const r = niveauxDeTaux({ dateAppreciationIn: d, territoireIn: TERRITOIRE[territory] })
+  const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: TERRITOIRE[territory] })
   if (r.code.tag === 'AucunCode') return null
   const levels = [r.normal, optional(r.intermediaire), r.reduit, optional(r.tresReduit), optional(r.nul)].filter((x): x is Decimal => x !== null)
   return levels.concat(r.particuliers).map(bp)
@@ -123,7 +123,7 @@ const COLLECTIVITE = {
 /** Whether French VAT applies at a place on a day; null before the first wording held. */
 function vatAppliesAt(place: VatPlace, d: CDate): boolean | null {
   const ctor = COLLECTIVITE[place]
-  const r = territoireDeTaxation({ dateAppreciationIn: d, collectiviteIn: Collectivite[ctor](UNIT) })
+  const r = Ordonnance_2025_1247_49.territoireDeTaxation({ dateAppreciationIn: d, collectiviteIn: Cibs_l211_7.Collectivite[ctor](UNIT) })
   return r.code.tag === 'AucunCode' ? null : r.taxeApplicable
 }
 

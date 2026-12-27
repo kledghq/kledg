@@ -5,8 +5,8 @@
  * according to PCG (Plan Comptable Général) standards.
  */
 
-import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1';
-import { zeroDuCadreComptable } from '@kledg/law/Pcg_1131_2';
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
+import * as Pcg_1131_2 from '@kledg/law/Pcg_1131_2'
 import { optional } from '@kledg/law/valeurs';
 import { getAccountByCode } from '@/lib/accounting/pcg-utils';
 import { accountClassIn, currentChartDay, subdivisionIn } from '@/lib/accounting/pcg-labels';
@@ -30,7 +30,7 @@ export function simplifyAccountCode(code: string): string {
   // No sibling known: comptesDeMemeNiveauIn false
   const globalZero = (number: string) =>
     number.endsWith('0') &&
-    zeroDuCadreComptable({ ...accountClassIn(number), nombreDeChiffresIn: BigInt(number.length), terminaisonIn: BigInt(0), comptesDeMemeNiveauIn: false }).zeroGlobal;
+    Pcg_1131_2.zeroDuCadreComptable({ ...accountClassIn(number), nombreDeChiffresIn: BigInt(number.length), terminaisonIn: BigInt(0), comptesDeMemeNiveauIn: false }).zeroGlobal;
   let simplified = code;
   while (simplified.length > 2 && globalZero(simplified)) simplified = simplified.slice(0, -1);
   return simplified;
@@ -49,7 +49,7 @@ export function getParentAccountCode(code: string): string | null {
   const simplifiedCode = simplifyAccountCode(code);
 
   // The account of the list it subdivides (Pcg_1131_1.compteDivisionnaire of @kledg/law, PCG art. 1131-1)
-  const account = compteDivisionnaire(subdivisionIn(simplifiedCode, currentChartDay()));
+  const account = Pcg_1131_1.compteDivisionnaire(subdivisionIn(simplifiedCode, currentChartDay()));
   const parent = account.applicable ? optional(account.compteSubdivise) : null;
   if (parent !== null) {
     return String(parent);

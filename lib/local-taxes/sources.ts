@@ -6,14 +6,14 @@
  * 13 December 2026 (ids checked against @kledg/law in the tests). Pure data, usable on both sides.
  */
 
-import { formulaires as form1330ByMillesime } from '@kledg/law/Cvae1330_declaration'
-import { formulaires as form1329ACByMillesime } from '@kledg/law/Cvae1329ac_releve'
-import { formulaires as form1329DEFByMillesime } from '@kledg/law/Cvae1329def_declaration'
+import * as Cvae1330_declaration from '@kledg/law/Cvae1330_declaration'
+import * as Cvae1329ac_releve from '@kledg/law/Cvae1329ac_releve'
+import * as Cvae1329def_declaration from '@kledg/law/Cvae1329def_declaration'
 
 /** The forms cited, of the millésime of each (`formulaires` of the form-level modules). */
-const form1330 = form1330ByMillesime[2026]
-const form1329AC = form1329ACByMillesime[2026]
-const form1329DEF = form1329DEFByMillesime[2025]
+const form1330 = Cvae1330_declaration.formulaires[2026]
+const form1329AC = Cvae1329ac_releve.formulaires[2026]
+const form1329DEF = Cvae1329def_declaration.formulaires[2025]
 
 export interface LocalTaxSource {
   label: string
