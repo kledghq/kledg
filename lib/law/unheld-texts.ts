@@ -33,6 +33,8 @@ export const LEGIFRANCE = {
   // Articles of the codes
   /** CGI, annexe II, art. 36. */
   cgiAnn2Art36: article('LEGIARTI000006293719'),
+  /** CGI, art. 256 C. */
+  cgi256C: article('LEGIARTI000046872949'),
   /** CGI, art. 241. */
   cgi241: article('LEGIARTI000030751910'),
   /** CGI, art. 213. */
@@ -45,6 +47,8 @@ export const LEGIFRANCE = {
   cgi1417: article('LEGIARTI000054373249'),
   /** C. com., art. L222-2. */
   ccomL222_2: article('LEGIARTI000006222687'),
+  /** C. com., art. L227-11. */
+  ccomL227_11: article('LEGIARTI000024039876'),
   /** C. com., art. R223-37. */
   ccomR223_37: article('LEGIARTI000047883222'),
   /** C. com., art. R225-166-1. */

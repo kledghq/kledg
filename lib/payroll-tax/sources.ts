@@ -17,33 +17,35 @@ import * as Ts2502_declaration from '@kledg/law/Ts2502_declaration'
 import { chartLabel, listed, pcgCitation } from '@/lib/accounting/pcg-labels'
 import { firstDayInForce, formatLawDay } from '@/lib/utils/law-format'
 import { payrollTaxRates, payrollTaxYearRules, reliefAmounts } from './rules'
+import * as Cgi_1679 from '@kledg/law/Cgi_1679'
+import * as Cgi_1679_a from '@kledg/law/Cgi_1679_a'
+import * as Cgi_231 from '@kledg/law/Cgi_231'
+import * as Cgian3_369 from '@kledg/law/Cgian3_369'
+import { cite, lawText, textSource, type Citation, type TextSource } from '@/lib/law/text-source'
+import { LEGIFRANCE } from '@/lib/law/unheld-texts'
 
 /** The forms cited, of the millésime of each (`formulaires` of the form-level modules). */
 const form2502of2025 = Ts2502_declaration.formulaires[2025]
 
-export interface PayrollTaxSource {
-  label: string
-  url: string
-}
+export type PayrollTaxSource = TextSource
 
 const BOFIP = 'https://bofip.impots.gouv.fr/bofip/'
 /** The charge and the debt of the tax (PCG art. 1214-44 and list of art. 1121-1, @kledg/law `Pcg_1214_44.autresImpots`): 6311 and 447. */
 const PAYROLL_TAX = Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.TaxeSurLesSalaires(UNIT) })
 const PAYROLL_TAX_ACCOUNTS = { charge: listed(PAYROLL_TAX.compteDeCharge), credit: listed(PAYROLL_TAX.compteCredite) }
 const accountText = (ref: { number: string; label: string }) => `${ref.number} ${chartLabel(ref.label)}`
-const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 
 export const PAYROLL_TAX_SOURCES = {
   /** Version in force from 1 July 2026 to 31 December 2026 (limits of 2026: 9 229 € and 18 423 €). */
-  cgi231: { label: 'CGI, art. 231 (redevables, assiette, taux)', url: `${LEGIFRANCE}LEGIARTI000054370158` },
+  cgi231: lawText('CGI, art. 231 (redevables, assiette, taux)', Cgi_231),
   /** The day the article applies from is added by payrollTaxSources (vatGroupExemptionStart). */
-  cgi231A: { label: 'CGI, art. 231 A (exonération des rémunérations versées par le membre d’un assujetti unique)', url: `${LEGIFRANCE}LEGIARTI000051203013` },
-  cgi256C: { label: 'CGI, art. 256 C, III, 7 (l’assujetti unique est sans incidence sur les autres impôts de ses membres : le membre non exonéré est redevable sur son propre rapport)', url: `${LEGIFRANCE}LEGIARTI000046872949` },
+  cgi231A: lawText('CGI, art. 231 A (exonération des rémunérations versées par le membre d’un assujetti unique)', Cgi_231_a),
+  cgi256C: { label: 'CGI, art. 256 C, III, 7 (l’assujetti unique est sans incidence sur les autres impôts de ses membres : le membre non exonéré est redevable sur son propre rapport)', url: LEGIFRANCE.cgi256C },
   bofipVatGroup: { label: 'BOI-TVA-AU-30 §80 (taxe sur les salaires du membre d’un assujetti unique : opérations internes sans droit à déduction)', url: `${BOFIP}13463-PGP.html/identifiant=BOI-TVA-AU-30-20221025` },
-  cgi1679: { label: 'CGI, art. 1679 (franchise et décote)', url: `${LEGIFRANCE}LEGIARTI000026950015` },
+  cgi1679: lawText('CGI, art. 1679 (franchise et décote)', Cgi_1679),
   /** Version in force from 1 July 2026 (abattement of 2026: 24 256 €). */
-  cgi1679A: { label: 'CGI, art. 1679 A (abattement des associations)', url: `${LEGIFRANCE}LEGIARTI000054373070` },
-  cgiAnn3_369: { label: 'CGI, annexe III, art. 369 (relevés, déclaration annuelle, délais après une cession, une cessation ou un décès)', url: `${LEGIFRANCE}LEGIARTI000026848794` },
+  cgi1679A: lawText('CGI, art. 1679 A (abattement des associations)', Cgi_1679_a),
+  cgiAnn3_369: lawText('CGI, annexe III, art. 369 (relevés, déclaration annuelle, délais après une cession, une cessation ou un décès)', Cgian3_369),
   // LAW-MISSING (doctrine): the rapport rounded down to the unit and the table of 10 to 20 %, BOI-TPS-TS-20-30; @kledg/law Cgi_231.assujettissement, Cgi_231.rapportAdmis holds it, to be called by appliedRatio of rules.ts (another agent's file)
   bofipRatio: { label: 'BOI-TPS-TS-20-30 (rapport d’assujettissement, arrondi à l’unité inférieure, tableau de 10 à 20 %)', url: `${BOFIP}6693-PGP.html/identifiant=BOI-TPS-TS-20-30-20220330` },
   bofipLiquidation: { label: 'BOI-TPS-TS-30 (liquidation, abattement après franchise et décote)', url: `${BOFIP}6686-PGP.html/identifiant=BOI-TPS-TS-30-20200624` },
@@ -53,7 +55,7 @@ export const PAYROLL_TAX_SOURCES = {
   notice2502: { label: 'Notice 2502-SD (déclaration annuelle des salaires 2025, calcul par tranches puis rapport)', url: form2502of2025.noticeUrl },
   faq: { label: 'impots.gouv.fr : comment déclarer et payer ma taxe sur les salaires', url: 'https://www.impots.gouv.fr/professionnel/questions/comment-declarer-et-payer-ma-taxe-sur-les-salaires-ts' },
   pcg: { label: `PCG, liste des comptes (${accountText(PAYROLL_TAX_ACCOUNTS.charge)}, ${accountText(PAYROLL_TAX_ACCOUNTS.credit)})`, url: pcgCitation('1121-1', 133).url },
-} as const satisfies Record<string, PayrollTaxSource>
+} as const satisfies Record<string, Citation>
 
 /**
  * The first day CGI art. 231 A applies (loi de finances pour 2025): the first day Cgi_231_a of
@@ -82,8 +84,10 @@ export function payrollTaxSources(year: number): PayrollTaxSource[] {
   const antilles = payrollTaxRates(year, 'guadeloupe_martinique_reunion')
   const guyane = payrollTaxRates(year, 'guyane_mayotte')
   const relief = reliefAmounts(asOf)
-  const vatGroupUrl = textInForce(Cgi_231_a, asOf)?.text?.url ?? null
-  return Object.entries(PAYROLL_TAX_SOURCES).map(([key, source]) => {
+  const vatGroupUrl = textSource('CGI, art. 231 A', Cgi_231_a, asOf)?.url ?? null
+  const sources = Object.entries(PAYROLL_TAX_SOURCES).map(([key, entry]): PayrollTaxSource | null => {
+    const source = cite(entry, asOf)
+    if (!source) return null
     if (key === 'cgi231' && rules && article231 && mainland && antilles && guyane) {
       const rates = `taux de ${percent(mainland.base)}, ${percent(mainland.base + mainland.first)} et ${percent(mainland.base + mainland.second)} ; ${percent(antilles.base)} et ${percent(guyane.base)} outre-mer, sans taux majorés`
       return { label: `CGI, art. 231 (redevables, assiette, ${rates}) ; seuils de ${year} : ${euros(rules.lowerCents)} et ${euros(rules.upperCents)}`, url: article231.url }
@@ -99,4 +103,5 @@ export function payrollTaxSources(year: number): PayrollTaxSource[] {
     if (key === 'cgi1679') return { label: 'CGI, art. 1679 (franchise et décote)', url: source.url }
     return source
   })
+  return sources.filter((s) => s !== null)
 }

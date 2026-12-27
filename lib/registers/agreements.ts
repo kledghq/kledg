@@ -31,7 +31,8 @@ import * as Ccom_l227_10 from '@kledg/law/Ccom_l227_10'
 import * as Ccom_l225_43 from '@kledg/law/Ccom_l225_43'
 import * as Ccom_l227_12 from '@kledg/law/Ccom_l227_12'
 import { UNIT, date, integer, textInForce } from '@kledg/law/valeurs'
-import { textSource, type TextSource } from '@/lib/law/text-source'
+import { citeAll, lawText, textSource, type Citation, type TextSource } from '@/lib/law/text-source'
+import { LEGIFRANCE } from '@/lib/law/unheld-texts'
 
 export interface RelatedParty {
   name: string
@@ -136,7 +137,7 @@ export function reviewAgreements(input: {
   const rule = Ccom_l227_10.conventions({ dateAppreciationIn: date(asOf), nombreDAssociesIn: integer(input.soleAssociate ? 1 : 2) })
   const l227_10 = textSource('C. com., art. L227-10', Ccom_l227_10, asOf)
   if (!rule.applicable || !l227_10) throw new Error(`Conventions réglementées de la SAS (C. com., art. L227-10): aucune règle de @kledg/law au ${asOf}`)
-  const sources = [l227_10, AGREEMENT_SOURCES.L227_11, AGREEMENT_SOURCES.L227_12, AGREEMENT_SOURCES.L225_43]
+  const sources = [l227_10, ...citeAll(asOf, [AGREEMENT_SOURCES.L227_11, AGREEMENT_SOURCES.L227_12, AGREEMENT_SOURCES.L225_43])]
   const associate = input.parties.find((p) => p.role === 'sole-associate') ?? input.parties[0]
   const president = input.parties.find((p) => p.role === 'president') ?? null
   const inYear = (d: string) => d >= input.fiscalYear.startDate && d <= input.fiscalYear.endDate
@@ -224,9 +225,8 @@ export function reviewAgreements(input: {
   return { mentionInRegister: rule.mentionAuRegistreDesDecisions, candidates, forbiddenLoan, notes, sources }
 }
 
-const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 export const AGREEMENT_SOURCES = {
-  L227_11: { label: 'C. com., art. L227-11', url: `${LEGIFRANCE}LEGIARTI000024039876` },
-  L227_12: { label: 'C. com., art. L227-12', url: `${LEGIFRANCE}LEGIARTI000006227093` },
-  L225_43: { label: 'C. com., art. L225-43', url: `${LEGIFRANCE}LEGIARTI000020465599` },
-} as const
+  L227_11: { label: 'C. com., art. L227-11', url: LEGIFRANCE.ccomL227_11 },
+  L227_12: lawText('C. com., art. L227-12', Ccom_l227_12),
+  L225_43: lawText('C. com., art. L225-43', Ccom_l225_43),
+} as const satisfies Record<string, Citation>
