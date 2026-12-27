@@ -171,9 +171,14 @@ describe('annual regularisation of the higher rates (PAY-120; CGI ann. II art. 1
 
   it('has no regularisation overseas (no higher rates) nor for a year the article does not hold', () => {
     expect(computePayrollTax({ rules: Y2026, employeeBasesCents: [euro(30_000)], ratioPercent: 100, association: false, territory: 'guyane_mayotte' }).regularisation).toBeNull()
-    const y2022 = payrollTaxYearRules(2022)!
-    const old = computePayrollTax({ rules: y2022, employeeBasesCents: [euro(30_000)], ratioPercent: 100, association: false })
-    expect(old.regularisation).toBeNull()
+    const y2027 = payrollTaxYearRules(2027)
+    if (y2027) expect(computePayrollTax({ rules: y2027, employeeBasesCents: [euro(30_000)], ratioPercent: 100, association: false }).regularisation).toBeNull()
+  })
+
+  it('regularises the millésimes 2018 to 2022 the article now holds', () => {
+    // 2022: 4,25 % of 8 104 € (8 133 € to 16 237 €) and 9,35 % of 13 763 € = 344,42 € + 1 286,84 €
+    const old = computePayrollTax({ rules: payrollTaxYearRules(2022)!, employeeBasesCents: [euro(30_000)], ratioPercent: 100, association: false })
+    expect(old.regularisation).toEqual({ months: 12, increaseCents: 163_126 })
     expect(old.taxFirstCents).toBeGreaterThan(0)
   })
 })

@@ -277,7 +277,7 @@ function bracketBases(year: number, territory: PayrollTaxTerritory, employeeBase
     first += cents(law.basePremierTauxMajore)
     second += cents(law.baseSecondTauxMajore)
     if (!regularised) continue
-    // LAW-MISSING: the versions of CGI ann. II art. 143 before 3 June 2023 (millésimes before 2023), and the limits of 2027 (Cgian2_143 holds no version or no limits): the lines then come from the bases alone
+    // CGI ann. II art. 143 (Cgian2_143.regularisation), millésimes 2018 to 2026; none known for a later one: the lines then come from the bases alone
     const reg = textInForce(Cgian2_143, `${year}-12-31`) ? Cgian2_143.regularisation({ millesimeIn: millesime(year), remunerationAnnuelleIn: money(pay), remunerationPeriodeIn: money(pay), moisPeriodeIn: quantity(HIGHER_RATES_MONTHS, 'months') }) : null
     if (!reg || !reg.seuilsConnus) regularised = false
     else increase += cents(reg.majoration)
@@ -795,11 +795,8 @@ export function reliefAmounts(asOf: string): { franchiseCents: number; decoteLim
  * leaves out. Null when the law holds no version.
  */
 export function csgReductionPercent(year: number): number | null {
-  // LAW-MISSING: a result giving the reduction rate of CSS art. L136-2, I (1,75 %); read here from assietteCsg on a pay far below the ceiling of the reduced part
-  const payCents = 1_000_000
   if (!textInForce(Securite_sociale_l136_2, `${year}-12-31`)) return null
-  const law = Securite_sociale_l136_2.assietteCsg({ dateAppreciationIn: date(`${year}-12-31`), revenusAvecReductionIn: money(payCents), revenusSansReductionIn: money(0), plafondIn: money(payCents * 100) })
-  return Math.round((cents(law.reduction) * 10_000) / payCents) / 100
+  return Math.round(percentOf4(Securite_sociale_l136_2.parametresReduction({ dateAppreciationIn: date(`${year}-12-31`) }).taux) * 100) / 100
 }
 
 /**
