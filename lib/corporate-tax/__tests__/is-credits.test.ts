@@ -115,7 +115,7 @@ describe('family credit', () => {
       creditBeforeCeilingCents: k(53_000),
       creditCents: k(53_000),
     })
-    expect(result.credits).toEqual([{ id: 'family-credit', label: 'Crédit d’impôt famille (CGI, art. 244 quater F)', amountCents: k(53_000) }])
+    expect(result.credits).toEqual([{ id: 'family-credit', label: 'Crédit d’impôt famille (CGI, art. 244 quater F)', amountCents: k(53_000), family: true }])
     expect(result.familyCreditCents).toBe(k(53_000))
   })
 

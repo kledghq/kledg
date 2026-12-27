@@ -44,7 +44,9 @@
  *    the expenses typed is set off against the IS left after the mécénat
  *    reduction (CGI art. 199 ter B, `researchCreditImputation`): the excess
  *    is a claim, not a credit of the year, used over the three years after
- *    or refunded at once for a new company or an SME.
+ *    or refunded at once for a new company or an SME. The family credit
+ *    comes off the IS left after them, its excess refunded (CGI art. 199
+ *    ter E through art. 220 G, `Cgi_199_ter_e.imputationDuCredit`).
  * 6. Contribution exceptionnelle of large companies (loi n° 2025-127, art.
  *    48, `exceptionalContribution`): computed on the exercices the text
  *    concerns, added to the tax when the company is liable.
@@ -55,6 +57,7 @@ import * as F2050_2058_a from '@kledg/law/F2050_2058_a'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { cents, money, date, integer, isoDate, percentOf, textInForce, UNIT } from '@kledg/law/valeurs'
 import * as Cgi_199_ter_b from '@kledg/law/Cgi_199_ter_b'
+import * as Cgi_199_ter_e from '@kledg/law/Cgi_199_ter_e'
 import * as Cgi_209 from '@kledg/law/Cgi_209'
 import * as Cgi_219 from '@kledg/law/Cgi_219'
 import * as Cgi_220_e from '@kledg/law/Cgi_220_e'
@@ -94,6 +97,8 @@ export interface CreditLine {
   amountCents: number
   /** A reduction set off within the IS only (mécénat): the excess is not paid back. */
   nonRefundable?: boolean
+  /** The family credit (CGI art. 244 quater F): set off against the IS left after the mécénat reduction and the research credit, the excess refunded (art. 199 ter E through art. 220 G). */
+  family?: boolean
   /** The research and innovation credit (CGI art. 244 quater B): set off against the IS of the year, the excess a claim on the State (art. 199 ter B); `sme` when the company claims to be a small or medium one (innovation expenses typed). */
   research?: { sme: boolean }
 }
@@ -475,12 +480,16 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   // In whole euros like the IS (CGI art. 1657, 1 bis)
   const socialCents = social.cents
 
-  // 5. Credits: the mécénat reduction within the IS (@kledg/law Cgi_220_e.imputation, CGI art. 220 E), its excess
-  // carried to the five exercices after; the others in full. Kledg keeps no excess of earlier exercices: none is imputed.
-  // LAW-MISSING: the imputation of the refundable credits in full on the IS of the year, CGI art. 220 and the article of each credit (form 2572-SD, II-C)
-  const nonRefundableCents = input.credits.filter((c) => c.nonRefundable).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
-  const refundableCents = input.credits.filter((c) => !c.nonRefundable && !c.research).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
-  const researchCents = input.credits.filter((c) => c.research).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
+  // 5. Credits, in the order of the relevé de solde (2572-SD, Solde2572_releve: II-B, the créances reportables, before II-C,
+  // the restituables): the mécénat reduction within the IS (@kledg/law Cgi_220_e.imputation, CGI art. 220 E), its excess
+  // carried to the five exercices after; the research credit; the family credit (below). Kledg keeps no excess of earlier
+  // exercices: none is imputed.
+  // LAW-MISSING: the imputation of the other refundable credits (the overseas investment credit of CGI art. 244 quater W, the credits typed) in full on the IS of the year, form 2572-SD, II-C: no module holds the article of their imputation
+  const sumOf = (keep: (c: CreditLine) => boolean) => input.credits.filter(keep).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
+  const nonRefundableCents = sumOf((c) => c.nonRefundable === true)
+  const familyCents = sumOf((c) => c.family === true && !c.nonRefundable && !c.research)
+  const refundableCents = sumOf((c) => !c.nonRefundable && !c.research && !c.family)
+  const researchCents = sumOf((c) => c.research !== undefined)
   const patronageRule = heldScope(Cgi_220_e, 'l’imputation de la réduction d’impôt mécénat (CGI, art. 220 E)', input.closingDate, () =>
     Cgi_220_e.imputation({ dateAppreciationIn: date(input.closingDate), impotIn: money(Math.max(tax.taxCents, 0)), reductionDeLExerciceIn: money(nonRefundableCents), excedentsAnterieursIn: [] }),
   )
@@ -490,7 +499,16 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   // (CGI art. 199 ter B, I, `researchCreditImputation`), used over the three years after or refunded (`researchCreditClaimUse`,
   // `researchCreditClaimRefund`). Kledg keeps no claim of earlier exercices: none is used here.
   const research = researchCents > 0 ? researchUse(input, researchCents, Math.max(tax.taxCents - patronage.totalImputedCents, 0)) : null
-  const creditsCents = refundableCents + patronage.totalImputedCents + (research?.imputedCents ?? 0)
+  // The family credit (CGI art. 244 quater F) on the IS left after them, the excess refunded (CGI art. 220 G, which applies
+  // art. 199 ter E to the IS: Cgi_199_ter_e.imputationDuCredit, on the closing day of the exercice of the expenses)
+  const family =
+    familyCents > 0
+      ? heldScope(Cgi_199_ter_e, 'l’imputation du crédit d’impôt famille (CGI, art. 199 ter E et 220 G)', input.closingDate, () =>
+          Cgi_199_ter_e.imputationDuCredit({ dateAppreciationIn: date(input.closingDate), creditIn: money(familyCents), impotDuIn: money(Math.max(tax.taxCents - patronage.totalImputedCents - (research?.imputedCents ?? 0), 0)) }),
+        )
+      : null
+  const familyCreditCents = family ? cents(family.creditImpute) + cents(family.excedentRestitue) : 0
+  const creditsCents = refundableCents + familyCreditCents + patronage.totalImputedCents + (research?.imputedCents ?? 0)
 
   // 6. Contribution exceptionnelle of large companies (loi n° 2025-127, art. 48), on the turnover brought to twelve months.
   const exceptional = input.exceptional ? exceptionalOf(input, input.exceptional, tax.taxCents) : null
