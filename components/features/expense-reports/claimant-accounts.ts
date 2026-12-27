@@ -10,7 +10,7 @@ import { DEFAULT_CLAIMANT_ACCOUNT } from '@/lib/expense-reports/status'
 
 export type ClaimantKind = keyof typeof DEFAULT_CLAIMANT_ACCOUNT
 
-// LAW-MISSING: the accounts of an employee (421) and of a director neither employee nor partner (467) as expense
+// PRODUCT: the accounts of an employee (421) and of a director neither employee nor partner (467) as expense
 // claimants, and the advances account 425, PCG list art. 1121-1: no article assigns them; Kledg's defaults set them
 export function claimantAccount(kind: ClaimantKind): string {
   return kind === 'ASSOCIE' ? String(Pcg_1214_45.comptesCourants({}).compteDesAssocies) : DEFAULT_CLAIMANT_ACCOUNT[kind].root

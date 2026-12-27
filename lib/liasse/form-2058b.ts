@@ -57,7 +57,7 @@ export interface Form2058BInput {
   answers?: LiasseAnswers
 }
 
-// LAW-MISSING: the accounts of the paid-leave rights of box ZT of the 2058-B-SD (notice 2032-NOT-SD; PCG 4282 dettes provisionnées pour congés à payer, 4382 charges sociales sur congés à payer); no function of @kledg/law lists them
+// PRODUCT: the accounts of the paid-leave rights of box ZT of the 2058-B-SD (notice 2032-NOT-SD; PCG 4282 dettes provisionnées pour congés à payer, 4382 charges sociales sur congés à payer); no function of @kledg/law lists them
 const PAID_LEAVE_ACCOUNTS = ['4282', '4382']
 
 /** The provisions of a kind in the slots of the form: one per slot, the rest added up in the last one. */

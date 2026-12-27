@@ -48,7 +48,7 @@ export function proceduresDocument(input: { asOf: string; computerised: boolean 
  * the books, the closing procedures, the archiving and the restitution of
  * the data), in the order the document follows.
  */
-// LAW-MISSING: the content of the documentation of a computerised accounting (BOI-BIC-DECLA-30-10-20-40, § 270 to 350; C. com. art. R123-172 sets no list): provisional, Kledg's reading of the doctrine
+// DOCTRINE: the content of the documentation of a computerised accounting (BOI-BIC-DECLA-30-10-20-40, § 270 to 350; C. com. art. R123-172 sets no list): provisional, Kledg's reading of the doctrine
 export function proceduresTopics(): Array<{ id: string; title: string }> {
   return [
     { id: 'organisation', title: 'Organisation et intervenants' },

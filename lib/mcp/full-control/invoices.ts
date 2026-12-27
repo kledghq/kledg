@@ -79,7 +79,7 @@ const input = {
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format attendu\u00a0: AAAA-MM-JJ')
     .optional()
     .describe('Day the goods were delivered or the service performed, when it differs from the invoice date: a mention of a sales invoice (CGI ann. II art. 242 nonies A, I, 10°); on a reverse charged purchase it dates the VAT the company owes.'),
-  // LAW-MISSING: invoice type codes 380 / 381 / 386 of the UNTDID 1001 code list (EN 16931, CGI art. 289 bis): no norm module in @kledg/law 0.7.0
+  // SPEC: invoice type codes 380 / 381 / 386 of the UNTDID 1001 code list (EN 16931, CGI art. 289 bis): no norm module in @kledg/law 0.7.0
   creditNote: z.boolean().default(false).describe('true for a credit note (avoir, type 381).'),
   creditedInvoiceId: z.string().min(1).max(64).optional().describe('Credit notes only: the invoice it corrects, from list_invoices, same direction (CGI art. 289, I, 5: a credit note refers to the invoice it modifies; written in the e-invoice as BT-25).'),
   deposit: z.boolean().default(false).describe(`true for a deposit invoice (facture d’acompte, type 386): booked on ${DEPOSIT_SALE} (sale) or ${DEPOSIT_PURCHASE} (purchase), ${depositVatText()}. Not with creditNote.`),
@@ -112,7 +112,7 @@ async function resolveTiers(companyId: string, ref: string) {
   return tiers
 }
 
-// LAW-MISSING: invoice type codes of the UNTDID 1001 code list (EN 16931, e-invoicing of CGI art. 289 bis): no norm module in @kledg/law 0.7.0
+// SPEC: invoice type codes of the UNTDID 1001 code list (EN 16931, e-invoicing of CGI art. 289 bis): no norm module in @kledg/law 0.7.0
 /** UNTDID 1001 type of the invoice of `args`: 381 credit note, 386 deposit invoice, else 380. */
 function typeCodeOf(args: Pick<Args, 'creditNote' | 'deposit'>): '380' | '381' | '386' {
   if (args.creditNote && args.deposit) throw new ValidationError('Une facture est un avoir ou une facture d’acompte, pas les deux.')
@@ -304,7 +304,7 @@ function writeOffInEuros(plan: WriteOffPreview) {
   }
 }
 
-// LAW-MISSING: sub-account 44574 of VAT collected waiting for the payment (services), a Kledg subdivision of 4457 (PCG art. 1131-1): Pcg_1214_44.compteDeTaxe names none
+// PRODUCT: sub-account 44574 of VAT collected waiting for the payment (services), a Kledg subdivision of 4457 (PCG art. 1131-1): Pcg_1214_44.compteDeTaxe names none
 /** A late payment alone: whether @kledg/law gives the VAT back, even with the invoice corrected (Ordonnance_2025_1247_49.recuperationTaxeImpaye: CGI art. 272, 1 until 2026, CIBS art. L214-14 from 2027). */
 const LATE_PAYMENT_TEXT = (() => {
   const dateAppreciationIn = date(lawToday())

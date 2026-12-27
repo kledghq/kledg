@@ -309,7 +309,7 @@ function ChangeDialog({
                   <AmountInput id="change-impact" value={impactCents} onValueChange={setImpactCents} allowNegative />
                 </Field>
                 {treatment === 'EQUITY' ? (
-                  // LAW-MISSING: account of the tax effect of a method change (444), PCG art. 122-3; Pcg_122_3.traitementDuChangementDeMethode gives the impact after tax, not the account
+                  // PRODUCT: account of the tax effect of a method change (444), PCG art. 122-3; Pcg_122_3.traitementDuChangementDeMethode gives the impact after tax, not the account
                   <Field label="Effet d'impôt" htmlFor="change-tax" optional hint="L'impact imputé en report à nouveau est net d'impôt (compte 444).">
                     <AmountInput id="change-tax" value={taxCents} onValueChange={setTaxCents} />
                   </Field>

@@ -23,7 +23,7 @@ export type Form2777LineCode = 'EA' | 'AB' | 'QG' | 'QI' | 'QH' | 'AAC' | 'AAI' 
  * amounts @kledg/law computes (Rcm2777_2026_declaration.declaration gives the codes and the
  * amounts, not the wording).
  */
-// LAW-MISSING: wording of the lines of the 2777-SD (millésime 2026), form2777Lines gives the codes and amounts only: provisional, the wording of the form
+// LABELS: wording of the lines of the 2777-SD (millésime 2026), form2777Lines gives the codes and amounts only: provisional, the wording of the form
 export function form2777LineLabels(): Record<Form2777LineCode, string> {
   return {
     EA: 'Revenus distribués soumis au prélèvement de l’article 117 quater du CGI (12,8 %)',
@@ -49,7 +49,7 @@ export type IfuZone = 'AY' | 'AZ' | 'AR' | 'AD' | 'DQ' | 'BX' | 'BN' | 'BP'
  * they prefill: Ifu2561_2026_feuillet.feuillet of @kledg/law gives the amount of each zone, the
  * boxes only in its documentation.
  */
-// LAW-MISSING: wording of the zones of the IFU 2561 (millésime 2026) and the 2042 boxes they feed (ifuBoxes gives the amounts only): provisional, AY 2DC, AZ 2TS, AR 2TR, AD 2CK, DQ 2BH, BX 2DG; BN and BP (non-residents) feed no box of the 2042
+// LABELS: wording of the zones of the IFU 2561 (millésime 2026) and the 2042 boxes they feed (ifuBoxes gives the amounts only): provisional, AY 2DC, AZ 2TS, AR 2TR, AD 2CK, DQ 2BH, BX 2DG; BN and BP (non-residents) feed no box of the 2042
 export function ifuZoneLabels(): Record<IfuZone, { box: string | null; label: string }> {
   return {
     AY: { box: '2DC', label: 'Revenus distribués éligibles à l’abattement de 40 %' },
@@ -70,7 +70,7 @@ export function ifuZoneLabels(): Record<IfuZone, { box: string | null; label: st
  * applies the reduced rate or the exemption of the treaty (BOI-INT-DG-20-20-20-20). Kledg cannot fill the beneficiary's part: it
  * tracks that the company holds them (treatyFormsHeld).
  */
-// LAW-MISSING: the forms 5000 and 5001 a treaty rate on dividends requires (BOFiP BOI-INT-DG-20-20-20-20, no rule in @kledg/law): provisional, the reduced rate only once the company says it holds them
+// DOCTRINE: the forms 5000 and 5001 a treaty rate on dividends requires (BOFiP BOI-INT-DG-20-20-20-20, no rule in @kledg/law): provisional, the reduced rate only once the company says it holds them
 export const TREATY_FORMS = { forms: '5000 et 5001', source: 'BOI-INT-DG-20-20-20-20' } as const
 
 /**
@@ -81,7 +81,7 @@ export const TREATY_FORMS = { forms: '5000 et 5001', source: 'BOI-INT-DG-20-20-2
  * (PCG list of art. 1121-1, labels from Pcg_1131_1.compteDivisionnaire). No article of the PCG
  * functioning says which subdivision of 442 each one goes to.
  */
-// LAW-MISSING: the account of each withholding on a distribution under 442, and of the rounding of the 2777 to the euro (PCG art. 1121-1, no posting scheme in @kledg/law): provisional 4422 for the PFNL, 4423 for the prélèvements sociaux and the retenue à la source, 658 / 758 for the rounding
+// PRODUCT: the account of each withholding on a distribution under 442, and of the rounding of the 2777 to the euro (PCG art. 1121-1, no posting scheme in @kledg/law): provisional 4422 for the PFNL, 4423 for the prélèvements sociaux and the retenue à la source, 658 / 758 for the rounding
 export function withholdingAccounts(asOf: string): {
   incomeTax: { number: string; label: string }
   socialLevies: { number: string; label: string }

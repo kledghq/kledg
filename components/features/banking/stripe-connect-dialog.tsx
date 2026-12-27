@@ -21,7 +21,7 @@ import { accountNumberIn, listLabel as pcgListLabel } from '@/lib/accounting/pcg
 import { formatBp, lawToday } from '@/lib/utils/law-format'
 import { bpCut } from '@/lib/law/numbers'
 
-// LAW-MISSING: where a Stripe balance is booked (517 autres organismes financiers, cash, or 467 autres comptes débiteurs
+// PRODUCT: where a Stripe balance is booked (517 autres organismes financiers, cash, or 467 autres comptes débiteurs
 // ou créditeurs, a receivable), a classification under the list of accounts of PCG art. 1121-1: no @kledg/law function
 // gives it. The labels are those of the list (Pcg_1121_1.compteDuPlan).
 type BalanceAccount = '517' | '467'

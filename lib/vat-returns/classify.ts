@@ -98,7 +98,7 @@
  * for the user to split by hand, and the checks say so.
  */
 
-// LAW-MISSING: the mapping of operation kinds (accounts and counterparts) to the lines of the CA3 and CA12, notices 3310-NOT-CA3-SD and 3517-S-NOT-SD 2026; PCG art. 1214-44
+// DOCTRINE: the mapping of operation kinds (accounts and counterparts) to the lines of the CA3 and CA12, notices 3310-NOT-CA3-SD and 3517-S-NOT-SD 2026; PCG art. 1214-44
 import { allocateCents, vatOnBaseCents } from '@/lib/invoices/amounts'
 import { REGULARISATION_REFERENCE_PREFIX } from '@/lib/vat-deduction/rules'
 import { STOCK_REGULARISATION_REFERENCE_PREFIX } from './stock-regularisations'
@@ -410,7 +410,7 @@ export const isAssetDisposalCode = (code: string) => starts(code, String(Pcg_121
  * d'immobilisations") and 3517-S-NOT-SD (line 12: "l'ensemble des
  * livraisons à soi-même, y compris immobilières").
  */
-// LAW-MISSING: which operation kind goes on which line of the CA3 and CA12 (self-supplies on A2 and line 12), notices 3310-NOT-CA3-SD and 3517-S-NOT-SD 2026
+// DOCTRINE: which operation kind goes on which line of the CA3 and CA12 (self-supplies on A2 and line 12), notices 3310-NOT-CA3-SD and 3517-S-NOT-SD 2026
 export const isSelfSupplyCode = (code: string) => code.startsWith(listedAccount('72').root)
 
 /** Opening (AN) and closing (CL) entries carry balances, not operations of the period. */

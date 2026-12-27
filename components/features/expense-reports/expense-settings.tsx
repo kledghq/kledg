@@ -18,7 +18,7 @@ import { CLAIMANT_KIND_LABELS } from '@/lib/expense-reports/status'
 import { claimantAccount } from './claimant-accounts'
 import { plural } from '@/lib/utils/plural'
 
-// LAW-MISSING: the advances account 425 a claimant may also be credited on, PCG list art. 1121-1 (no article assigns it)
+// PRODUCT: the advances account 425 a claimant may also be credited on, PCG list art. 1121-1 (no article assigns it)
 const CLAIMANT_ACCOUNTS = `${claimantAccount('EMPLOYEE')}, 425, ${claimantAccount('ASSOCIE')} ou ${claimantAccount('DIRIGEANT')}`
 
 type Kind = 'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE'

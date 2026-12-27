@@ -64,7 +64,7 @@ export const REPAYMENT_LABELS: Record<Repayment, string> = {
  * 23 L, 1° to the sums advanced in the year of the opening, the principal
  * the user enters: no text says what the principal of a current account is.
  */
-// LAW-MISSING: the current account of an associé declared once at its opening (BOI-RPPM-PVBMI-40-30-65 § 230) and the threshold applied to the advances of that year (no text): provisional, Kledg's reading
+// DOCTRINE: the current account of an associé declared once at its opening (BOI-RPPM-PVBMI-40-30-65 § 230) and the threshold applied to the advances of that year (no text): provisional, Kledg's reading
 export const CURRENT_ACCOUNT_RULE = { declaredOnce: true, sources: [BOI_LOANS('§ 230')] } as const
 
 /**
@@ -73,7 +73,7 @@ export const CURRENT_ACCOUNT_RULE = { declaredOnce: true, sources: [BOI_LOANS('�
  * dettes assimilées", 455 "Associés, comptes courants". A credit on them
  * outside the opening and closing entries is money lent to the company.
  */
-// LAW-MISSING: the accounts of the loans received and the kind each suggests (PCG art. 932-1; no posting scheme in @kledg/law): provisional 164 bank, 168 other lender, 455 current account of an associé
+// PRODUCT: the accounts of the loans received and the kind each suggests (PCG art. 932-1; no posting scheme in @kledg/law): provisional 164 bank, 168 other lender, 455 current account of an associé
 export function loanAccounts(asOf: string): Array<{ number: string; label: string; kind: LoanKind }> {
   const label = (number: string) => {
     const account = compteDivisionnaire(subdivisionIn(number, asOf))
@@ -93,7 +93,7 @@ export function loanAccounts(asOf: string): Array<{ number: string; label: strin
  * share of it repaid each calendar year, the rate and the interest of each
  * calendar year, the particular conditions.
  */
-// LAW-MISSING: the fields of the form 2062 (CERFA 10142; BOI-RPPM-PVBMI-40-30-65 § 210; not in @kledg/law): provisional list
+// LABELS: the fields of the form 2062 (CERFA 10142; BOI-RPPM-PVBMI-40-30-65 § 210; not in @kledg/law): provisional list
 export function loanReturnFields(): string[] {
   return [
     'Prêteur : nom ou raison sociale, adresse',

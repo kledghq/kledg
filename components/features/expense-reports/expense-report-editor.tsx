@@ -21,7 +21,7 @@ import { commonVatRatesBp, formatVatRate, frenchVatRatesBp } from '@/lib/invoice
 import { assignPriorDistances, computeReport, type LineInput } from '@/lib/expense-reports/amounts'
 import { assignGiftTotals, isGiftCategory } from '@/lib/expense-reports/gift-ceiling'
 import { EXPENSE_CATEGORIES, EXPENSE_LINE_CATEGORIES, type ExpenseCategory } from '@/lib/expense-reports/categories'
-// LAW-MISSING: the account of meals while travelling (6256 missions), PCG list art. 1121-1: no @kledg/law function; Kledg's category sets it
+// PRODUCT: the account of meals while travelling (6256 missions), PCG list art. 1121-1: no @kledg/law function; Kledg's category sets it
 const MEALS_ACCOUNT = EXPENSE_CATEGORIES.MEALS.account as string
 import { matchCategoryRule, type CategoryRule } from '@/lib/expense-reports/category-rules'
 import { VEHICLE_LABELS, type VehicleType } from '@/lib/expense-reports/mileage-scale'

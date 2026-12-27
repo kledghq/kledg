@@ -75,7 +75,7 @@ const createProvisionTool = draftTool({
       .describe(`Allowance account, a subdivision of: ${PROVISION_CATEGORIES.map((c) => allowanceAccountsOf(c).join(' or ')).join(', ')} (PCG art. 1221-68).`),
     nature: z.enum(PROVISION_NATURES).optional().describe('OPERATING, FINANCIAL or EXCEPTIONAL; defaults to the usual nature of the account.'),
     taxDeductible: z.boolean().optional().describe('The conditions of CGI art. 39, 1, 5° are met (loss or charge precise and probable); defaults to true.'),
-    // LAW-MISSING: usual tax nature of a provision by account (1514 fines, 1521 retirement, 1516 losses on contracts), a Kledg mapping onto CGI art. 39, 1, 5° and 2 (provisionDeductibility takes the nature, not the account)
+    // PRODUCT: usual tax nature of a provision by account (1514 fines, 1521 retirement, 1516 losses on contracts), a Kledg mapping onto CGI art. 39, 1, 5° and 2 (provisionDeductibility takes the nature, not the account)
     taxNature: z.enum(PROVISION_TAX_NATURES).optional().describe('What the provision covers for its deductibility (CGI art. 39, 1, 5° and 2); defaults to the usual nature of the account (1514 fines, 1521 retirement, 1516 losses on contracts in progress).'),
     fixedAssetId: z.string().max(64).optional().describe('Fixed asset impaired (FIXED_ASSET only).'),
     customer: z.string().max(40).optional().describe('Customer auxiliary account (RECEIVABLE only), from list_doubtful_receivables.'),

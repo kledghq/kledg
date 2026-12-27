@@ -376,7 +376,7 @@ hint={`${refundHint(period.form)} Porté au compte ${vatAccount(Pcg_1214_44.Taxe
  * assimilées, the payment group of a CA3 and the bases of the lines the books cannot tell. An empty field is not
  * answered: its line stays to fill by hand.
  */
-// LAW-MISSING: the input lines X4 and Z4 of the energy excise and the annex 3310 A behind line 29 (3310-CA3-SD and 3517-S-SD 2026): Ca3_2026_cadre_b.decompteTva, Ca12_2026_cadre_vi.recapitulation and A3310_2026_taxes.totalDeLAnnexe take them as inputs and name only the lines they compute
+// LABELS: the input lines X4 and Z4 of the energy excise and the annex 3310 A behind line 29 (3310-CA3-SD and 3517-S-SD 2026): Ca3_2026_cadre_b.decompteTva, Ca12_2026_cadre_vi.recapitulation and A3310_2026_taxes.totalDeLAnnexe take them as inputs and name only the lines they compute
 function AdjustmentsCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: VatReturnView; canWrite: boolean; onSaved: () => void }) {
   const stored = view.adjustments ?? null
   const [exciseCredit, setExciseCredit] = React.useState<number | null>(stored?.exciseCreditCents ?? null)

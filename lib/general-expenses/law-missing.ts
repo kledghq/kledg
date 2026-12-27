@@ -42,7 +42,7 @@ export interface CategoryAccounts {
  * account of their own: the user enters them. No text maps the categories
  * of art. 4 J to accounts.
  */
-// LAW-MISSING: the PCG accounts of each category of the relevé des frais généraux (CGI ann. IV art. 4 J and 4 K, PCG art. 932-1; no posting scheme in @kledg/law): provisional 641 pay, 6251 and 6256 travel, 6234 gifts, 6257 reception, none for vehicles and property
+// PRODUCT: the PCG accounts of each category of the relevé des frais généraux (CGI ann. IV art. 4 J and 4 K, PCG art. 932-1; no posting scheme in @kledg/law): provisional 641 pay, 6251 and 6256 travel, 6234 gifts, 6257 reception, none for vehicles and property
 export function generalExpensesAccounts(asOf: string): CategoryAccounts[] {
   const label = (number: string) => {
     const account = compteDivisionnaire(subdivisionIn(number, asOf))
@@ -59,7 +59,7 @@ export function generalExpensesAccounts(asOf: string): CategoryAccounts[] {
 }
 
 /** The title of each category, as ann. IV art. 4 J words it (the frames of the 2067-SD follow it). */
-// LAW-MISSING: the titles of the categories of CGI ann. IV art. 4 J, 1° to 5° (form2067Lines gives the boxes of the 2067-SD, not these titles): provisional, the wording of the article
+// LABELS: the titles of the categories of CGI ann. IV art. 4 J, 1° to 5° (form2067Lines gives the boxes of the 2067-SD, not these titles): provisional, the wording of the article
 export function generalExpensesFrames(): Array<{ category: GeneralExpensesCategory; frame: string; title: string }> {
   return [
     { category: 'pay', frame: 'I', title: 'Rémunérations directes et indirectes, y compris les remboursements de frais, versées aux personnes les mieux rémunérées' },

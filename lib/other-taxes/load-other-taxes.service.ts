@@ -45,7 +45,7 @@ const FRANCE = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT'])
 const day = (d: Date) => calendarDayOf(d) as string
 
 /** Turnover of the accounts 70 (credit less debit) and expenses of 6236 (debit less credit) by calendar year, closing entries left out. */
-// LAW-MISSING: the accounts of the turnover of the C3S (CSS art. L137-33) and of the expenses of printed advertising (CIBS art. L454-36), none in @kledg/law: provisional 70 and 6236 (PCG art. 946-62, catalogues et imprimés)
+// PRODUCT: the accounts of the turnover of the C3S (CSS art. L137-33) and of the expenses of printed advertising (CIBS art. L454-36), none in @kledg/law: provisional 70 and 6236 (PCG art. 946-62, catalogues et imprimés)
 async function loadYearAmounts(companyId: string, from: number, to: number): Promise<{ sales: Record<number, number>; printed: Record<number, number> }> {
   const rows = await prisma.$queryRaw<Array<{ year: number; sales: bigint | null; printed: bigint | null }>>`
     SELECT extract(year FROM e."date")::int AS year,
@@ -75,7 +75,7 @@ async function loadYearAmounts(companyId: string, from: number, to: number): Pro
  * validated entry that credits the account of a supplier whose country (its
  * address, else its VAT number) is not France, or cannot be read.
  */
-// LAW-MISSING: the account of insurance premiums (PCG art. 946-61, 616 primes d'assurances; no posting scheme in @kledg/law): provisional 616
+// PRODUCT: the account of insurance premiums (PCG art. 946-61, 616 primes d'assurances; no posting scheme in @kledg/law): provisional 616
 async function loadForeignInsurancePremiums(companyId: string, year: number): Promise<InsurancePremium[]> {
   const rows = await prisma.$queryRaw<Array<{ entryId: string; date: Date; account: string; cents: bigint; tiersId: string; name: string; country: string | null; vatNumber: string | null }>>`
     SELECT e."id" AS "entryId", e."date" AS date, min(a."code") AS account, round(sum(l."debit" - l."credit") * 100)::bigint AS cents,

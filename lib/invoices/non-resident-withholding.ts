@@ -54,7 +54,7 @@ import { EU_MEMBER_STATES } from './oss'
 import type { NonResidentWithholdingChoice } from '@/lib/tiers/rules'
 
 /** 4425, the subdivision of 442 Kledg credits with the withholding (PCG art. 1121-1 and 1131-1). */
-// LAW-MISSING: the account of the withholding of CGI 182 B and 182 A bis (no posting scheme in @kledg/law): provisional 4425, a subdivision of 442 the PCG list does not name
+// PRODUCT: the account of the withholding of CGI 182 B and 182 A bis (no posting scheme in @kledg/law): provisional 4425, a subdivision of 442 the PCG list does not name
 export const NON_RESIDENT_WITHHOLDING_ACCOUNT = openedSubdivision('4425', '442', 'Retenues à la source sur les sommes versées à des non-résidents')
 
 /**

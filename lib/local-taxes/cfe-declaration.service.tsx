@@ -356,7 +356,7 @@ async function employeesOfYear(companyId: string, year: number, millesime: numbe
 }
 
 /** B1 of the 1447-M: the employees under contract on a day (payroll), the mandat social of the président is not one. */
-// LAW-MISSING: the employees of B1 of the 1447-M-SD and the motif "variation des effectifs" (salariesDeLAnnee is the count of the 1447-C, renvois 2 and 6): provisional, the contracts running on 31 December
+// DOCTRINE: the employees of B1 of the 1447-M-SD and the motif "variation des effectifs" (salariesDeLAnnee is the count of the 1447-C, renvois 2 and 6): provisional, the contracts running on 31 December
 function headcountOn(companyId: string, iso: string): Promise<number> {
   const on = new Date(`${iso}T00:00:00Z`)
   return prisma.employmentContract.count({ where: { companyId, kind: { not: 'corporate_officer' }, startDate: { lte: on }, OR: [{ endDate: null }, { endDate: { gte: on } }] } })

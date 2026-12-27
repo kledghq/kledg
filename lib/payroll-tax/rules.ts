@@ -559,7 +559,7 @@ export function sectorRatios(input: {
   return {
     sectors: law.parSecteur.map((s) => ({ ratioPercent: Math.floor(percentOf4(s.rapport) + 1e-9), exactRatioPercent: percentOf4(s.rapport), baseCents: cents(s.assiette) })),
     commonBaseCents: cents(law.assietteCommune),
-    // LAW-MISSING: the link of the doctrine is not a version of a module (BOI-TPS-TS-20-30, § 190 and § 200, doctrine of 5 February 2025)
+    // DOCTRINE: the link of the doctrine is not a version of a module (BOI-TPS-TS-20-30, § 190 and § 200, doctrine of 5 February 2025)
     sources: [{ label: 'BOI-TPS-TS-20-30, § 190 et § 200 (doctrine administrative)', url: 'https://bofip.impots.gouv.fr/bofip/5975-PGP.html/identifiant=BOI-TPS-TS-20-30-20250205' }],
   }
 }

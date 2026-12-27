@@ -33,6 +33,8 @@ import { CashForecastAlertCard, formatCents } from './cash-forecast-alert'
 import { CashForecastChart } from './cash-forecast-chart'
 import { CashForecastSettingsCard } from './cash-forecast-settings-card'
 import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
+import { roleAccountOn } from '@/lib/accounting/pcg-labels'
+import { lawToday } from '@/lib/utils/law-format'
 
 /** Flows listed before "Tout afficher". */
 const FLOWS_SHOWN = 50
@@ -100,8 +102,9 @@ function openingHint(view: CashForecastView, mode: ForecastMode): string {
     const accounts = `${opening.bankAccounts} compte${opening.bankAccounts > 1 ? 's' : ''}`
     return mode === 'simple' ? `D’après vos banques (${accounts})` : `Soldes déclarés par les banques, ${accounts} en euros`
   }
-  // LAW-MISSING: 517 "Autres organismes financiers" as a cash account of the forecast, PCG list art. 1121-1 (Pcg_1215_51.soldesBancaires gives 512 only)
-  if (opening.source === 'ledger') return mode === 'simple' ? 'D’après vos comptes saisis dans Kledg' : `Solde des comptes ${String(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)} et 517 en comptabilité`
+  // PRODUCT: the account of the other financial bodies (517, Pcg_1121_1.compteDuRole AutresOrganismesFinanciers) counted as cash in the forecast
+  const otherFinancial = roleAccountOn('AutresOrganismesFinanciers', lawToday())?.number
+  if (opening.source === 'ledger') return mode === 'simple' ? 'D’après vos comptes saisis dans Kledg' : `Solde des comptes ${String(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)}${otherFinancial ? ` et ${otherFinancial}` : ''} en comptabilité`
   return mode === 'simple' ? 'Aucun compte bancaire connecté' : 'Aucun compte bancaire ni écriture de banque : départ à zéro'
 }
 

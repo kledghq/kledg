@@ -31,7 +31,7 @@ export function renvois2053Accounts(millesime: number): Form2053RenvoiAccounts[]
   return F2050_2053.comptesDesRenvois({ millesimeIn: millesimeIn(F2050_2053, millesime, '2053-SD') }).renvois.map(renvoiAccountsOf)
 }
 
-// LAW-MISSING: labels of the renvois of the 2053-SD (formBoxLabels covers the body boxes of the 2050-SD to 2053-SD, not the renvois), liasse 2050 cerfa n° 15949*08
+// LABELS: labels of the renvois of the 2053-SD (formBoxLabels covers the body boxes of the 2050-SD to 2053-SD, not the renvois), liasse 2050 cerfa n° 15949*08
 /** The labels of the renvois of the 2053-SD, millésime 2026 (the form prints them, the law gives the boxes and their accounts). */
 const LABELS: Readonly<Record<string, string>> = {
   HO: 'Dont produits nets partiels sur opérations à long terme',

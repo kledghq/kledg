@@ -61,7 +61,7 @@ export const DECLOYER_FILING = { onlineExtensionDays: 15, sources: [CGI_1498_BIS
  * address, the mode of occupancy, the lessor, and the annual rent of the
  * year of filing, charges and taxes excluded.
  */
-// LAW-MISSING: the fields of the DECLOYER (arrêté of CGI art. 1498 bis, not consolidated locally; ann. IV art. 121 quinquies-0 DC for the rent): provisional list
+// LABELS: the fields of the DECLOYER (arrêté of CGI art. 1498 bis, not consolidated locally; ann. IV art. 121 quinquies-0 DC for the rent): provisional list
 export function decloyerFields(): string[] {
   return [
     'Identifiant du local (numéro invariant, sur l’avis de CFE ou de taxe foncière)',
@@ -73,7 +73,7 @@ export function decloyerFields(): string[] {
 }
 
 /** The account of the rents of premises (PCG art. 932-1: 6132 "Locations immobilières"). */
-// LAW-MISSING: the account of the rent of premises (PCG art. 932-1, 6132; no posting scheme in @kledg/law): provisional 6132
+// PRODUCT: the account of the rent of premises (PCG art. 932-1, 6132; no posting scheme in @kledg/law): provisional 6132
 export function rentAccount(asOf: string): { number: string; label: string } {
   const account = compteDivisionnaire(subdivisionIn('6132', asOf))
   return { number: '6132', label: (account.applicable && account.dansLaListe && listLabel('6132')) || '6132' }
