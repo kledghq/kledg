@@ -11,7 +11,10 @@
  * - from 2027-01-01, CIBS art. L233-9 (LEGIARTI000054524566), L233-10
  *   (LEGIARTI000054524564), L233-13 (prorata, LEGIARTI000054524556) and
  *   L233-3, last alinéa (end on 1 January after a previous-year excess, on
- *   the day of the excess otherwise, LEGIARTI000054524584).
+ *   the day of the excess otherwise, LEGIARTI000054524584);
+ * - before 2025, the versions of CGI art. 293 B from 2017-05-05: a lower and
+ *   a higher ceiling (91 900 / 101 000 € and 36 800 / 39 100 € in 2024),
+ *   the end on the first day of the month of the excess.
  */
 
 import { describe, expect, it } from 'vitest'
@@ -39,7 +42,13 @@ describe('franchise ceilings (dated parameters)', () => {
       services: { previousCents: 3_500_000, currentCents: 3_850_000 },
       sources: expect.arrayContaining([{ label: 'CIBS, art. L233-10', url: expect.any(String) }]),
     })
-    expect(franchiseCeilingsOn('general', '2025-01-01')).toBeNull()
+    // CGI 293 B, I in 2024: the higher 101 000 € and 39 100 € for the previous year when the year before last did not pass 91 900 € and 36 800 €
+    expect(franchiseCeilingsOn('general', '2024-06-01')).toMatchObject({
+      total: { previousCents: 10_100_000, currentCents: 10_100_000 },
+      services: { previousCents: 3_910_000, currentCents: 3_910_000 },
+      sources: [{ label: 'CGI, art. 293 B, I, I bis et II' }],
+    })
+    expect(franchiseCeilingsOn('general', '2017-05-04')).toBeNull()
   })
 
   it('prorates the ceiling of the year the activity started (CGI art. 293 D, III; CIBS art. L233-13)', () => {
@@ -61,6 +70,19 @@ describe('franchise check', () => {
     expect(check).toMatchObject({ status: 'previous', endsOn: '2026-01-01' })
     expect(check?.message).toMatch(/01\/01\/2026/)
     expect(check?.message).toMatch(/293 B/)
+  })
+
+  it('before 2025 takes the higher ceiling of the previous year only when the year before last stayed under the lower one (CGI 293 B, I)', () => {
+    const in2024 = (yearBeforeLast: number) => checkFranchiseCeilings(input({ asOf: '2024-03-01', activityStart: '2015-01-01', previousYear: { totalCents: 9_500_000, servicesCents: 0 }, yearBeforeLast: { totalCents: yearBeforeLast, servicesCents: 0 } }))
+    expect(in2024(5_000_000)).toMatchObject({ status: 'ok', previous: [{ kind: 'total', ceilingCents: 10_100_000 }, { kind: 'services' }] })
+    expect(in2024(9_500_000)).toMatchObject({ status: 'previous', endsOn: '2024-01-01', previous: [{ kind: 'total', ceilingCents: 9_190_000, exceeded: true }, { kind: 'services' }] })
+  })
+
+  it('before 2025 ends the franchise on the first day of the month of the current-year excess (CGI 293 B, II)', () => {
+    const check = checkFranchiseCeilings(input({ asOf: '2024-07-01', activityStart: '2015-01-01', currentYear: [{ day: '2024-06-15', totalCents: 10_100_001, servicesCents: 0 }] }))
+    expect(check).toMatchObject({ status: 'current', endsOn: '2024-06-01' })
+    expect(check?.message).toMatch(/15\/06\/2024/)
+    expect(check?.message).toMatch(/premier jour du mois du dépassement, le 01\/06\/2024/)
   })
 
   it('takes the services ceiling of the previous year (37 500 €)', () => {

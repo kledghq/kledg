@@ -29,7 +29,6 @@ import * as Cibs_l233_3 from '@kledg/law/Cibs_l233_3'
 import * as Cibs_l233_21 from '@kledg/law/Cibs_l233_21'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, absent, date, money, textInForce } from '@kledg/law/valeurs'
-import { franchiseCeilingsOn } from '@/lib/vat-returns/franchise'
 import { calendarDay, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { writeAuditLog } from '@/lib/audit'
 import { formatVatRate, isFrenchVatRate } from '@/lib/invoices/amounts'
@@ -213,7 +212,7 @@ export async function getConvention(holdingId: string, id: string, access: Group
  * CIBS art. L233-21 (`Cibs_l233_21.operationFranchisee`); from 1999-03-31
  * the VAT may not appear on its invoices (CGI art. 293 E, II,
  * `Cgi_293_e.consequencesFranchise`) and it is dispensed from paying it (CGI
- * art. 293 B, I, `Cgi_293_b.dispensePaiement`, from 2025-03-01).
+ * art. 293 B, I, `Cgi_293_b.dispensePaiement`, from 2017-05-05).
  */
 function franchiseInvoicesWithoutVat(day: string): boolean {
   const on = date(day)
@@ -226,13 +225,11 @@ function franchiseInvoicesWithoutVat(day: string): boolean {
   return true
 }
 
-/** The article of the franchise on `day`: CIBS L233-21 from 2027, CGI art. 293 B, I from 2025-03-01, else the text the ceilings are read from (CGI art. 293 B). */
+/** The article of the franchise on `day`: CIBS L233-21 from 2027, CGI art. 293 B from 2017-05-05 (the versions Cgi_293_b holds). */
 function franchiseArticle(day: string): string {
   if (textInForce(Cibs_l233_21, day)) return 'CIBS, art. L233-21'
-  if (textInForce(Cgi_293_b, day)) return 'CGI, art. 293 B, I et I bis'
-  const ceilings = franchiseCeilingsOn('general', day)
-  if (!ceilings) throw new ValidationError(`Kledg ne connaît pas la franchise en base de TVA en vigueur le ${day}.`)
-  return ceilings.sources[0].label
+  if (textInForce(Cgi_293_b, day)) return day >= '2025-03-01' ? 'CGI, art. 293 B, I et I bis' : 'CGI, art. 293 B, I'
+  throw new ValidationError(`Kledg ne connaît pas la franchise en base de TVA en vigueur le ${day}.`)
 }
 
 /** Checks of a convention that need no subsidiary: one French 400 listing every problem. */

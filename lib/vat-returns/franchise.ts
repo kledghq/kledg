@@ -6,6 +6,11 @@
  * The ceilings and the prorata are the Catala rules of @kledg/law
  * (`Cibs_l233_3.entrepriseFranchisee` and `Cgi_293_b.entrepriseFranchisee`,
  * `Ordonnance_2025_1247_49.plafondAjusteFranchise`); the texts:
+ * - from 2017-05-05 to 2025-02-28, the earlier versions of CGI art. 293 B
+ *   (`Cgi_293_b` holds them): a lower and a higher ceiling, the higher one
+ *   holding for the previous year when the year before last did not pass
+ *   the lower one (I), the end of the franchise on the first day of the
+ *   month of the current-year excess (II);
  * - until 2026-12-31, CGI art. 293 B, I and I bis (LEGIARTI000052488142,
  *   version in force from 2025-03-01): 85 000 € (previous calendar year) and
  *   93 500 € (current year) for all operations, 37 500 € and 41 250 € for
@@ -90,6 +95,8 @@ interface PeriodTurnover {
   servicesCents: number
 }
 
+const ZERO_TURNOVER: PeriodTurnover = { totalCents: 0, servicesCents: 0 }
+
 /** The franchise on a day, as the text in force decides it. */
 interface FranchiseLaw {
   exceededPreviousYear: boolean
@@ -100,6 +107,8 @@ interface FranchiseLaw {
   secondary: CeilingPair
   /** The company collects no VAT (CGI 293 B dispense du paiement; CIBS L233-21 exonération dérogatoire). */
   vatPaymentWaived: boolean
+  /** A current-year excess ends the franchise on the first day of its month (CGI 293 B, II before 2025), not on its day. */
+  endsOnFirstDayOfMonth: boolean
   sources: Source[]
 }
 
@@ -110,17 +119,20 @@ function turnoverOf(activity: FranchiseActivity, t: PeriodTurnover) {
 }
 
 /**
- * Whether the franchise en base holds on `day` for the turnover given; null
- * before the first version held (1 March 2025).
+ * Whether the franchise en base holds on `day` for the turnover given
+ * (`Ordonnance_2025_1247_49.franchise`); null before the first version held
+ * (5 May 2017). `yearBeforeLast`: the turnover of the year before the
+ * previous one, which decides before 2025 whether the higher ceilings of
+ * CGI art. 293 B, I hold for the previous year (none given: zero).
  */
-export function franchiseLawOn(day: string, activity: FranchiseActivity, previousYear: PeriodTurnover, currentYear: PeriodTurnover, activityStart?: string): FranchiseLaw | null {
+export function franchiseLawOn(day: string, activity: FranchiseActivity, previousYear: PeriodTurnover, currentYear: PeriodTurnover, activityStart?: string, yearBeforeLast: PeriodTurnover = ZERO_TURNOVER): FranchiseLaw | null {
   const facts = {
     dateAppreciationIn: date(day),
     territoireIn: true,
     renonciationIn: false,
     chiffreAffairesAnneePrecedenteIn: turnoverOf(activity, previousYear),
     chiffreAffairesAnneeEnCoursIn: turnoverOf(activity, currentYear),
-    chiffreAffairesPenultiemeAnneeIn: turnoverOf(activity, ZERO_TURNOVER),
+    chiffreAffairesPenultiemeAnneeIn: turnoverOf(activity, yearBeforeLast),
     activiteOcculteIn: false,
     outreMerIn: false,
     debutActiviteIn: activityStart === undefined ? absent : present(date(activityStart)),
@@ -137,15 +149,14 @@ export function franchiseLawOn(day: string, activity: FranchiseActivity, previou
           linked('CIBS, art. L233-21', textInForce(Cibs_l233_21, day)?.text),
         ]
       : [linked('CGI, art. 293 B, I, I bis et II', textInForce(Cgi_293_b, day)?.text)]
-  return { exceededPreviousYear: r.depassementAnneePrecedente, exceededCurrentYear: r.depassementAnneeEnCours, main: pair(r.plafondPrincipal), secondary: pair(r.plafondSecondaire), vatPaymentWaived: r.dispenseDuPaiement, sources }
+  return { exceededPreviousYear: r.depassementAnneePrecedente, exceededCurrentYear: r.depassementAnneeEnCours, main: pair(r.plafondPrincipal), secondary: pair(r.plafondSecondaire), vatPaymentWaived: r.dispenseDuPaiement, endsOnFirstDayOfMonth: r.effetAuPremierJourDuMois, sources }
 }
-
-const ZERO_TURNOVER: PeriodTurnover = { totalCents: 0, servicesCents: 0 }
 
 /**
  * The ceilings in force on `day` (CGI art. 293 B until 2026, CIBS art.
- * L233-9 and L233-10 from 2027); null before the first version held (1
- * March 2025).
+ * L233-9 and L233-10 from 2027); null before the first version held (5 May
+ * 2017). Before 2025 the ceiling of the previous year is the higher one of
+ * 293 B, I (the turnover of the year before last taken as zero).
  */
 export function franchiseCeilingsOn(activity: FranchiseActivity, day: string): FranchiseCeilings | null {
   const law = franchiseLawOn(day, activity, ZERO_TURNOVER, ZERO_TURNOVER)
@@ -266,6 +277,8 @@ export interface FranchiseCheckInput {
   /** Start of the activity (the company's foundation day), for the prorata of the first year. */
   activityStart: string | null
   previousYear: { totalCents: number; servicesCents: number }
+  /** Turnover of the year before the previous one: before 2025 it decides whether the higher ceilings hold for the previous year (CGI art. 293 B, I). */
+  yearBeforeLast?: { totalCents: number; servicesCents: number }
   /** Turnover by day of the current year up to `asOf`, in any order. */
   currentYear: TurnoverDay[]
 }
@@ -280,7 +293,7 @@ export interface CeilingStatus {
 export interface FranchiseCheck {
   year: number
   activity: FranchiseActivity
-  /** 'ok': no ceiling exceeded; 'previous': exceeded last year, the franchise ended on 1 January; 'current': exceeded this year, it ends on the day of the excess. */
+  /** 'ok': no ceiling exceeded; 'previous': exceeded last year, the franchise ended on 1 January; 'current': exceeded this year, it ends on the day of the excess (before 2025, on the first day of its month). */
   status: 'ok' | 'previous' | 'current'
   /** The first day VAT is due (yyyy-mm-dd), null when no ceiling is exceeded. */
   endsOn: string | null
@@ -302,12 +315,14 @@ export function checkFranchiseCeilings(input: FranchiseCheckInput): FranchiseChe
   const activityStart = input.activityStart && Number(input.activityStart.slice(0, 4)) >= year - 1 ? input.activityStart : undefined
   const lawOn = (day: string, previousYear: PeriodTurnover, currentYear: PeriodTurnover) => franchiseLawOn(day, input.activity, previousYear, currentYear, activityStart)
 
+  // The ceiling of the previous year, from the turnover of the year before it too (the higher ceilings of CGI 293 B, I before 2025)
+  const previousLaw = franchiseLawOn(`${year}-01-01`, input.activity, input.previousYear, ZERO_TURNOVER, activityStart, input.yearBeforeLast ?? ZERO_TURNOVER)
+  const previousCeilings = previousLaw ? { total: previousLaw.main, services: previousLaw.secondary } : ceilingsPrevious
   const previous: CeilingStatus[] = (['total', 'services'] as const).map((kind) => {
-    const ceilingCents = proratedCeiling(ceilingsPrevious[kind].previousCents, year - 1, input.activityStart)
+    const ceilingCents = proratedCeiling(previousCeilings[kind].previousCents, year - 1, input.activityStart)
     const turnoverCents = kind === 'total' ? input.previousYear.totalCents : input.previousYear.servicesCents
     return { kind, ceilingCents, turnoverCents, exceeded: turnoverCents > ceilingCents }
   })
-  const previousLaw = lawOn(`${year}-01-01`, input.previousYear, ZERO_TURNOVER)
   const previousExceeded = previousLaw ? previousLaw.exceededPreviousYear : previous.some((c) => c.exceeded)
 
   // Current year: the first day the running total passes a ceiling ("à compter de la date du dépassement")
@@ -317,13 +332,19 @@ export function checkFranchiseCeilings(input: FranchiseCheckInput): FranchiseChe
   let total = 0
   let services = 0
   let crossedOn: string | null = null
+  let fromFirstDayOfMonth = false
   for (const d of days) {
     total += d.totalCents
     services += d.servicesCents
     if (crossedOn !== null) continue
     const law = lawOn(d.day, ZERO_TURNOVER, { totalCents: total, servicesCents: services })
-    if (law ? law.exceededCurrentYear : total > ceilingTotal || services > ceilingServices) crossedOn = d.day
+    if (law ? law.exceededCurrentYear : total > ceilingTotal || services > ceilingServices) {
+      crossedOn = d.day
+      fromFirstDayOfMonth = law?.endsOnFirstDayOfMonth ?? false
+    }
   }
+  // CGI 293 B, II before 2025: the VAT is due from the first day of the month of the excess
+  const endsOn = crossedOn !== null && fromFirstDayOfMonth ? `${crossedOn.slice(0, 7)}-01` : crossedOn
   const current: CeilingStatus[] = [
     { kind: 'total', ceilingCents: ceilingTotal, turnoverCents: total, exceeded: total > ceilingTotal },
     { kind: 'services', ceilingCents: ceilingServices, turnoverCents: services, exceeded: services > ceilingServices },
@@ -357,11 +378,11 @@ export function checkFranchiseCeilings(input: FranchiseCheckInput): FranchiseChe
       year,
       activity: input.activity,
       status: 'current',
-      endsOn: crossedOn,
+      endsOn,
       previous,
       current,
       sources,
-      message: `Plafond de la franchise en base dépassé le ${formatIsoDateFr(crossedOn as string)} (${label(over.kind)} ${year} : ${formatCentsFr(over.turnoverCents)} pour un plafond de ${formatCentsFr(over.ceilingCents)}) : la TVA est due sur les opérations à compter de cette date (${legalEnd}). Changez le régime de TVA de la société à cette date.`,
+      message: `Plafond de la franchise en base dépassé le ${formatIsoDateFr(crossedOn as string)} (${label(over.kind)} ${year} : ${formatCentsFr(over.turnoverCents)} pour un plafond de ${formatCentsFr(over.ceilingCents)}) : la TVA est due sur les opérations à compter ${endsOn === crossedOn ? 'de cette date' : `du premier jour du mois du dépassement, le ${formatIsoDateFr(endsOn as string)}`} (${legalEnd}). Changez le régime de TVA de la société à cette date.`,
     }
   }
   return { year, activity: input.activity, status: 'ok', endsOn: null, previous, current, sources, message: null }
