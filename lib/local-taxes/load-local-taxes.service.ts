@@ -49,6 +49,7 @@ import {
 } from './cvae'
 import { annualize, annualizedByDays, cvaePeriodOf, cvaeTurnoverFullYear, type CvaePeriod } from './period'
 import { LOCAL_TAX_SOURCES, type LocalTaxSource } from './sources'
+import { citeAll } from '@/lib/law/text-source'
 import { sumValueAdded, valueAddedFromBooks, type ValueAddedFromBooks } from './value-added'
 
 export const LocalTaxesQuerySchema = z.object({
@@ -531,12 +532,12 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
     },
     plafonnement,
     deadlines: tracked,
-    sources: [
+    sources: citeAll(`${year}-12-31`, [
       S.cgi1447, S.cgi1467, S.cgi1477, S.cgi1478, S.cgi1647D, S.cgi1679quinquies, S.cgi1647Bsexies,
       S.cgi1586ter, S.cgi1586quater, S.cgi1586quinquies, S.cgi1586sexies, S.cgi1586septies, S.cgi1586septies2023, S.cgi1586octies, S.cgi1679septies, S.cgi1600, S.lf2025,
       S.bofipCvaeRates, S.bofipCvaeDecla, S.bofipAdditionalTax, S.bofipCfeDecla, S.bofipCfeMinimum, S.bofipCfePayment, S.bofipPlafonnement,
       S.form1447C, S.form1330, S.form1329AC, S.form1329DEF, S.cetPage,
       CGI_ANN4_199_0, BOI_CFE_MINIMUM, BOI_CVAE_DECLA, NOTICE_1330,
-    ],
+    ]),
   }
 }

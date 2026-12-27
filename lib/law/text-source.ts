@@ -8,7 +8,7 @@
  * usable on both sides.
  */
 
-import { textInForce, type Versioned } from '@kledg/law/valeurs'
+import { textInForce, type Version, type Versioned } from '@kledg/law/valeurs'
 
 export interface TextSource {
   label: string
@@ -35,14 +35,33 @@ export function textSource<Tag extends string>(label: string, module: Versioned<
   return url ? { label, url } : null
 }
 
-/**
- * The text of `module` in force today with `label`, for a catalog with no day
- * of its own (rule templates); throws when no version is in force today.
- */
-export function currentTextSource(label: string, module: Versioned<string>): TextSource {
-  const source = textSource(label, module, new Date().toISOString().slice(0, 10))
-  if (!source) throw new Error(`No version of ${label} in force today held by @kledg/law`)
+/** The text of `module` in force on `day` with `label`; throws when @kledg/law holds no version that day (a citation the code relies on). */
+export function heldTextSource(label: string, module: Versioned<string>, day: string): TextSource {
+  const source = textSource(label, module, day)
+  if (!source) throw new Error(`No version of ${label} held by @kledg/law on ${day}`)
   return source
+}
+
+/**
+ * For a catalog that must always cite the text (the calendar's summaries,
+ * rule templates): the version of `module` in force on `day`, else the last
+ * one that started before it, else the first one held. Throws only for a
+ * module without any version linked to Légifrance.
+ */
+export function nearestTextSource(label: string, module: Versioned<string>, day: string): TextSource {
+  const inForce = textSource(label, module, day)
+  if (inForce) return inForce
+  const versions = Object.values(module.versions as Readonly<Record<string, Version | undefined>>)
+    .filter((v): v is Version & { url: string } => !!v?.url)
+    .sort((a, b) => (a.from ?? a.inForceOn ?? '').localeCompare(b.from ?? b.inForceOn ?? ''))
+  const nearest = versions.filter((v) => (v.from ?? v.inForceOn ?? '') <= day).pop() ?? versions[0]
+  if (!nearest) throw new Error(`No version of ${label} linked to Légifrance in @kledg/law`)
+  return { label, url: nearest.url }
+}
+
+/** The text of `module` in force today with `label` (else the nearest version), for a catalog with no day of its own. */
+export function currentTextSource(label: string, module: Versioned<string>): TextSource {
+  return nearestTextSource(label, module, new Date().toISOString().slice(0, 10))
 }
 
 /** The texts in force on `day`, those without a version that day left out. */

@@ -60,6 +60,7 @@ import { BOI_CFE_DECLA, BOI_CFE_MINIMUM, cfeBaseKind, cfeDeclarationFields } fro
 import { loadCfePremises } from './load-cfe-facts.service'
 import { loadLocalTaxes } from './load-local-taxes.service'
 import { LOCAL_TAX_SOURCES } from './sources'
+import { citeAll } from '@/lib/law/text-source'
 
 export const CfeDeclarationQuerySchema = z.object({
   /** The year of the creation or of the change. */
@@ -513,7 +514,7 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
       : null,
     fields: cfeDeclarationFields(form),
     missing,
-    sources: [S.cgi1477, S.cgi1478, S.cgi1647D, ...(law ? law.sources : [S.form1447C]), BOI_CFE_DECLA, BOI_CFE_MINIMUM],
+    sources: citeAll(`${year}-12-31`, [S.cgi1477, S.cgi1478, S.cgi1647D, ...(law ? law.sources : [S.form1447C]), BOI_CFE_DECLA, BOI_CFE_MINIMUM]),
   }
 }
 
