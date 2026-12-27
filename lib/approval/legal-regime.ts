@@ -55,7 +55,6 @@ import * as Decret_78_704_41 from '@kledg/law/Decret_78_704_41'
 import { date, integer, isoDate, textInForce, UNIT } from '@kledg/law/valeurs'
 import { APPROVAL_FORME, type ApprovalDeadlineForm } from './approval-deadline'
 import { SOURCES, type LegalSource } from './sources'
-import { LawNotHeldError } from '@/lib/law/held'
 
 export const APPROVAL_FORMS = ['SARL', 'EURL', 'SAS', 'SASU', 'SA', 'SCI'] as const
 export type ApprovalForm = (typeof APPROVAL_FORMS)[number]
@@ -219,8 +218,12 @@ function recordsOf(form: 'SARL' | 'EURL' | 'SA', asOf: string): Pick<ApprovalReg
   const d = date(asOf)
   const held =
     form === 'SARL' ? textInForce(Ccom_r223_24, asOf) && textInForce(Ccom_r221_3, asOf) : form === 'EURL' ? textInForce(Ccom_r223_26, asOf) : textInForce(Ccom_r225_106, asOf) && textInForce(Ccom_r225_95, asOf)
-  // R221-3, R223-24, R223-26 and R225-106 from 2019, R225-95 from 2018-03-03
-  if (!held) throw new LawNotHeldError(form === 'SARL' ? 'les articles R. 223-24 et R. 221-3 du Code de commerce' : form === 'EURL' ? "l'article R. 223-26 du Code de commerce" : 'les articles R. 225-95 et R. 225-106 du Code de commerce', asOf)
+  // R221-3, R223-24, R223-26 and R225-106 from 2019, R225-95 from 2018-03-03: before, a notice instead of the register
+  if (!held) {
+    const articles = form === 'SARL' ? 'des articles R. 221-3 et R. 223-24 du Code de commerce' : form === 'EURL' ? "de l'article R. 223-26 du Code de commerce" : 'des articles R. 225-95 et R. 225-106 du Code de commerce'
+    // PRODUCT: the attendance sheet of each form when the articles are not held (an assembly of a SARL, none for an EURL, the sheet of an SA)
+    return { registerText: `Kledg ne connaît pas la rédaction ${articles} en vigueur le ${asOf}\u00a0: vérifiez la tenue du registre.`, attendanceSheet: form === 'SARL' ? 'meeting_only' : form === 'EURL' ? 'none' : 'required' }
+  }
   if (form === 'EURL') {
     const numbered = Ccom_r223_26.registre({ dateAppreciationIn: d }).coteEtParaphe ? ', coté et paraphé' : ''
     return { registerText: `Registre des décisions de l'associé unique${numbered}, tenu au siège.`, attendanceSheet: 'none' }
