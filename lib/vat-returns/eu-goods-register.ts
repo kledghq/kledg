@@ -11,14 +11,16 @@
  * keeps the day, the member state, the goods, their quantity and value, the
  * counterparty and the day the movement ends.
  *
- * Pure: the compiled modules of @kledg/law (CGI art. 286 quater, CIBS art.
- * L216-42 and L216-43, CGI art. 1788 A).
+ * Pure: the compiled modules of @kledg/law (ordonnance n° 2025-1247, art. 49,
+ * which applies CGI art. 286 quater or CIBS art. L216-42 and L216-43; CGI
+ * art. 1788 A).
  */
 
 import * as Cgi286Quater from '@kledg/law/Cgi_286_quater'
 import * as CibsL21642 from '@kledg/law/Cibs_l216_42'
 import * as CibsL21643 from '@kledg/law/Cibs_l216_43'
 import * as Cgi1788A from '@kledg/law/Cgi_1788_a'
+import { registreDesBiensCirculant } from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
 import type { TextSource } from '@/lib/law/text-source'
 
@@ -66,40 +68,25 @@ export function euGoodsRegisterEntries(rows: readonly EuGoodsMovementRow[]): EuG
 
 const S = Cgi286Quater.Situation
 const SITUATION_286_QUATER = { sentForTemporaryUseOrWorks: S.BiensExpediesPourUtilisationTemporaireOuTravaux, callOffStockSent: S.StocksSousContratDeDepotTransferes, callOffStockReceived: S.StocksSousContratDeDepotRecus, processing: S.Faconnier, worksOnGoodsReceived: S.TravauxSurBiensRecusDUnAutreEtat }
-const SENT_L216_42 = { sentForTemporaryUseOrWorks: CibsL21642.Transport.PresenceTemporaire, callOffStockSent: CibsL21642.Transport.StocksSousContratDeDepot }
-const RECEIVED_L216_43 = { callOffStockReceived: CibsL21643.BiensRecus.StocksSousContratDeDepot, processing: CibsL21643.BiensRecus.TravailAFacon, worksOnGoodsReceived: CibsL21643.BiensRecus.PerfectionnementIntraEuropeen }
 
 /**
- * Whether the register is due on `day`, and the articles: those that ask for
- * it, or every one in force when none does; null before the first of them.
+ * Whether the register is due on `day` (`Ordonnance_2025_1247_49.registreDesBiensCirculant`:
+ * CGI art. 286 quater, then CIBS art. L216-42 and L216-43 from 2027), and the
+ * articles: those that ask for it, or every one in force when none does; null
+ * when no code holds the register that day.
  */
 export function euGoodsRegisterOn(day: string, situation: EuRegisterSituation): { required: boolean | null; sources: TextSource[] } {
-  // LAW-IN-KLEDG: the register of a movement of goods, CGI art. 286 quater (its II maintained after 2027 by ordonnance 2025-1247, art. 15) with CIBS art. L216-42 (goods sent) and L216-43 (goods received) from 2027.
   const d = date(day)
-  const t286 = textInForce(Cgi286Quater, d)
-  const t42 = textInForce(CibsL21642, d)
-  const t43 = textInForce(CibsL21643, d)
-  if (!t286 && !t42 && !t43) return { required: null, sources: [] }
-  const inForce: TextSource[] = []
-  const asking: TextSource[] = []
-  if (t286) {
-    const source = { label: 'CGI, art. 286 quater', url: t286.text?.url ?? '' }
-    inForce.push(source)
-    if (Cgi286Quater.registre({ dateAppreciationIn: d, situationIn: SITUATION_286_QUATER[situation](UNIT) }).du) asking.push(source)
-  }
-  if (t42) {
-    const source = { label: 'CIBS, art. L216-42', url: t42.text?.url ?? '' }
-    inForce.push(source)
-    const sent = situation === 'sentForTemporaryUseOrWorks' || situation === 'callOffStockSent' ? SENT_L216_42[situation] : null
-    if (sent && CibsL21642.registre({ dateAppreciationIn: d, transportIn: sent(UNIT) }).du) asking.push(source)
-  }
-  if (t43) {
-    const source = { label: 'CIBS, art. L216-43', url: t43.text?.url ?? '' }
-    inForce.push(source)
-    const received = situation !== 'sentForTemporaryUseOrWorks' && situation !== 'callOffStockSent' ? RECEIVED_L216_43[situation] : null
-    if (received && CibsL21643.registre({ dateAppreciationIn: d, biensIn: received(UNIT) }).du) asking.push(source)
-  }
-  return asking.length > 0 ? { required: true, sources: asking } : { required: false, sources: inForce }
+  const r = registreDesBiensCirculant({ dateAppreciationIn: d, situationIn: SITUATION_286_QUATER[situation](UNIT) })
+  if (r.code.tag === 'AucunCode') return { required: null, sources: [] }
+  const articles = [
+    { due: r.duArticle286Quater, label: 'CGI, art. 286 quater', text: textInForce(Cgi286Quater, d) },
+    { due: r.duArticleL216_42, label: 'CIBS, art. L216-42', text: textInForce(CibsL21642, d) },
+    { due: r.duArticleL216_43, label: 'CIBS, art. L216-43', text: textInForce(CibsL21643, d) },
+  ]
+  const sourceOf = (a: (typeof articles)[number]): TextSource => ({ label: a.label, url: a.text?.text?.url ?? '' })
+  if (r.du) return { required: true, sources: articles.filter((a) => a.due).map(sourceOf) }
+  return { required: false, sources: articles.filter((a) => a.text).map(sourceOf) }
 }
 
 const M = Cgi1788A.Manquement

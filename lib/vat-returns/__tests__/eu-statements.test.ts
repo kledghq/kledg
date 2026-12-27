@@ -20,6 +20,13 @@ function invoice(overrides: Partial<EuStatementInvoice> & Pick<EuStatementInvoic
 }
 
 describe('euStatementsOf (CGI art. 289 B)', () => {
+  it('dates the statement of a company under the franchise of CGI art. 293 B (delaiDeDepot), which may file the services one on paper', () => {
+    const service = invoice({ id: 'fr1', customer: { name: 'Janssens BV', vatNumber: 'BE0123456789', country: 'BE' }, lines: [{ nature: 'SERVICES', vatRateBp: 0, vatExemption: null, baseCents: 10_000 }] })
+    const { statements } = euStatementsOf([service], { vatIdentified: true, franchise293B: true })
+    expect(statements.map((s) => [s.statement, s.month, s.dueDate, s.paperAllowed])).toEqual([['services', '2026-03', '2026-04-13', true]])
+    expect(statements[0].sources.map((s) => s.label)).toEqual(['CGI, art. 289 B', 'CGI, annexe III, art. 96 N'])
+  })
+
   it('lists intra-EU supplies of goods per customer and VAT number, for the month the VAT became chargeable in the other state', () => {
     const { statements, issues } = euStatementsOf(
       [

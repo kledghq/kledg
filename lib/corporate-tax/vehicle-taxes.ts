@@ -303,8 +303,20 @@ function vehicleTaxLines(form: '3310-A' | '3517-S', millesime: number): string {
 
 /** The régime déclaratif of CIBS art. D. 161-26 of each VAT regime of the register: a company that files no VAT return is at the annual one. */
 const FILING_REGIMES = { normal: CibsD16127.Regime.Mensuel, simplified: CibsD16127.Regime.Simplifie, none: CibsD16127.Regime.Annuel } as const satisfies Record<VehicleTaxVatRegime, unknown>
-// LAW-IN-KLEDG: the return that carries the vehicle taxes of each regime (notices 3310-A-SD, lines 117 and 118, and 3517-S-NOT-SD, lines 70B and 70C): the annex 3310-A of the CA3, the CA12, none for the annual regime
-const FILING_FORMS = { normal: '3310-A', simplified: '3517-S', none: null } as const satisfies Record<VehicleTaxVatRegime, '3310-A' | '3517-S' | null>
+// LAW-IN-KLEDG: the simplified regime declares the vehicle taxes on its yearly return 3517-S (notice 3517-S-NOT-SD, lines 70B and 70C), the other regimes on the annex 3310-A
+const FILING_FORMS = { normal: '3310-A', simplified: '3517-S', none: '3310-A' } as const satisfies Record<VehicleTaxVatRegime, '3310-A' | '3517-S'>
+
+/**
+ * Whether the annex 3310-A filed in `millesime` (else the nearest millésime
+ * held) goes with the CA3 or is filed alone (`depotDeLAnnexe` of the A3310
+ * module, notice 3310-A-SD, « IMPORTANT »): alone for a company that is not
+ * liable to VAT.
+ */
+function annexFiledAlone(millesime: number, liableToVat: boolean): boolean {
+  const held = nearestHeldMillesime(millesime, (m) => holdsMillesime(A3310, m))
+  if (!held) throw new LawNotHeldError('le dépôt de l’annexe 3310-A', `${millesime}-01-01`)
+  return A3310.depotDeLAnnexe({ millesimeIn: millesimeIn(A3310, held.millesime, '3310-A-SD'), redevableDeLaTvaIn: liableToVat }).modeDeDepot.tag === 'Isolement'
+}
 
 /** "avril 2027" of a month (yyyy-mm). */
 const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -318,7 +330,8 @@ const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocale
  * A. 421-49, by derogation to the April of A. 161-28; law-missing.ts); the
  * exercice for a company at the simplified regime, on its yearly return
  * 3517-S (lines 70B and 70C); the calendar year for one that files no VAT
- * return (annual regime), in January too. A year before the texts held
+ * return (annual regime), in January too, on the annex 3310-A filed alone
+ * (`A3310_taxes.depotDeLAnnexe`: a company not liable to VAT). A year before the texts held
  * (2025) gives a notice.
  */
 export function vehicleTaxDeclaration(year: number, regime: VehicleTaxVatRegime): { month: string | null; label: string } {
@@ -333,10 +346,10 @@ export function vehicleTaxDeclaration(year: number, regime: VehicleTaxVatRegime)
   const due = vehicleTaxDueMonth({ year })
   const month = due ? `${due.year}-${String(due.month).padStart(2, '0')}` : null
   const when = month ? `En ${monthLabel(month)}` : 'À l’échéance de la déclaration (date non disponible dans Kledg)'
-  if (filing.form === '3310-A') {
-    return { month, label: `${when}, sur l’annexe 3310-A (${vehicleTaxLines('3310-A', next)}) de la déclaration de TVA de décembre ou du 4e trimestre ${year}, déposée en janvier (CIBS, art. D. 421-48 et A. 421-49).` }
+  if (annexFiledAlone(next, regime !== 'none')) {
+    return { month, label: `${when}, sur l’annexe 3310-A (${vehicleTaxLines('3310-A', next)}) déposée seule, sans déclaration de TVA, par une entreprise qui n’est pas redevable de la TVA (régime annuel ; notice 3310-A-SD ; CIBS, art. D. 161-27 et A. 421-49).` }
   }
-  return { month, label: `${when}, sur la déclaration du régime annuel, par une entreprise qui ne déclare pas de TVA (CIBS, art. D. 161-27 et A. 421-49).` }
+  return { month, label: `${when}, sur l’annexe 3310-A (${vehicleTaxLines('3310-A', next)}) de la déclaration de TVA de décembre ou du 4e trimestre ${year}, déposée en janvier (CIBS, art. D. 421-48 et A. 421-49).` }
 }
 
 /** The 15 000 € minoration of CIBS art. L421-111 on `asOf` (`Cibs_l421_111.parametresMinoration`); null before the text Kledg holds. */

@@ -660,10 +660,10 @@ function instalmentOf(
   }
 }
 
-/** A deadline of the TGAP, as the calendar engine takes it (lib/deadlines, rules tgap and tgap-acompte). */
+/** A deadline of the TGAP or of the taxes on waste, as the calendar engine takes it (lib/deadlines, rules tgap, tgap-acompte and taxes-dechets). */
 export interface TgapDeadline {
   key: string
-  ruleId: 'tgap' | 'tgap-acompte'
+  ruleId: 'tgap' | 'tgap-acompte' | 'taxes-dechets'
   legalDate: string
   label: string
   form: string
@@ -680,6 +680,7 @@ export function tgapDeadlines(view: TgapYear): TgapDeadline[] {
     const inst = view.instalment
     if (inst && inst.amountCents > 0) out.push(instalmentDeadline(year, inst))
     if (ceased?.dueOn) out.push(cessationDeadline(year, ceased, 'Aucune activité enregistrée pour l’année.'))
+    out.push(...wasteDeadlines(view.wasteCalendar))
     return out
   }
   const amount = view.complete ? `Montant calculé\u00a0: ${formatCentsFr(view.totalCents)}.` : `Montant partiel\u00a0: ${formatCentsFr(view.totalCents)}, des taux indexés restent à saisir.`
@@ -693,7 +694,20 @@ export function tgapDeadlines(view: TgapYear): TgapDeadline[] {
   // From 2020 the single instalment (décret n° 2020-442, art. 5), when the year before leaves one to pay
   const inst = view.instalment
   if (inst && inst.amountCents > 0) out.push(instalmentDeadline(year, inst))
+  out.push(...wasteDeadlines(view.wasteCalendar))
   return out
+}
+
+const WASTE_KINDS = { storage: 'stockage', thermal: 'traitement thermique' } as const
+const WASTE_PERIODS = { calendar_month: 'du mois', calendar_quarter: 'du trimestre', calendar_year: 'de l’année', exercice: 'de l’exercice' } as const
+
+/** The returns of the taxes on waste (CIBS art. L433-70, L433-103), one per kind and period with a due date. */
+function wasteDeadlines(calendar: readonly WasteDeclarationView[]): TgapDeadline[] {
+  return calendar.flatMap((d) =>
+    d.dueOn === null
+      ? []
+      : [{ key: `taxes-dechets-${d.kind}-${d.periodEnd}`, ruleId: 'taxes-dechets' as const, legalDate: d.dueOn, label: `Taxe sur le ${WASTE_KINDS[d.kind]} des déchets\u00a0: période close le ${frDay(d.periodEnd)}`, form: 'CIBS', note: `Avec la déclaration commune des taxes sur les biens et services ${WASTE_PERIODS[d.period]} (CIBS, art. L433-70, L433-103, D161-27 et A161-28).`, estimated: d.estimated || undefined }],
+  )
 }
 
 function cessationDeadline(year: number, c: TgapCessationView, amount: string): TgapDeadline {

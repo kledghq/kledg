@@ -99,6 +99,10 @@ describe('annual taxes on vehicles: scales, E85, exemptions', () => {
     expect(vehicleTaxDeclaration(2026, 'simplified').label).toContain('3517')
     expect(vehicleTaxDeclaration(2026, 'none')).toMatchObject({ month: '2027-01' })
     expect(vehicleTaxDeclaration(2026, 'none').label).toContain('régime annuel')
+    // A company not liable to VAT files the annex 3310-A alone (notice 3310-A-SD, depotDeLAnnexe)
+    expect(vehicleTaxDeclaration(2026, 'none').label).toContain('l’annexe 3310-A (lignes')
+    expect(vehicleTaxDeclaration(2026, 'none').label).toContain('déposée seule')
+    expect(vehicleTaxDeclaration(2026, 'normal').label).not.toContain('déposée seule')
     // Before the texts @kledg/law holds (2025): a notice, no month
     expect(vehicleTaxDeclaration(2024, 'normal')).toMatchObject({ month: null })
     expect(vehicleTaxDeclaration(2024, 'normal').label).toContain('Kledg ne connaît pas')

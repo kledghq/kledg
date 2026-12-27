@@ -27,6 +27,7 @@ import * as Ca12IIForm from '@kledg/law/Ca12_cadre_ii'
 import { Regularisation as Ca12Regularisation } from '@kledg/law/Ca12_cadre_ii_types'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
+// LAW-IN-KLEDG: the box codes of cadre III of the CA12 are read from the millésime 2026 alone: @kledg/law 0.58.0 Ca12_cadre_iii dispatches only `tvaNette`, not `codeDeCase`
 import * as Ca12III from '@kledg/law/Ca12_2026_cadre_iii'
 import * as Ca12VI from '@kledg/law/Ca12_2026_cadre_vi'
 import { UNIT, decimal, integer, money, option, optional } from '@kledg/law/valeurs'
