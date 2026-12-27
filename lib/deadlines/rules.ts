@@ -431,7 +431,10 @@ const PAYROLL_RETURN = (() => {
   const asOf = `${summaryYear}-01-01`
   if (textInForce(Cgian3_369, asOf) === null) throw new Error('No version of CGI ann. III art. 369 held by @kledg/law')
   const p = Cgian3_369.parametresDeclarationAnnuelle({ dateAppreciationIn: date(asOf) })
-  return { januaryDay: Number(p.jourJanvier), daysAfterTransferOrCessation: Number(p.joursCession), monthsAfterDeath: Number(p.moisDeces) }
+  // The day admitted for the annual return of the tax of the year before (CGI ann. III art. 369, Cgian3_369.toleranceDeclarationAnnuelle)
+  const tolerance = Cgian3_369.toleranceDeclarationAnnuelle({ dateAppreciationIn: date(`${summaryYear - 1}-12-31`), anneeTaxeIn: integer(summaryYear - 1, 'year'), evenementIn: Cgian3_369.Evenement.Aucun(UNIT) })
+  const admitted = tolerance.applicable ? isoDate(tolerance.dateAdmise) : null
+  return { januaryDay: Number(p.jourJanvier), daysAfterTransferOrCessation: Number(p.joursCession), monthsAfterDeath: Number(p.moisDeces), admittedJanuaryDay: admitted ? Number(admitted.slice(8, 10)) : null }
 })()
 /** DAS2 fines: per beneficiary on paper (CGI art. 1738, 2) and on the sums not declared (art. 1736, I, 1). */
 const DAS2_FINES = (() => {
@@ -580,8 +583,7 @@ const L225_248 = nearestTextSource('Code de commerce, art. L225-248 (SA, et SAS 
 const R223_37 = { label: 'Code de commerce, art. R223-37 (seuil de capital, SARL)', url: LEGIFRANCE.ccomR223_37 }
 const R225_166_1 = { label: 'Code de commerce, art. R225-166-1 (seuil de capital, SA et SAS)', url: LEGIFRANCE.ccomR225_166_1 }
 
-// LAW-MISSING (summaries below): 31 January admitted for the 2502
-// (Cgian3_369.declarationAnnuelle, a day); the 50 beneficiaries of the DAS2 online form (DGFiP service rule, not law); CFE
+// LAW-MISSING (summaries below): the 50 beneficiaries of the DAS2 online form (DGFiP service rule, not law); CFE
 // 15 December is doctrine (BOI-IF-CFE-40-10)
 
 /** Sources of the dividend deadlines (lib/dividends): from the functions that give their days. */
@@ -637,7 +639,7 @@ const bspceWithholdingPercent = (threeYearsInCompany: boolean) => {
   })
   return percentOf(r.taux)
 }
-// LAW-MISSING: the return of the withholding of CGI art. 182 A ter, the 2494-BIS-SD
+// LABELS: the number of the form of the withholding of CGI art. 182 A ter, the 2494-BIS-SD (Cgi_182_a_ter.retenue gives the rate and the amount, not the form)
 const EQUITY_WITHHOLDING = { form: '2494-BIS-SD', ratePercent: bspceWithholdingPercent(true) }
 const EQUITY_WITHHOLDING_SHORT = { ratePercent: bspceWithholdingPercent(false) }
 const EQUITY_WITHHOLDING_SOURCES = uniqueSources([heldTextSource('CGI, art. 182 A ter', Cgi_182_a_ter, WITHHOLDING_DAY), ...WITHHOLDING_2494.sources])
@@ -990,7 +992,7 @@ export const RULES = {
     category: 'salaires',
     form: '2502',
     summary:
-      `La déclaration annuelle 2502 des salaires d'une année est déposée, avec le solde de la taxe, au plus tard le ${PAYROLL_RETURN.januaryDay} janvier de l'année suivante ; il est admis qu'elle le soit jusqu'au 31 janvier. Après une cession ou une cessation d'activité, elle est déposée dans les ${countWord(PAYROLL_RETURN.daysAfterTransferOrCessation)} jours ; après le décès de l'employeur, ${withinMonths(PAYROLL_RETURN.monthsAfterDeath)} ; dans les deux cas au plus tard le ${PAYROLL_RETURN.januaryDay} janvier de l'année suivante. Rien à déposer quand la taxe n'est pas due (franchise${PAYROLL_RELIEF ? ` de ${euros(PAYROLL_RELIEF.franchiseCents)}` : ''}, abattement des associations).`,
+      `La déclaration annuelle 2502 des salaires d'une année est déposée, avec le solde de la taxe, au plus tard le ${PAYROLL_RETURN.januaryDay} janvier de l'année suivante${PAYROLL_RETURN.admittedJanuaryDay ? ` ; il est admis qu'elle le soit jusqu'au ${PAYROLL_RETURN.admittedJanuaryDay} janvier` : ''}. Après une cession ou une cessation d'activité, elle est déposée dans les ${countWord(PAYROLL_RETURN.daysAfterTransferOrCessation)} jours ; après le décès de l'employeur, ${withinMonths(PAYROLL_RETURN.monthsAfterDeath)} ; dans les deux cas au plus tard le ${PAYROLL_RETURN.januaryDay} janvier de l'année suivante. Rien à déposer quand la taxe n'est pas due (franchise${PAYROLL_RELIEF ? ` de ${euros(PAYROLL_RELIEF.franchiseCents)}` : ''}, abattement des associations).`,
     sources: [CGI_231, CGI_ANN3_369, BOI_TS_DECLA],
   },
   bpf: {

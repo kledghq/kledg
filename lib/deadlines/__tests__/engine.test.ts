@@ -1105,6 +1105,12 @@ describe('CFE deadlines turned off (CGI art. 1447, I)', () => {
   })
 })
 
+describe('annual return of the taxe sur les salaires', () => {
+  it('gives the day admitted for the 2502 from the law (Cgian3_369.toleranceDeclarationAnnuelle)', () => {
+    expect(RULES['ts-2502'].summary).toMatch(/il est admis qu'elle le soit jusqu'au 31 janvier\./)
+  })
+})
+
 describe('DAS2 penalties', () => {
   it('cites the 15 € fine for paper filing (CGI art. 1738, 2) and the 50 % fine on sums not declared (CGI art. 1736, I, 1)', () => {
     expect(RULES.das2.summary).toMatch(/1738, 2/)
