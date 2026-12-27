@@ -87,7 +87,7 @@ describe('retention schedule of each fiscal year (C. com. L123-22, LPF L102 B)',
 
 describe('description of the accounting procedures (C. com. R123-172)', () => {
   it('is due for an accounting kept in Kledg and kept as long as the books', () => {
-    expect(proceduresDocument({ computerised: true })).toMatchObject({ required: true, keptWithBooks: true })
+    expect(proceduresDocument({ asOf: '2026-06-01', computerised: true })).toMatchObject({ required: true, keptWithBooks: true })
   })
 
   it('follows every topic of the documentation of a computerised accounting', () => {

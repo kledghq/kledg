@@ -1,19 +1,20 @@
 /**
  * What the description of the accounting procedures needs and @kledg/law
- * does not give yet (0.16.0): when the document is due and how long it is
- * kept (C. com. art. R123-172), and what the doctrine expects it to cover
+ * does not give yet: what the doctrine expects it to cover
  * for a computerised accounting (BOI-BIC-DECLA-30-10-20-40, § 270 to 350).
  * Each rule is a function shaped like the law function expected from
  * kledghq/law, with a LAW-MISSING note: swapping it for the law is a change
  * of this file only. Pure and client-safe.
  *
- * The retention periods themselves come from @kledg/law
+ * When the document is due and how long it is kept (C. com. art. R123-172,
+ * `Ccom_r123_172.documentDesProcedures`) and the retention periods come from @kledg/law
  * (Ccom_l123_22.conservation, Lpf_l102_b.conservation): see retention.ts. The
  * transition of the ten years of LPF L102 B to documents still kept on
  * 2027-01-01 is here (taxRetentionWithTransition).
  */
 
 import type { TextSource } from '@/lib/law/text-source'
+import * as Ccom_r123_172 from '@kledg/law/Ccom_r123_172'
 import * as Lpf_l102_b from '@kledg/law/Lpf_l102_b'
 import { date, int, isoDate, textInForce } from '@kledg/law/valeurs'
 import { addIsoMonths } from '@/lib/utils/date'
@@ -30,12 +31,14 @@ export const BOI_COMPUTERISED: TextSource = {
  * compréhension du système de traitement et à la réalisation des contrôles.
  * Ce document est conservé aussi longtemps qu'est exigée la présentation des
  * documents comptables auxquels il se rapporte." (R123-172, version of
- * 2007-03-27). A computerised accounting is understood and audited through
- * it: Kledg treats it as due for every company whose books it keeps.
+ * 2007-03-27; `Ccom_r123_172.documentDesProcedures`). A computerised
+ * accounting is understood and audited through it: Kledg reads it as
+ * needed for every company whose books it keeps.
  */
-// LAW-MISSING: the description of the accounting procedures, due when needed to understand and audit the processing system, kept as long as the accounting documents it relates to (C. com. art. R123-172, LEGIARTI000006257926): provisional, due for every computerised accounting
-export function proceduresDocument(input: { computerised: boolean }): { required: boolean; keptWithBooks: true; sources: TextSource[] } {
-  return { required: input.computerised, keptWithBooks: true, sources: [R123_172] }
+// PRODUCT: a computerised accounting needs the document to be understood and audited (necessaireIn of Ccom_r123_172.documentDesProcedures), Kledg's reading
+export function proceduresDocument(input: { asOf: string; computerised: boolean }): { required: boolean; keptWithBooks: boolean; sources: TextSource[] } {
+  const r = Ccom_r123_172.documentDesProcedures({ dateAppreciationIn: date(input.asOf), necessaireIn: input.computerised, finPresentationDesDocumentsIn: date(input.asOf) })
+  return { required: r.applicable && r.documentEtabli, keptWithBooks: r.applicable && r.conserveJusquAu.tag === 'Present', sources: [R123_172] }
 }
 
 /**
