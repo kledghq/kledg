@@ -17,7 +17,7 @@ import { cents as centsOf, date, money, textInForce, cents, type Money } from '@
  * Amounts are whole euros, as the tables take them (notice 2032-NOT-SD,
  * "Les arrondis fiscaux": every amount is rounded to the nearest euro, 0,50
  * counting for 1; CGI art. 1649 undecies,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006306979).
+ * `Cgi_1649_undecies`).
  * A total adds the rounded amounts of its lines, never the cents: the
  * tables carry no cents, totals included, so a total is the sum of the
  * boxes printed above it. The builders take the totals of the forms from

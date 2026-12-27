@@ -19,7 +19,7 @@
  * - 860 / YJ: deficit of the year (line 372 of 2033-B-SD, XO of 2058-A-SD),
  *   that is the deficit left after the part carried back on option (line
  *   356 of 2033-B-SD, ZL of 2058-A-SD, CGI art. 220 quinquies,
- *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053560738):
+ *   `Cgi_220_quinquies`):
  *   the part carried back is a claim on the Treasury, not a deficit to
  *   carry forward;
  * - 870 / YK: total left to carry, 984 + 860.

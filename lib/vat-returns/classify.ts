@@ -404,7 +404,7 @@ export const isAssetDisposalCode = (code: string) => starts(code, String(Pcg_121
  * debit of 23 or of the fixed asset account (PCG art. 1222-72, version in
  * force on 2026-01-01, www.anc.gouv.fr); the VAT of the livraison à
  * soi-même (CGI art. 257, I, 3 and II, 1, 2°,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046196126) is
+ * `Cgi_257`) is
  * collected in the same entry.
  * Notices 3310-NOT-CA3-SD (line A2: "livraisons à soi-même
  * d'immobilisations") and 3517-S-NOT-SD (line 12: "l'ensemble des

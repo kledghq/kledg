@@ -2,7 +2,7 @@
  * French public holidays (jours fériés légaux) and business days, on ISO
  * calendar days (yyyy-mm-dd). Pure, usable on both sides. The holidays are the Catala rule of
  * @kledg/law (module Travail_l3133_1, scope `joursFeries`), the list of the Code du travail, art.
- * L3133-1 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033020901):
+ * L3133-1 (`Travail_l3133_1`):
  * 1er janvier, lundi de Pâques, 1er mai, 8 mai, Ascension, lundi de
  * Pentecôte, 14 juillet, 15 août, 1er novembre, 11 novembre, 25 décembre.
  * Local holidays (Alsace-Moselle: Vendredi saint and 26 décembre; overseas

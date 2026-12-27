@@ -12,14 +12,14 @@
  *   not applicable (CGI art. 294, 1): no rate, no territory here.
  *
  * Sources, until 2026-12-31: CGI art. 278
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000026950057),
- * 279 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053562872),
- * 278-0 bis (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053562844),
- * 296 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000028419532),
- * 296 bis (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006309578),
- * 297 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048827176).
+ * (`Cgi_278`),
+ * 279 (`Cgi_279`),
+ * 278-0 bis (`Cgi_278_0_bis`),
+ * 296 (`Cgi_296`),
+ * 296 bis (`Cgi_296_bis`),
+ * 297 (`Cgi_297`).
  * From 2027-01-01: CIBS art. L213-151
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054526012),
+ * (`Cibs_l213_151`),
  * which names the five levels (normal, intermédiaire, réduit, très réduit,
  * nul) for each territory.
  *

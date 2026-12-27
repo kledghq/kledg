@@ -35,7 +35,7 @@
  * - the delivery date (the day the goods were delivered or the service
  *   performed) is optional; a sales invoice carries it as a mention when it
  *   differs from the invoice date (CGI ann. II art. 242 nonies A, I, 10°,
- *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000050811276:
+ *   `Cgian2_242_nonies_a`:
  *   deliveryMention), and it dates the self-assessed VAT of a reverse
  *   charged purchase (reverse-charge.ts);
  * - a deposit invoice (type 386) never carries the reverse charge of an

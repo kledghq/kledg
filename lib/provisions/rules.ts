@@ -37,11 +37,11 @@
  *   becomes definitively irrecoverable, is taken back, so a doubtful
  *   receivable is written down on its amount excluding tax. Until
  *   2026-12-31: CGI art. 272, 1
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031817248).
+ *   (`Cgi_272`).
  *   From 2027-01-01: CIBS art. L214-12 (cancelled sale,
- *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525629)
+ *   `Cibs_l214_12`)
  *   and L214-14 (irrecoverable receivable,
- *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525625);
+ *   `Cibs_l214_14`);
  *   the liquidation judiciaire stays under CGI art. 272, 1, second
  *   paragraph. The conditions are lostReceivableVat below.
  */

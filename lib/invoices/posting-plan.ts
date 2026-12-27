@@ -22,11 +22,11 @@
  *   too and moves to 44562 with the payment; a fixed asset that is a good
  *   keeps 44562 on the invoice (CGI art. 269, 2, a: due on delivery).
  *   Until 2026-12-31: CGI art. 271, I, 2
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053545646)
+ *   (`Cgi_271`)
  *   with art. 269, 2, c
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827).
+ *   (`Cgi_269`).
  *   From 2027-01-01: CIBS art. L222-2
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525181)
+ *   (`Cibs_l222_2`)
  *   and L224-2 with L214-6; the first paragraph of CGI art. 269, 2, c stays
  *   in force (ordonnance 2025-1247, art. 15). The rule is
  *   Ordonnance_2025_1247_49.naissanceDroitDeduction of @kledg/law (vatWaitsForPayment).
@@ -50,11 +50,11 @@
  *   waiting for the payment: the right to deduct arises when the tax is
  *   due, and it is due on the operation, not on its payment. Until
  *   2026-12-31: CGI art. 283, 2 and 2 bis
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051214570),
+ *   (`Cgi_283`),
  *   due under art. 269, 2, b bis and d
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827).
+ *   (`Cgi_269`).
  *   From 2027-01-01: CIBS art. L215-5
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525595),
+ *   (`Cibs_l215_5`),
  *   due under art. L214-7 and L214-3. The VAT return reads 4452 with a
  *   class 60 or 2 counterpart as acquisitions (CA3 B2), any other as
  *   services (A3), 44572 as services (A3) and 44573 on line A2,
@@ -84,7 +84,7 @@
  * deposit is received: for services as before, for goods since 2023-01-01
  * (CGI art. 269, 2, a: "en cas de versement préalable d'un acompte, la taxe
  * devient exigible au moment de son encaissement, à concurrence du montant
- * encaissé", https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827;
+ * encaissé", `Cgi_269`;
  * CIBS art. L214-2 from 2027-01-01; Cgi_269.exigibilite and Cibs_l214_2.exigibiliteLivraison of
  * @kledg/law, read on the day of the invoice). So the VAT of the goods of a deposit invoice waits in 44574
  * or 44588 and moves with the payment, like the VAT of services; the

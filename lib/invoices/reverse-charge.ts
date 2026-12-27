@@ -5,16 +5,16 @@
  *
  * - INTRA_EU_ACQUISITION: an intra-Community acquisition of goods. The
  *   acquirer owes the VAT (CGI art. 283, 2 bis,
- *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051214570).
+ *   `Cgi_283`).
  *   It is due on the 15th of the month after the delivery, or on the day of
  *   the invoice when the invoice is issued before that day and is not a
  *   deposit invoice (CGI art. 269, 2, d,
- *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827;
+ *   `Cgi_269`;
  *   CIBS art. L214-3 from 2027-01-01): intraEuAcquisitionVatDueDay.
  * - FOREIGN_SERVICES: a service of a supplier not established in France,
  *   taxed in France (CGI art. 259, 1° and 283, 2; CIBS art. L211-92 and
  *   L215-5 from 2027-01-01,
- *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525595),
+ *   `Cibs_l215_5`),
  *   due when the service is performed or on an advance payment (CGI art.
  *   269, 2, b bis; CIBS art. L214-7).
  * - DOMESTIC: an operation between two businesses established in France

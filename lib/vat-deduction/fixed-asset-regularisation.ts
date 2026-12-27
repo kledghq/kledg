@@ -4,7 +4,7 @@
  * whole percents, days as yyyy-mm-dd.
  *
  * Until 2026-12-31, CGI ann. II art. 207
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046086720):
+ * (`Cgian2_207`):
  * - II: "une régularisation de la taxe initialement déduite est opérée
  *   chaque année pendant cinq ans, dont celle au cours de laquelle ils ont
  *   été acquis", by twentieths over twenty years for a building; each year
@@ -22,7 +22,7 @@
  *   transfer under CGI art. 257 bis (III, 4).
  *
  * From 2027-01-01, CIBS art. L223-24 to L223-26 and L231-31
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525109):
+ * (`Cibs_l223_25`):
  * each of the five calendar years from the first use (twenty for a
  * building) is allocated 20 % of the VAT (5 %), deductible in the
  * proportion of that year; the amount of a later year "est réputé être

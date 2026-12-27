@@ -14,7 +14,7 @@
  * soumises à l'impôt sur les sociétés" (notice n° 2032-NOT-SD, 2059-B),
  * except the gains born of insurance or expropriation indemnities spread
  * over the depreciation already practised (CGI art. 39 quaterdecies, 1 ter,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046860376),
+ * LEGIARTI000046860376),
  * line "sur une durée différente": a warning says so when the 3 or 10 year
  * lines are used.
  *

@@ -43,7 +43,7 @@
  *   real-estate companies (a, third paragraph: 19 %) and, on option, the
  *   net income of patents of art. 238 (a, second paragraph: 10 %). Kledg
  *   computes the first; the others are not followed.
- *   CGI art. 219: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542939
+ *   CGI art. 219: `Cgi_219`
  * - impôt sur le revenu (CGI art. 39 duodecies): an asset held less than
  *   two years gives a short-term gain (2, a) or loss (4, a and b); held two
  *   years or more, a depreciable asset gives a short-term gain up to the
@@ -51,7 +51,7 @@
  *   short-term loss (4, b); a non-depreciable asset gives a long-term gain
  *   (3) or loss (5). Long-term net gains are taxed at 12.8 % (CGI art. 39
  *   quindecies, I-1).
- *   CGI art. 39 duodecies: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051203546
+ *   CGI art. 39 duodecies: `Cgi_39_duodecies`
  * - two years: counted day to day; an asset acquired on 29 February has
  *   been held two years on 28 February two years later (no 29th that year:
  *   the last day of the month).

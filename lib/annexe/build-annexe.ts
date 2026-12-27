@@ -163,10 +163,10 @@ export interface Annexe {
  * Which list of PCG title VIII applies (`annexeOf`):
  * art. 811-7 for a micro-entreprise, unless its activity is managing
  * participations and securities (C. com. art. L123-16-1,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000028556285);
+ * `Ccom_l123_16_1`);
  * art. 811-8 for a legal person under the régime réel simplifié
  * d'imposition, whatever its size (C. com. art. L123-25, al. 2,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000028556295);
+ * `Ccom_l123_25`);
  * art. 811-9 for a petite entreprise; all of chapter III otherwise.
  */
 export function annexeListOf(category: SizeCategory, corporateTaxRegime: string | null, securitiesHolding = false): AnnexeList {

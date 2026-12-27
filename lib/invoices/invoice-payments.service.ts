@@ -32,9 +32,9 @@
  *   the payment is recorded as any other and the result carries a warning
  *   with the VAT due and its day when the two days are in different months
  *   (advancePaymentVat). Until 2026-12-31: CGI art. 269, 2, a
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827);
+ *   (`Cgi_269`);
  *   from 2027-01-01: CIBS art. L214-2, 1°
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525657).
+ *   (`Cibs_l214_2`).
  *   A purchase is not warned: its VAT, deductible from the same day, is
  *   deducted later, on the invoice, which the buyer must hold anyway;
  * - recording and removing run under a lock per invoice.

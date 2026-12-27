@@ -170,7 +170,7 @@ export interface Form2059A {
  * What the year carries to 2059-C-SD cadre I (impôt sur le revenu only): a
  * net long-term loss is not deducted from the profit, it sets off against
  * the net long-term gains of the ten following years (CGI art. 39
- * quindecies, I, 2, https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000036428314),
+ * quindecies, I, 2, `Cgi_39_quindecies`),
  * so it opens the line "Moins-values nettes N", column 1; a net gain is the
  * "Rappel de la plus-value de l'exercice relevant du taux de 15 % ou de
  * 12,8 %" at the top of the table. Whole euros.

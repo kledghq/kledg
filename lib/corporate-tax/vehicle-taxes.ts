@@ -48,24 +48,24 @@
  * of fleets of 100 vehicles or more (art. L. 421-94, 1° bis) and the tax on
  * heavy goods vehicles.
  *
- * Sources: CIBS art. L. 421-107 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044603019,
- * art. L. 421-108 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044603017,
- * art. L. 421-119-1 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048802414,
- * art. L. 421-120 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048886472,
- * art. L. 421-121 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048886515,
- * art. L. 421-122 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048886543,
- * art. L. 421-123 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044602975,
- * art. L. 421-124 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044602971,
- * art. L. 421-125 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048844564,
- * art. L. 421-126 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044602965,
- * art. L. 421-127 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044602963,
- * art. L. 421-128 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044602959,
- * art. L. 421-129 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044602957,
- * art. L. 421-130 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044602953,
- * art. L. 421-131 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044602951,
- * art. L. 421-132 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044602949,
- * art. L. 421-134 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048844542,
- * art. L. 421-135 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053545036.
+ * Sources: CIBS art. L. 421-107 `Cibs_l421_107`,
+ * art. L. 421-108 `Cibs_l421_108`,
+ * art. L. 421-119-1 LEGIARTI000048802414,
+ * art. L. 421-120 `Cibs_l421_120`,
+ * art. L. 421-121 `Cibs_l421_121`,
+ * art. L. 421-122 `Cibs_l421_122`,
+ * art. L. 421-123 `Cibs_l421_123`,
+ * art. L. 421-124 `Cibs_l421_124`,
+ * art. L. 421-125 `Cibs_l421_125`,
+ * art. L. 421-126 `Cibs_l421_126`,
+ * art. L. 421-127 `Cibs_l421_127`,
+ * art. L. 421-128 `Cibs_l421_128`,
+ * art. L. 421-129 `Cibs_l421_129`,
+ * art. L. 421-130 `Cibs_l421_130`,
+ * art. L. 421-131 `Cibs_l421_131`,
+ * art. L. 421-132 `Cibs_l421_132`,
+ * art. L. 421-134 LEGIARTI000048844542,
+ * art. L. 421-135 `Cibs_l421_135`.
  */
 
 import * as Cibs_d161_27 from '@kledg/law/Cibs_d161_27'

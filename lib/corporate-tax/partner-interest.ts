@@ -55,7 +55,7 @@
  * Not covered: the indexation clauses and the parent companies lending the
  * proceeds of a bond issue (art. 39, 1, 3°, third and fifth paragraphs).
  *
- * Sources: CGI art. 39, 1, 3° https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542680;
+ * Sources: CGI art. 39, 1, 3° `Cgi_39`;
  * CGI art. 212, 212 bis; notice n° 2032-NOT-SD 2026.
  */
 

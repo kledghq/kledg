@@ -265,9 +265,9 @@ const DETECTED_NONE_NOTE = 'Opération exonérée (CGI art. 261 C, 1°)\u00a0: a
  * the payment (lib/invoices/vat-citations.ts). The entry is dated on the
  * bank payment, while this VAT is due when the service is performed, or on
  * an advance payment (CGI art. 269, 2, b bis,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827;
+ * `Cgi_269`;
  * CIBS art. L214-7 from 2027-01-01,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525645): a
+ * `Cibs_l214_7`): a
  * payment in advance or on the spot (a card subscription) is on the right
  * day, a service paid after it was performed in an earlier period is not.
  * Kledg does not know the day of the service: the note says so, for the

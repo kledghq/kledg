@@ -15,9 +15,9 @@
  *   the former 6714 is no longer in it);
  * - debit 44571 for the VAT collected on that amount, taken back from the
  *   Treasury: CGI art. 272, 1 until 2026-12-31
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031817248),
+ *   (`Cgi_272`),
  *   CIBS art. L214-14 from 2027-01-01
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525625),
+ *   (`Cibs_l214_14`),
  *   under the conditions of lostReceivableVat (lib/provisions/rules.ts,
  *   which calls Cibs_l214_12.minorationAbsenceRealisation, Cibs_l214_14.minorationIrrecouvrabilite, Cgi_272.recuperationTaxe of @kledg/law): until 2026, and
  *   after a liquidation judiciaire, the first invoice must have been

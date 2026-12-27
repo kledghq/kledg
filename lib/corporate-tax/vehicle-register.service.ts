@@ -32,9 +32,9 @@
  * A sole proprietor (legal form EI) is exempt from both taxes (CIBS art.
  * L. 421-127 and L. 421-139): read from the company, not typed.
  *
- * Sources: CIBS art. L. 421-164 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051214908,
- * art. D. 421-49-1 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000052036847,
- * art. A. 421-45 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049803994.
+ * Sources: CIBS art. L. 421-164 LEGIARTI000051214908,
+ * art. D. 421-49-1 LEGIARTI000052036847,
+ * art. A. 421-45 LEGIARTI000049803994.
  */
 
 import { z } from 'zod'

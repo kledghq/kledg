@@ -15,13 +15,13 @@
  *
  * Sources, until 2026-12-31: CGI art. 259 D, II, 1 (threshold) and II, 2
  * (option) for the services
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048835152; its
+ * (`Cgi_259_d`; its
  * I, 2 is the same threshold for a seller of another member state selling
  * to France), CGI art. 258 A for the goods
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042886596).
+ * (`Cgi_258_a`).
  * From 2027-01-01: CIBS art. L232-16
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054524622) and
- * L232-18 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054524616).
+ * (`Cibs_l232_16`) and
+ * L232-18 (`Cibs_l232_18`).
  * The threshold is CGI art. 259 D (CIBS art. L232-16 from 2027) in @kledg/law,
  * the place of the sale CGI art. 258 A (goods; CIBS art. L232-18) and 259 D
  * (services), see judgeOssThreshold.

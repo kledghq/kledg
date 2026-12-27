@@ -5,7 +5,7 @@
  * keeps (French, shown with the saved asset).
  *
  * - Declining method (CGI ann. II art. 22,
- *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006293688):
+ *   `Cgian2_22`):
  *   open to the listed equipment only, and "sont exclus du bénéfice de
  *   l'amortissement dégressif les biens qui étaient déjà usagés au moment
  *   de leur acquisition par l'entreprise ainsi que ceux dont la durée

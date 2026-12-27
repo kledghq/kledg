@@ -27,7 +27,7 @@
  * without: taxi, driving school, rental) is the user's to claim: the
  * exemptions of the register say nothing of it.
  *
- * Source: CGI art. 39, 4 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542680.
+ * Source: CGI art. 39, 4 `Cgi_39`.
  */
 
 import * as Cgi_39 from '@kledg/law/Cgi_39'

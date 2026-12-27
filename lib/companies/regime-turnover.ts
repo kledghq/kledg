@@ -13,12 +13,12 @@
  * CIBS art. L162-4 (its own amounts in 2022, the values revised by art.
  * A162-7 when Cgi_302_septies_a.seuilsDuRegime says `indexe`); from 2027 the article sets it
  * (840 000 € for sales and lodging, 254 000 € for the other activities).
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054374027
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051221167
+ * `Cgi_302_septies_a_bis`
+ * `Cgi_302_septies_a_bis`
  *
  * Micro regime (CGI art. 50-0, 1): turnover of the previous year or of the
  * year before within the ceilings of each category.
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373853
+ * `Cgi_50_0`
  *
  * The main activity ("commerce principal": selling goods, food and drink or
  * providing lodging, or another business) is typed with the regime in the

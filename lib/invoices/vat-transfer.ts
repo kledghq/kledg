@@ -11,21 +11,21 @@
  *   debits is deducted on the invoice (posting-plan.ts).
  * - from 2027-01-01, the right to deduct is due once the tax is due AND the
  *   buyer holds the invoice (CIBS art. L224-2,
- *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525059;
+ *   `Cibs_l224_2`;
  *   Cibs_l224_2 of @kledg/law): a purchase paid before the date of its
  *   invoice (an advance payment) moves its VAT on the day of the invoice,
  *   not of the payment. Before 2027 the invoice is a condition of the
  *   deduction, not of its date (CGI art. 271, II): the payment day stays.
  *
  * Sources: CGI art. 269, 2, c
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827),
+ * (`Cgi_269`),
  * whose first paragraph stays in force after 2027-01-01 (ordonnance
  * 2025-1247, art. 15), with CIBS art. L214-6
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525647)
+ * (`Cibs_l214_6`)
  * from that day; CGI art. 271, I, 2
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053545646)
+ * (`Cgi_271`)
  * until 2026-12-31, then CIBS art. L222-2
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525181).
+ * (`Cibs_l222_2`).
  *
  * The move is a draft OD entry dated on the payment (createVatTransfer),
  * created with each payment recorded on the invoice

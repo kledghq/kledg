@@ -16,8 +16,8 @@
  * - a company filing with the non-residents service: not known to Kledg.
  *
  * Sources:
- * - CIBS art. A161-29: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051359495
- * - CIBS art. A161-30: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049803722
+ * - CIBS art. A161-29: `Cibs_a161_29`
+ * - CIBS art. A161-30: `Cibs_a161_30`
  */
 
 import * as Cgian4_39 from '@kledg/law/Cgian4_39'

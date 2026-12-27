@@ -26,8 +26,8 @@
  * Not covered: the refundable tax credits (research, family, apprenticeship:
  * kledghq/kledg#266), the claims of earlier exercices.
  *
- * Sources: CGI art. 1668, 2 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033836779;
- * art. 220 quinquies https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053560738;
+ * Sources: CGI art. 1668, 2 `Cgi_1668`;
+ * art. 220 quinquies `Cgi_220_quinquies`;
  * form 2573-SD https://www.impots.gouv.fr/formulaire/2573-sd/demande-de-remboursement-de-creances-sur-letat-et-dimputation-de-ces-creances-sur.
  */
 

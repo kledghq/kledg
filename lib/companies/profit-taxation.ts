@@ -25,7 +25,7 @@
  *      not offer); an entrepreneur individuel is not a company and is
  *      taxed on the profit as his own income. An option for IS is
  *      recorded as a regime (CGI art. 206, 3 and art. 1655 sexies). Text:
- *      https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000025842591.
+ *      `Cgi_8`.
  *      A société civile that carries
  *      on a commercial activity (art. 34 and 35: habitual furnished
  *      letting, property dealing) is at IS by law (art. 206, 2): the

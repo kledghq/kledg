@@ -21,7 +21,7 @@
  *   from the day of the grant; any other use is a derogation of the last
  *   paragraph ("circonstances particulières"), a judgment of the company.
  *   A grant whose asset is in the register uses `ASSET`.
- * - CGI art. 42 septies, 1 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046868472),
+ * - CGI art. 42 septies, 1 (`Cgi_42_septies`),
  *   on option of the company: the same spreading for a depreciable asset
  *   and for an inalienable one, but without an inalienability clause the
  *   grant is added "au bénéfice des dix années suivant celle de

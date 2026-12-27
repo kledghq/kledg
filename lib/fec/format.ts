@@ -3,7 +3,7 @@
  * validator and the import.
  *
  * Source: Livre des procédures fiscales, art. A47 A-1 (arrêté du 29 juillet
- * 2013), https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000027804775
+ * 2013), `Lpf_a47_a_1`
  * and BOFiP BOI-CF-IOR-60-40-20,
  * https://bofip.impots.gouv.fr/bofip/9028-PGP.html/identifiant=BOI-CF-IOR-60-40-20-20131213
  *
