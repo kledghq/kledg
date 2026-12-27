@@ -13,6 +13,7 @@ const article = (id: string) => `https://www.legifrance.gouv.fr/codes/article_lc
 const jorfText = (id: string) => `https://www.legifrance.gouv.fr/jorf/id/${id}`
 const jorfArticle = (id: string) => `https://www.legifrance.gouv.fr/jorf/article_jo/${id}`
 const section = (code: string, id: string) => `https://www.legifrance.gouv.fr/codes/section_lc/${code}/${id}/`
+const loda = (id: string) => `https://www.legifrance.gouv.fr/loda/id/${id}`
 const kali = (id: string) => `https://www.legifrance.gouv.fr/conv_coll/id/${id}`
 
 /** The Légifrance page of a LEGIARTI article, for an article cited by its id only. */
@@ -57,4 +58,26 @@ export const LEGIFRANCE = {
   cmfL561_2_2: article('LEGIARTI000033517537'),
   /** Code du travail, art. R6352-22. */
   travailR6352_22: article('LEGIARTI000039355607'),
+  /** C. com., art. L123-16-2. */
+  ccomL123_16_2: article('LEGIARTI000043757746'),
+  /** C. com., art. L223-19. */
+  ccomL223_19: article('LEGIARTI000006223120'),
+  /** C. com., art. L223-22. */
+  ccomL223_22: article('LEGIARTI000006223141'),
+  /** C. com., art. L225-253. */
+  ccomL225_253: article('LEGIARTI000006226340'),
+  /** C. com., art. L225-38 à L225-40. */
+  ccomL225_38: article('LEGIARTI000029329315'),
+  /** C. com., art. L230-1. */
+  ccomL230_1: article('LEGIARTI000048521044'),
+  /** C. com., art. L241-5. */
+  ccomL241_5: article('LEGIARTI000025559695'),
+  /** C. com., art. R123-111. */
+  ccomR123_111: article('LEGIARTI000029479712'),
+  /** C. com., art. R123-111-1. */
+  ccomR123_111_1: article('LEGIARTI000039413652'),
+  /** C. com., art. R225-100. */
+  ccomR225_100: article('LEGIARTI000006261145'),
+  /** Décret n° 78-704 du 3 juillet 1978 (sociétés civiles). */
+  decret78_704: loda('JORFTEXT000000886605'),
 } as const

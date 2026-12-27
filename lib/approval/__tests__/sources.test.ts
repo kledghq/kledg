@@ -137,7 +137,7 @@ describe('citations of company law (GAPS 58)', () => {
         }
       })
       // The current entry of SOURCES is the version in force on the day the citations were checked
-      expect(sourceOn(key, asOf)).toBe(SOURCES[key])
+      expect(sourceOn(key, asOf)).toEqual(SOURCES[key])
       // A day before the first version held cites that first version
       expect(sourceOn(key, '1990-01-01')).toBe(versions[0].source)
     }
