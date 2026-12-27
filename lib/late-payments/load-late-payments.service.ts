@@ -22,8 +22,7 @@ import { todayParis } from '@/lib/accounting/entry-date'
 import { calendarDayOf } from '@/lib/utils/date'
 import { toCents } from '@/lib/utils/money'
 import { maxDueDate } from '@/lib/invoices/status'
-import { isProfessionalTiers, latePenalties, latePenaltyRate, type LatePenalties, type LatePenaltyRate, type PaymentOn } from './rules'
-import { paymentTermsFine } from './law-missing'
+import { isProfessionalTiers, latePenalties, paymentTermsFine, latePenaltyRate, type LatePenalties, type LatePenaltyRate, type PaymentOn } from './rules'
 import { paymentDelaysLaw } from './payment-delays'
 
 /** Most invoices read at once (a bound, not a business rule). */
@@ -183,6 +182,6 @@ export async function loadLatePayments(companyId: string, options: { now?: Date 
       outstandingCents: suppliers.reduce((s, c) => s + c.late.outstandingCents, 0),
     },
     report: law ? { required: law.required, certifiedAccounts: certified, presentation: law.presentation } : null,
-    maxFineCents: paymentTermsFine({ legalPerson: company.legalType !== 'EI' }).maxFineCents,
+    maxFineCents: paymentTermsFine({ asOf, legalPerson: company.legalType !== 'EI' }).maxFineCents,
   }
 }

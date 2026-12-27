@@ -25,12 +25,15 @@
 
 import * as Ccom_d441_5 from '@kledg/law/Ccom_d441_5'
 import * as Ccom_l441_10 from '@kledg/law/Ccom_l441_10'
+import * as Ccom_l441_16 from '@kledg/law/Ccom_l441_16'
 import * as Ccom_l441_9 from '@kledg/law/Ccom_l441_9'
-import { absent, cents, date, decimal, present, textInForce } from '@kledg/law/valeurs'
+import { UNIT, absent, cents, date, decimal, option, present, textInForce } from '@kledg/law/valeurs'
+import { held } from '@/lib/law/held'
+import { percentCut } from '@/lib/law/numbers'
 import { addIsoDays } from '@/lib/utils/date'
-import { textSource, type TextSource } from '@/lib/law/text-source'
+import { textSource, textSourceIn, type TextSource } from '@/lib/law/text-source'
 import { daysBetween } from '@/lib/reports/third-parties/payment-terms'
-import { DEFAULT_PENALTY_MARGIN_POINTS, LATE_PAYMENT_SOURCES, ecbRefinancingRate, semesterOf } from './law-missing'
+import { LATE_PAYMENT_SOURCES, ecbRefinancingRate, semesterOf } from './law-missing'
 import { bpOfRate, legalInterestRateOn } from './legal-interest-rate'
 
 /**
@@ -97,12 +100,29 @@ export function latePenaltyRate(input: { day: string; agreedRateBp: number | nul
  * (Ccom_l441_10.tauxPenalitesRetard of @kledg/law, the default rate with no agreed
  * rate over an ECB rate of zero). On a day the law does not answer (a
  * semester whose legal interest rate it does not hold yet), the margin of
- * law-missing.ts. Client-safe.
+ * L441-10, II alone (`Ccom_l441_10.majorationDuTauxSuppletif`). Throws
+ * LawNotHeldError before 2019-04-26. Client-safe.
  */
 export function defaultPenaltyMargin(day: string): { points: number; fromLaw: boolean; sources: TextSource[] } {
   const law = penaltyRateOn(day, null, 0)
-  if (!law) return { points: DEFAULT_PENALTY_MARGIN_POINTS, fromLaw: false, sources: [LATE_PAYMENT_SOURCES.L441_10] }
+  if (!law) {
+    const margin = Ccom_l441_10.majorationDuTauxSuppletif({ dateAppreciationIn: date(day) })
+    held(margin, 'l’article L441-10 du code de commerce', day)
+    return { points: percentCut(margin.majoration), fromLaw: false, sources: [LATE_PAYMENT_SOURCES.L441_10] }
+  }
   return { points: bpOfRate(law.r.taux) / 100, fromLaw: true, sources: law.sources }
+}
+
+/**
+ * The ceiling of the administrative fine for payment terms beyond the caps
+ * of L441-10 (C. com. L441-16, `Ccom_l441_16.amende`) on `asOf`: 75 000 €
+ * for a natural person, 2 000 000 € for a legal person, doubled on a
+ * repeat within two years of a first final sanction.
+ */
+export function paymentTermsFine(input: { asOf: string; legalPerson: boolean; firstFinalSanctionOn?: string | null }): { maxFineCents: number; repeat: boolean; sources: TextSource[] } {
+  const r = Ccom_l441_16.amende({ dateAppreciationIn: date(input.asOf), personneMoraleIn: input.legalPerson, manquementIn: Ccom_l441_16.Manquement.DelaiL441_10(UNIT), premiereSanctionDefinitiveIn: option(input.firstFinalSanctionOn ? date(input.firstFinalSanctionOn) : null) })
+  held(r, 'l’article L441-16 du code de commerce', input.asOf)
+  return { maxFineCents: cents(r.plafond), repeat: r.reiteration, sources: textSourceIn('C. com., art. L441-16', Ccom_l441_16, input.asOf) }
 }
 
 export interface PaymentOn {

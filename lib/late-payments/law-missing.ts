@@ -1,6 +1,7 @@
 /**
  * The figures of the late payment penalties that @kledg/law does not give:
- * the rate of the ECB (no French text publishes it) and the fine of L441-16.
+ * the rate of the ECB (no French text publishes it). The fine of L441-16
+ * and the margin of L441-10, II come from @kledg/law too (rules.ts).
  * The penalty rate itself (C. com. L441-10, II) and the legal interest rate
  * come from @kledg/law (Ccom_l441_10.tauxPenalitesRetard, the arrêtés of the taux de l'intérêt légal in legal-interest-rate.ts, called in
  * rules.ts), which takes the ECB rate as an input. Pure and client-safe.
@@ -49,23 +50,3 @@ export function ecbRefinancingRate(day: string): number | null {
   const bp = ECB_REFINANCING_BP[semesterOf(day)]
   return bp === undefined ? null : bp / 10_000
 }
-
-/**
- * Administrative fine for payment terms beyond the caps of L441-10, I (C.
- * com. L441-16, a): up to 75 000 € for a natural person and 2 000 000 €
- * for a legal person.
- */
-// LAW-MISSING: administrative fine of C. com. L441-16 (expected from kledghq/law as "paymentTermsFine"): provisional 2 000 000 € for a legal person, 75 000 € for a natural person
-export function paymentTermsFine(input: { legalPerson: boolean }): { maxFineCents: number; sources: TextSource[] } {
-  return { maxFineCents: input.legalPerson ? 200_000_000 : 7_500_000, sources: [LATE_PAYMENT_SOURCES.L441_16] }
-}
-
-/**
- * The margin of the default penalty rate over the ECB rate (C. com. L441-10,
- * II: "majoré de 10 points de pourcentage"), used only on a day
- * Ccom_l441_10.tauxPenalitesRetard of @kledg/law does not answer (a semester whose
- * legal interest rate arrêté it does not hold yet): rules.ts,
- * defaultPenaltyMargin, asks the law first.
- */
-// LAW-MISSING: the margin of the default rate of C. com. L441-10, II (LEGIARTI000038414392, "majoré de 10 points de pourcentage") does not depend on the legal interest rate, but latePaymentPenaltyRate is not applicable for a semester whose arrêté it does not hold: provisional 10 points on those days
-export const DEFAULT_PENALTY_MARGIN_POINTS = 10

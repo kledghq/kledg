@@ -7,8 +7,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { defaultPenaltyMargin, latePenalties, latePenaltyRate, isProfessionalTiers } from '../rules'
-import { ecbRefinancingRate, paymentTermsFine, semesterOf } from '../law-missing'
+import { defaultPenaltyMargin, latePenalties, paymentTermsFine, latePenaltyRate, isProfessionalTiers } from '../rules'
+import { ecbRefinancingRate, semesterOf } from '../law-missing'
 import { reminderDocument } from '../documents'
 import { eur } from '@/lib/approval/documents/model'
 
@@ -45,7 +45,9 @@ describe('latePenaltyRate (C. com. L441-10, II)', () => {
   })
 
   it('gives the administrative fine of L441-16', () => {
-    expect(paymentTermsFine({ legalPerson: true }).maxFineCents).toBe(200_000_000)
+    expect(paymentTermsFine({ asOf: '2026-06-01', legalPerson: true }).maxFineCents).toBe(200_000_000)
+    expect(paymentTermsFine({ asOf: '2026-06-01', legalPerson: false }).maxFineCents).toBe(7_500_000)
+    expect(paymentTermsFine({ asOf: '2026-06-01', legalPerson: true, firstFinalSanctionOn: '2025-09-01' })).toMatchObject({ maxFineCents: 400_000_000, repeat: true })
   })
 })
 
