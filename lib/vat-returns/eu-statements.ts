@@ -132,7 +132,9 @@ function statementOf(input: { asOf: string; operation: EuStatementOperation; vat
   const asOf = date(input.asOf)
   const text = textInForce(Cgi289B, asOf)
   if (!text) return null
-  const r = Cgi289B.etatRecapitulatif({
+  // CGI art. 289 B with the deadline of the decree (ann. III art. 96 K, 96 N) on the month declared.
+  // Kledg does not hold the franchise of art. 293 B bis (a company of another member state): false.
+  const r = Cgi289B.delaiDeDepot({
     dateAppreciationIn: asOf,
     operationIn: OPERATIONS[input.operation](UNIT),
     identifieIn: input.vatIdentified,
@@ -143,21 +145,10 @@ function statementOf(input: { asOf: string; operation: EuStatementOperation; vat
   })
   const sources: TextSource[] = [{ label: 'CGI, art. 289 B', url: text.text?.url ?? '' }]
   const statement: EuStatementKind | null = r.etatADeposer.tag === 'EtatDesLivraisonsDeBiens' ? 'goods' : r.etatADeposer.tag === 'EtatDesPrestationsDeServices' ? 'services' : null
-  // LAW-IN-KLEDG: the deadline of the statement of CGI art. 289 B, CGI ann. III art. 96 K (goods) and 96 N (services), on the month declared.
-  let dueDate: string | null = null
-  if (statement === 'goods') {
-    const k = Cgian396K.delaiDeTransmission({ dateAppreciationIn: r.moisDeclare })
-    if (k.applicable) {
-      dueDate = isoDate(k.dateLimite)
-      sources.push({ label: 'CGI, annexe III, art. 96 K', url: Cgian396K.versions.Cgian396k2022_01_01.url })
-    }
-  } else if (statement === 'services') {
-    const n = Cgian396N.etatDesServices({ dateAppreciationIn: r.moisDeclare, identifieEnFranceIn: true, preneurRedevableDansUnAutreEtatIn: true, franchise293BIn: false })
-    if (n.du) {
-      dueDate = isoDate(n.dateLimite)
-      sources.push({ label: 'CGI, annexe III, art. 96 N', url: Cgian396N.versions.Cgian396n2010_07_15.url })
-    }
-  }
+  const limit = optional(r.dateLimite)
+  const dueDate = limit === null ? null : isoDate(limit)
+  if (r.texteDuDelai.tag === 'Cgian396k') sources.push({ label: 'CGI, annexe III, art. 96 K', url: Cgian396K.versions.Cgian396k2022_01_01.url })
+  else if (r.texteDuDelai.tag === 'Cgian396n') sources.push({ label: 'CGI, annexe III, art. 96 N', url: Cgian396N.versions.Cgian396n2010_07_15.url })
   const keep = optional(r.conservationJusquAu)
   return { statement, declaredMonth: isoDate(r.moisDeclare), dueDate, paperAllowed: r.papierAdmis, keepDocumentsUntil: keep === null ? null : isoDate(keep), sources }
 }
