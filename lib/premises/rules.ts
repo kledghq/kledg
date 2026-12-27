@@ -37,6 +37,7 @@ import * as Cgi_1729_c from '@kledg/law/Cgi_1729_c'
 import * as Cgi_1730 from '@kledg/law/Cgi_1730'
 import * as Cgi_1770_terdecies from '@kledg/law/Cgi_1770_terdecies'
 import * as Cgi_231_ter from '@kledg/law/Cgi_231_ter'
+import * as Cgi_1498_bis from '@kledg/law/Cgi_1498_bis'
 import * as Cgi_232 from '@kledg/law/Cgi_232'
 import * as Cgi_990_d from '@kledg/law/Cgi_990_d'
 import * as Cgi_990_e from '@kledg/law/Cgi_990_e'
@@ -75,24 +76,29 @@ export interface DecloyerResult {
   toCheck: string[]
   /** The premises declared are the ones of the year before: nothing changed, the declaration is still due. */
   unchanged: boolean
+  /** Filed on the return of results (CGI art. 1498 bis). */
+  onResultsReturn: boolean
 }
 
 /**
- * The DECLOYER of the year of filing `year` (CGI art. 1498 bis): due for the
- * premises rented on 1 January of that year. To check when none is recorded
+ * The DECLOYER of the year of filing `year` (CGI art. 1498 bis,
+ * `Cgi_1498_bis.declarationDesLoyers`): due every year, on the return of
+ * results, for the premises rented on 1 January of that year. To check when none is recorded
  * as rented but a domiciliation is, or when the books show rents of
  * premises the year before (`booksRentCents`) and no premises is recorded.
  */
 export function decloyerStatus(year: number, premises: PremisesFacts[], booksRentCents: number): DecloyerResult {
-  const jan1 = `${year}-01-01`
-  const previous = `${year - 1}-01-01`
+  const rentedOn = (day: string, count: number) => Cgi_1498_bis.declarationDesLoyers({ dateAppreciationIn: date(day), declarationDeResultatsIn: true, locauxLouesAu1erJanvierIn: integer(count) })
+  const jan1 = isoDate(rentedOn(`${year}-06-30`, 0).jourDeLaLocation)
+  const previous = isoDate(rentedOn(`${year - 1}-06-30`, 0).jourDeLaLocation)
   const atJan1 = premises.filter((p) => occupiedOn(p, jan1))
   const declared = atJan1.filter((p) => declaredOccupancy(p.occupancy) === 'declared').map((p) => p.id)
+  const law = rentedOn(jan1, declared.length)
   const toCheck = atJan1.filter((p) => declaredOccupancy(p.occupancy) === 'to-check').map((p) => p.id)
   const before = premises.filter((p) => occupiedOn(p, previous) && declaredOccupancy(p.occupancy) === 'declared').map((p) => p.id)
   const unchanged = declared.length > 0 && declared.length === before.length && declared.every((id) => before.includes(id))
-  const status: DecloyerStatus = declared.length > 0 ? 'required' : toCheck.length > 0 || (premises.length === 0 && booksRentCents > 0) ? 'to-check' : 'not-required'
-  return { status, declared, toCheck, unchanged }
+  const status: DecloyerStatus = law.aDeclarer ? 'required' : toCheck.length > 0 || (premises.length === 0 && booksRentCents > 0) ? 'to-check' : 'not-required'
+  return { status, declared, toCheck, unchanged, onResultsReturn: law.surLaDeclarationDeResultats }
 }
 
 /**

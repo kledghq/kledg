@@ -13,7 +13,7 @@ const premises = (id: string, over: Partial<PremisesFacts> = {}): PremisesFacts 
 
 describe('decloyerStatus', () => {
   it('declares a lease running on 1 January, and says nothing changed when it ran the year before too', () => {
-    expect(decloyerStatus(2027, [premises('a')], 0)).toEqual({ status: 'required', declared: ['a'], toCheck: [], unchanged: true })
+    expect(decloyerStatus(2027, [premises('a')], 0)).toEqual({ status: 'required', declared: ['a'], toCheck: [], unchanged: true, onResultsReturn: true })
   })
 
   it('sees a change when the premises came in during the year before', () => {
