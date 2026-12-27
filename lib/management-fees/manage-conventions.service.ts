@@ -210,10 +210,10 @@ export async function getConvention(holdingId: string, id: string, access: Group
 /**
  * Whether the invoices of a company under the franchise carry no VAT on
  * `day`: from 2027 its operations fall under the exonération dérogatoire of
- * CIBS art. L233-21 (`Cibs_l233_21.operationFranchisee`); from 2025-03-01
+ * CIBS art. L233-21 (`Cibs_l233_21.operationFranchisee`); from 1999-03-31
  * the VAT may not appear on its invoices (CGI art. 293 E, II,
  * `Cgi_293_e.consequencesFranchise`) and it is dispensed from paying it (CGI
- * art. 293 B, I, `Cgi_293_b.dispensePaiement`).
+ * art. 293 B, I, `Cgi_293_b.dispensePaiement`, from 2025-03-01).
  */
 function franchiseInvoicesWithoutVat(day: string): boolean {
   const on = date(day)
@@ -222,7 +222,7 @@ function franchiseInvoicesWithoutVat(day: string): boolean {
   const mention = Ordonnance_2025_1247_49.mentionFranchise({ dateAppreciationIn: on, baseIn: Cgi_293_e.BaseDeLaFranchise.Article293B(UNIT) })
   if (dispense.code.tag !== 'AucunCode' && mention.code.tag !== 'AucunCode') return mention.taxeSurFactureInterdite && dispense.dispenseDuPaiement
   if (mention.code.tag !== 'AucunCode') return mention.taxeSurFactureInterdite
-  // LAW-MISSING: before 2025-03-01, the versions of CGI art. 293 B, I (dispense du paiement) and 293 E (no VAT on invoices) in force: Cgi_293_b and Cgi_293_e start on 2025-03-01
+  // No text of the mention held (before 1999-03-31): no VAT on the invoices, as from then
   return true
 }
 

@@ -64,6 +64,7 @@ import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
 import * as Cibs_l221_38 from '@kledg/law/Cibs_l221_38'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import * as Cibs_l233_21 from '@kledg/law/Cibs_l233_21'
+import * as Cgi_293_e from '@kledg/law/Cgi_293_e'
 import { UNIT, cents, date as day, money, textInForce } from '@kledg/law/valeurs'
 import { vatIncludedInCents } from '@/lib/invoices/amounts'
 import { EXPENSE_CATEGORIES, type ExpenseCategory, type ReceiptRule, type VatRule } from './categories'
@@ -211,12 +212,14 @@ function fuelDeductible(vatCents: number, fuel: 'petrol' | 'lpg', date: string |
 /**
  * A company under the franchise deducts no VAT: from 2027 its operations
  * fall under the exonération dérogatoire of CIBS art. L233-21 (@kledg/law
- * Cibs_l233_21.operationFranchisee), which opens no right to deduct.
+ * Cibs_l233_21.operationFranchisee), which opens no right to deduct; before,
+ * CGI art. 293 E, I (Cgi_293_e.consequencesFranchise).
  */
 function franchiseBarsDeduction(date: string | undefined): boolean {
   const asOf = day(date ?? today())
   if (textInForce(Cibs_l233_21, asOf)) return Cibs_l233_21.operationFranchisee({ dateAppreciationIn: asOf, soumiseALaFranchiseFrancaiseIn: true }).exonerationDerogatoire
-  // LAW-MISSING: no deduction for a company under the franchise before 2027, CGI art. 293 E ("ne peuvent pas opérer la déduction")
+  // Before: CGI art. 293 E, I (Cgi_293_e.consequencesFranchise, from 1999-03-31); no rule held before
+  if (textInForce(Cgi_293_e, asOf)) return Cgi_293_e.consequencesFranchise({ dateAppreciationIn: asOf, baseIn: Cgi_293_e.BaseDeLaFranchise.Article293B(UNIT) }).deductionInterdite
   return true
 }
 
