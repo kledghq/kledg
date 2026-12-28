@@ -7,6 +7,7 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 ### Corrigé
 
 - Mises à jour (**Mises à jour**) : le bouton Préparer la mise à jour est désactivé quand l'instance suit les versions publiées et contient déjà la dernière ; il restait cliquable sans rien avoir à préparer. Sur le canal main, il reste disponible, une version plus récente pouvant porter le même numéro.
+- Liasse fiscale (2065-SD) : la page affichait une erreur pour certains montants avec des centimes, comme la part du bénéfice au taux réduit d'un exercice de moins de douze mois ou un dividende versé.
 
 ## [0.13.2] - 2026-12-22
 

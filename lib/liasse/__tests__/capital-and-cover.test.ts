@@ -166,6 +166,18 @@ describe('form 2065-SD', () => {
     expect(form.checks).toEqual([{ id: 'corporate-tax', label: "Calcul de l'impôt sur les sociétés", ok: true, message: null }])
   })
 
+  it('rounds the parts of the profit the law gives with cents (a five-month exercice: 42 500 € × 5 / 12 = 17 708,33 €)', () => {
+    const form = buildCoverForm({
+      ...COVER,
+      fiscalYear: { startDate: '2026-08-01', endDate: '2026-12-31' },
+      corporateTax: { taxResultCents: 5_000_000, turnoverCents: 10_000_000, capitalPaidUp: true, naturalPersons75: true, reliable: true },
+      exceptionalContribution: NO_FIGURES,
+    })
+    const byLabel = (label: string) => cellsOf(form).find((x) => x.cell.label === label)?.cell
+    expect(byLabel('Bénéfice imposable à 15\u202f%')).toMatchObject({ value: { kind: 'amount', euros: 17_708 } })
+    expect(byLabel('Bénéfice imposable au taux normal')).toMatchObject({ value: { kind: 'amount', euros: 32_292 } })
+  })
+
   it('keeps the profit at the normal rate while a capital condition is unanswered or above the CA threshold, gives the loss, above 2^31 cents', () => {
     const c1 = (corporateTax: Parameters<typeof cover>[0]) => {
       const cells = cellsOf(cover(corporateTax))
@@ -259,6 +271,11 @@ describe('2065 bis-SD of a simple SASU: what the books and records give', () => 
     // Total (a à h): the dividends (a) and the sums lent (d)
     expect(byLabel(form, 'Montant des revenus répartis, total (a à h)')).toMatchObject({ source: 'record', value: { kind: 'amount', euros: 21_500 } })
     expect(byLabel(form, 'Recettes nettes soumises à la contribution de 2,5 %') ?? byLabel(form, 'Recettes nettes soumises à la contribution de 2,5 %')).toMatchObject({ source: 'manual' })
+  })
+
+  it('fills cadre G with a dividend whose cents are lost in floating point (10000.03 * 100 is not whole)', () => {
+    const form = buildCoverForm({ ...base, distributions: { grossCents: 1_000_003, eligibleCents: 1_000_003 }, partnerLoansCents: 0, rentalIncomeCents: null })
+    expect(byLabel(form, 'Montant global brut des distributions')).toMatchObject({ value: { kind: 'amount', euros: 10_000 } })
   })
 
   it('leaves the gross distributions to fill when no payment is recorded, and a credit balance of 455 lends nothing', () => {
