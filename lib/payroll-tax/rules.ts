@@ -817,7 +817,7 @@ const UNREAD_RECEIPTS_CENTS = 1_000_000_000_000
  * ceilings of 293 B, I held when the receipts of the year before last did
  * not exceed the lower ones; Kledg does not read them and takes the lower
  * ceilings, the cautious reading too. Null before the first version held
- * (5 May 2017).
+ * (2002-03-31).
  */
 export function franchiseCeilingsForPay(year: number): { totalCents: number; servicesCents: number } | null {
   const asOf = `${year}-12-31`

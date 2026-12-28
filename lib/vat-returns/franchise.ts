@@ -6,7 +6,7 @@
  * The ceilings and the prorata are the Catala rules of @kledg/law
  * (`Cibs_l233_3.entrepriseFranchisee` and `Cgi_293_b.entrepriseFranchisee`,
  * `Ordonnance_2025_1247_49.plafondAjusteFranchise`); the texts:
- * - from 2017-05-05 to 2025-02-28, the earlier versions of CGI art. 293 B
+ * - from 2002-03-31 to 2025-02-28, the earlier versions of CGI art. 293 B
  *   (`Cgi_293_b` holds them): a lower and a higher ceiling, the higher one
  *   holding for the previous year when the year before last did not pass
  *   the lower one (I), the end of the franchise on the first day of the
@@ -121,7 +121,7 @@ function turnoverOf(activity: FranchiseActivity, t: PeriodTurnover) {
 /**
  * Whether the franchise en base holds on `day` for the turnover given
  * (`Ordonnance_2025_1247_49.franchise`); null before the first version held
- * (5 May 2017). `yearBeforeLast`: the turnover of the year before the
+ * (2002-03-31). `yearBeforeLast`: the turnover of the year before the
  * previous one, which decides before 2025 whether the higher ceilings of
  * CGI art. 293 B, I hold for the previous year (none given: zero).
  */
@@ -148,14 +148,14 @@ export function franchiseLawOn(day: string, activity: FranchiseActivity, previou
           linked('CIBS, art. L233-10', textInForce(Cibs_l233_10, day)?.text),
           linked('CIBS, art. L233-21', textInForce(Cibs_l233_21, day)?.text),
         ]
-      : [linked('CGI, art. 293 B, I, I bis et II', textInForce(Cgi_293_b, day)?.text)]
+      : [linked(day >= '2025-03-01' ? 'CGI, art. 293 B, I, I bis et II' : 'CGI, art. 293 B', textInForce(Cgi_293_b, day)?.text)]
   return { exceededPreviousYear: r.depassementAnneePrecedente, exceededCurrentYear: r.depassementAnneeEnCours, main: pair(r.plafondPrincipal), secondary: pair(r.plafondSecondaire), vatPaymentWaived: r.dispenseDuPaiement, endsOnFirstDayOfMonth: r.effetAuPremierJourDuMois, sources }
 }
 
 /**
  * The ceilings in force on `day` (CGI art. 293 B until 2026, CIBS art.
- * L233-9 and L233-10 from 2027); null before the first version held (5 May
- * 2017). Before 2025 the ceiling of the previous year is the higher one of
+ * L233-9 and L233-10 from 2027); null before the first version held
+ * (2002-03-31). Before 2025 the ceiling of the previous year is the higher one of
  * 293 B, I (the turnover of the year before last taken as zero).
  */
 export function franchiseCeilingsOn(activity: FranchiseActivity, day: string): FranchiseCeilings | null {

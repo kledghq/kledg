@@ -601,7 +601,7 @@ describe('CA12 with acomptes and the annual regularisation (notice 3517-S-SD, li
   })
 
   it('says when @kledg/law holds no version of art. 287 for the next year: no acompte computed, to compute by hand', () => {
-    const old = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries(year), creditCarriedCents: 0, periodEnd: '2008-12-31' })
+    const old = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries(year), creditCarriedCents: 0, periodEnd: '2001-12-31' })
     expect(old.acomptes).toMatchObject({ nextDue: false, ruleUnknown: true, nextJulyEuros: 0, nextInstalments: [] })
     expect(line(old, '57').hint).toMatch(/Kledg ne connaît pas la règle des acomptes/)
   })

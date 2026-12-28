@@ -12,7 +12,7 @@
  *   (LEGIARTI000054524564), L233-13 (prorata, LEGIARTI000054524556) and
  *   L233-3, last alinéa (end on 1 January after a previous-year excess, on
  *   the day of the excess otherwise, LEGIARTI000054524584);
- * - before 2025, the versions of CGI art. 293 B from 2017-05-05: a lower and
+ * - before 2025, the versions of CGI art. 293 B from 2002-03-31: a lower and
  *   a higher ceiling (91 900 / 101 000 € and 36 800 / 39 100 € in 2024),
  *   the end on the first day of the month of the excess.
  */
@@ -46,9 +46,11 @@ describe('franchise ceilings (dated parameters)', () => {
     expect(franchiseCeilingsOn('general', '2024-06-01')).toMatchObject({
       total: { previousCents: 10_100_000, currentCents: 10_100_000 },
       services: { previousCents: 3_910_000, currentCents: 3_910_000 },
-      sources: [{ label: 'CGI, art. 293 B, I, I bis et II' }],
+      sources: [{ label: 'CGI, art. 293 B' }],
     })
-    expect(franchiseCeilingsOn('general', '2017-05-04')).toBeNull()
+    // CGI 293 B, I and III on 2002-03-31, the first version held: 76 300 € and 27 000 €
+    expect(franchiseCeilingsOn('general', '2002-03-31')).toMatchObject({ total: { previousCents: 7_630_000 }, services: { previousCents: 2_700_000 }, sources: [{ label: 'CGI, art. 293 B' }] })
+    expect(franchiseCeilingsOn('general', '2002-03-30')).toBeNull()
   })
 
   it('prorates the ceiling of the year the activity started (CGI art. 293 D, III; CIBS art. L233-13)', () => {

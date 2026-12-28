@@ -2,7 +2,8 @@
  * The PCG accounts the tables of the liasse read, from the compiled PCG
  * modules of @kledg/law (the list of art. 1121-1, with the articles of each
  * class). The subdivisions the notices (2032-NOT-SD, 2033-NOT-SD) attach to
- * a line and that no module lists stay with each table, marked LAW-MISSING.
+ * a line and that no module lists stay with each table, marked PRODUCT (as
+ * the paid-leave accounts of box ZT, form-2058b.ts).
  */
 
 import * as Pcg_1211_15 from '@kledg/law/Pcg_1211_15'

@@ -212,7 +212,7 @@ export async function getConvention(holdingId: string, id: string, access: Group
  * CIBS art. L233-21 (`Cibs_l233_21.operationFranchisee`); from 1999-03-31
  * the VAT may not appear on its invoices (CGI art. 293 E, II,
  * `Cgi_293_e.consequencesFranchise`) and it is dispensed from paying it (CGI
- * art. 293 B, I, `Cgi_293_b.dispensePaiement`, from 2017-05-05).
+ * art. 293 B, I, `Cgi_293_b.dispensePaiement`, from 2002-03-31).
  */
 function franchiseInvoicesWithoutVat(day: string): boolean {
   const on = date(day)
@@ -225,7 +225,7 @@ function franchiseInvoicesWithoutVat(day: string): boolean {
   return true
 }
 
-/** The article of the franchise on `day`: CIBS L233-21 from 2027, CGI art. 293 B from 2017-05-05 (the versions Cgi_293_b holds). */
+/** The article of the franchise on `day`: CIBS L233-21 from 2027, CGI art. 293 B from 2002-03-31 (the versions Cgi_293_b holds). */
 function franchiseArticle(day: string): string {
   if (textInForce(Cibs_l233_21, day)) return 'CIBS, art. L233-21'
   if (textInForce(Cgi_293_b, day)) return day >= '2025-03-01' ? 'CGI, art. 293 B, I et I bis' : 'CGI, art. 293 B, I'
