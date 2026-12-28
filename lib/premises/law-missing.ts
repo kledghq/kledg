@@ -90,7 +90,7 @@ export function rentAccount(asOf: string): { number: string; label: string } {
  * wasteland on the roll of 31 October
  * (paid by 15 December). Shown as an estimate until the avis is entered.
  */
-// LAW-MISSING: the date of the roll of the taxe foncière, of the taxe d'habitation, of the tax on vacant dwellings and of the tax on commercial wasteland before the avis (CGI art. 1730, 2, a takes the date the avis prints; the yearly calendar of the DGFiP is not a text): provisional 31 August and 31 October
+// LAW-MISSING: no text gives the date of the roll of the taxe foncière, of the taxe d'habitation, of the tax on vacant dwellings and of the tax on commercial wasteland: the authority sets it (CGI art. 1659), the avis prints it (CGI art. 1730, 2, a), and the yearly calendar of the DGFiP is not a text: provisional 31 August and 31 October until the avis is entered
 export function provisionalRollDate(tax: 'propertyTax' | 'housingTax' | 'vacancyTax' | 'wastelandTax', year: number): string {
   return tax === 'propertyTax' ? `${year}-08-31` : `${year}-10-31`
 }

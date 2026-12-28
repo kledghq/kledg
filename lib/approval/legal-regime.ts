@@ -253,7 +253,8 @@ function collectiveModes(form: 'SARL' | 'SAS' | 'SCI', asOf: string): DecisionMo
       : form === 'SAS'
         ? textInForce(Ccom_l227_9, asOf) ? Ccom_l227_9.formeDeDecision({ dateAppreciationIn: d, associeUniqueIn: false, formePrevueParLesStatutsIn: true }).formePermise : null
         : textInForce(Civil_1853, asOf) ? Civil_1853.consultationEcrite({ dateAppreciationIn: d, statutsLaPrevoientIn: true }).permise : null
-  // PRODUCT: before the versions held (L223-27 before 2017-05-06, L227-9 before 2009, C. civ. 1853 before 1978-07-01), Kledg's default: a SARL never approved its accounts in writing (as pack.ts reads it), the others may when the statuts say so
+  // PRODUCT: before 2000-09-21, when the Code de commerce takes over from loi n° 66-537 (the first versions of L223-27 and L227-9 held), Kledg's default: a SARL never approved its accounts in writing (as pack.ts reads it), a SAS may when the statuts say so
+  // LAW-MISSING: no text before C. civ. 1853 in the wording of loi n° 78-9 (1978-07-01) lets a société civile consult its associés in writing: Kledg lets it when the statuts say so
   const written = allowed ?? form !== 'SARL'
   return written ? ['meeting', 'written'] : ['meeting']
 }
@@ -326,7 +327,7 @@ function decidingBodyOf(form: 'SARL' | 'EURL' | 'SA' | 'SAS' | 'SASU', closing: 
     : r.article.tag === 'ArticleL223_31' ? Ccom_l223_31.regimeApprobation(d).registreDesDecisions
     : r.article.tag === 'ArticleL227_9' ? Ccom_l227_9.regimeApprobation({ ...d, associeUniqueIn: sole }).registreDesDecisions
     : false
-  // PRODUCT: before the versions held of C. com. L223-26, L223-31, L225-100 and L227-9, Kledg's default deciding body
+  // PRODUCT: before 2000-09-21, when the Code de commerce takes over from loi n° 66-537 (the first versions of L223-26, L223-31, L225-100 and L227-9 held), Kledg's default deciding body
   const body = found ?? fallback
   return { decidingBody: DECIDING_BODY[body], majority: MAJORITY_OF[body], decisionsRegister: register }
 }
