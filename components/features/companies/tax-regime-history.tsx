@@ -130,7 +130,6 @@ const vatExemptReasons = [
   { value: 'Formation agricole', label: 'Formation agricole' },
   // Activités médicales et de santé
   { value: 'Activités médicales et paramédicales', label: 'Activités médicales et paramédicales' },
-  // LAW-MISSING: hospitalisation and care in a health establishment (CGI art. 261, 4, 1° bis; CIBS art. L213-96 from 2027): not written yet in @kledg/law, no provision shown
   { value: 'Établissement de santé / Hospitalisation', label: 'Établissement de santé / Hospitalisation' },
   // Activités financières
   { value: 'Activités bancaires et financières', label: 'Activités bancaires et financières' },
@@ -144,7 +143,7 @@ const vatExemptReasons = [
 ]
 
 type ExemptOperation = 'vocational_training' | 'credit' | 'money_transfer' | 'insurance' | 'insurance_intermediation' | 'bare_rental'
-type ExemptGround = 'school_or_higher' | 'university' | 'distance' | 'agricultural' | 'private_lessons' | 'care' | 'export' | 'intra_eu'
+type ExemptGround = 'school_or_higher' | 'university' | 'distance' | 'agricultural' | 'private_lessons' | 'care' | 'hospital' | 'export' | 'intra_eu'
 
 /** The operations and grounds a reason of the picker stands for (the reasons stay the stored text). */
 const EXEMPT_OPERATIONS: Record<string, (ExemptOperation | ExemptGround)[]> = {
@@ -155,6 +154,7 @@ const EXEMPT_OPERATIONS: Record<string, (ExemptOperation | ExemptGround)[]> = {
   'Cours ou leçons particuliers': ['private_lessons'],
   'Formation agricole': ['agricultural'],
   'Activités médicales et paramédicales': ['care'],
+  'Établissement de santé / Hospitalisation': ['hospital'],
   'Activités bancaires et financières': ['credit', 'money_transfer'],
   "Activités d'assurance": ['insurance', 'insurance_intermediation'],
   'Activités immobilières exonérées': ['bare_rental'],
@@ -180,12 +180,14 @@ const M = Ordonnance_2025_1247_49.MotifDExoneration
 
 /**
  * The ground of an exemption read by Ordonnance_2025_1247_49.exonerationDuMotif
- * (CGI art. 261, 4, 1° and 4°, 262, 262 ter until 2026; CIBS art. L213-13,
- * L213-14, L213-87, L213-88, L213-89, L213-91, L213-98 from 2027), and the
- * provision of each code.
+ * (CGI art. 261, 4, 1°, 1° bis and 4°, 262, 262 ter until 2026; CIBS art.
+ * L213-13, L213-14, L213-87, L213-88, L213-89, L213-91, L213-96, L213-98 from
+ * 2027), and the provision of each code.
  * PRODUCT: picking a ground says the company meets its conditions (a
  * covered establishment, care with a therapeutic
- * aim by a regulated profession); an export is the goods carried out of the
+ * aim by a regulated profession; for hospitalisation, a private health
+ * establishment holding the authorisation that gives care with a therapeutic
+ * aim); an export is the goods carried out of the
  * Union by the seller for a customer established abroad, an intra-EU supply
  * one to a customer identified in another member state who gave its number.
  * Private lessons are exempt only when a natural person gives them on their
@@ -199,6 +201,7 @@ const GROUNDS: Record<ExemptGround, { motif: Ordonnance_2025_1247_49.MotifDExone
   agricultural: { motif: M.EnseignementAgricole(true), cibs: 'article L. 213-89 du CIBS', cgi: 'article 261, 4, 4° a du CGI' },
   private_lessons: { motif: M.LeconsParticulieres(false), cibs: 'article L. 213-91 du CIBS', cgi: 'article 261, 4, 4° b du CGI' },
   care: { motif: M.SoinsAuxPersonnes({ praticien: Cgi_261.Praticien.ProfessionMedicaleOuParamedicale(UNIT), finaliteTherapeutique: true }), cibs: 'article L. 213-98 du CIBS', cgi: 'article 261, 4, 1° du CGI' },
+  hospital: { motif: M.SoinsEnEtablissementDeSante({ etablissementPrive: true, titulaireDeLAutorisation: true, finaliteTherapeutique: true }), cibs: 'article L. 213-96, 1° du CIBS', cgi: 'article 261, 4, 1° bis du CGI' },
   export: { motif: M.LivraisonALExportation({ transportParLeFournisseur: true, destinataireEtabliEnFrance: false, moyenDeTransportAUsagePrive: false }), cibs: 'article L. 213-14 du CIBS', cgi: 'article 262, I du CGI' },
   intra_eu: {
     motif: M.LivraisonIntracommunautaire({

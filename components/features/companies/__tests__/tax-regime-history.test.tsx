@@ -171,7 +171,7 @@ describe('TaxRegimeHistory', () => {
     })
   })
 
-  it('reads the provision of a ground of exemption from the law: CGI until 2026, CIBS from 2027, none for hospitals', async () => {
+  it('reads the provision of a ground of exemption from the law: CGI until 2026, CIBS from 2027, hospitals included', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-04T10:00:00.000Z') })
     const user = userEvent.setup()
     render(<TaxRegimeHistory companyId="alpha" />)
@@ -185,7 +185,7 @@ describe('TaxRegimeHistory', () => {
     await choose(reason, 'Export / Opérations intracommunautaires')
     expect(within(dialog).getByText(/Exonération prévue par article 262, I du CGI, article 262 ter, I du CGI\./)).toBeInTheDocument()
     await choose(reason, 'Établissement de santé / Hospitalisation')
-    expect(within(dialog).queryByText(/Exonération prévue par/)).toBeNull()
+    expect(within(dialog).getByText(/Exonération prévue par article 261, 4, 1° bis du CGI\./)).toBeInTheDocument()
   })
 
   it('sends no exemption for a corporate tax regime', async () => {
