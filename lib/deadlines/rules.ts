@@ -244,7 +244,7 @@ const EXCESS_DISTRIBUTION_DAYS = isoDaysBetween(SUMMARY_DAY, EXCESS_DISTRIBUTION
 const SME_STATEMENT = { sources: [heldTextSource('CGI, annexe III, art. 46 AI bis, I', Cgian3_46_ai_bis, SUMMARY_DAY)] }
 /** The conditions of the IR-PME reduction the état certifies, for a payment today (CGI art. 199 terdecies-0 A, I, A and C). */
 const SME_CONDITIONS = { sources: [heldTextSource('CGI, art. 199 terdecies-0 A', Cgi_199_terdecies_0_a, SUMMARY_DAY), ...SME_STATEMENT.sources] }
-/** CA3 periodicity: the annual VAT threshold of the 2011-2026 version, the turnover thresholds from 2027 (CGI art. 287, 2). */
+/** CA3 periodicity: the annual VAT threshold of the versions from 2002-03-31 to 2026, the turnover thresholds from 2027 (CGI art. 287, 2). */
 const ca3PeriodicityOn = (asOf: string, what: string) => {
   heldText(Cgi_287, asOf, what)
   return Cgi_287.periodiciteCA3({ dateAppreciationIn: date(asOf), chiffreAffairesAnneePrecedenteIn: money(0), chiffreAffairesAnneeEnCoursIn: money(0), taxeExigibleAnnuelleIn: money(0), optionMensuelleIn: false })

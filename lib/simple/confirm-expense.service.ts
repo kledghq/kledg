@@ -245,7 +245,7 @@ function franchiseCollectsNoVat(day: string): boolean {
   const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
   const facts = { dateAppreciationIn: date(day), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, chiffreAffairesPenultiemeAnneeIn: none, activiteOcculteIn: false, outreMerIn: false, debutActiviteIn: absent }
   const r = Ordonnance_2025_1247_49.franchise({ ...facts, activiteIn: Cibs_l233_3.Activite.Generale(UNIT) })
-  // LAW-MISSING: CGI art. 293 B before 5 May 2017 (Cgi_293_b holds the versions from then): the franchise collects no VAT
+  // LAW-MISSING: CGI art. 293 B before 2002-03-31: the versions in francs are not written (LEGI has none from 2002-01-01 to 2002-03-30); the franchise collects no VAT
   if (r.code.tag === 'AucunCode') return true
   return r.dispenseDuPaiement
 }

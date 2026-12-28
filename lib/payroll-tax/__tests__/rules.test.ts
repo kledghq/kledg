@@ -423,14 +423,16 @@ describe('exemption under the VAT franchise ceilings (CGI art. 231, 1, second pa
     expect(receiptsOf([{ code: '707000', totalCents: euro(10_000) }], '2018-12-31')).toEqual({ totalCents: euro(10_000), servicesCents: euro(10_000) })
   })
 
-  it('reads the ceilings of the pay of each year from the law, the lower ones before 2025, none before the version of 5 May 2017', () => {
+  it('reads the ceilings of the pay of each year from the law, the lower ones before 2025, none before the version of 2002-03-31', () => {
     expect(franchiseCeilingsForPay(2026)).toEqual({ totalCents: euro(85_000), servicesCents: euro(37_500) })
     expect(franchiseCeilingsForPay(2027)).toEqual({ totalCents: euro(85_000), servicesCents: euro(37_500) })
     // CGI 293 B, I in 2024: 91 900 € and 36 800 €, the higher 101 000 € and 39 100 € needing the receipts of the year before last
     expect(franchiseCeilingsForPay(2024)).toEqual({ totalCents: euro(91_900), servicesCents: euro(36_800) })
     expect(withinFranchiseCeilings(2024, { totalCents: euro(10_000), servicesCents: 0 })).toBe(true)
-    expect(franchiseCeilingsForPay(2016)).toBeNull()
-    expect(withinFranchiseCeilings(2016, { totalCents: euro(10_000), servicesCents: 0 })).toBe(false)
+    // CGI 293 B, I in 2016: 82 200 € and 32 900 € (the lower ceilings)
+    expect(franchiseCeilingsForPay(2016)).toEqual({ totalCents: euro(82_200), servicesCents: euro(32_900) })
+    expect(franchiseCeilingsForPay(2001)).toBeNull()
+    expect(withinFranchiseCeilings(2001, { totalCents: euro(10_000), servicesCents: 0 })).toBe(false)
   })
 
   it('is liable above either ceiling', () => {

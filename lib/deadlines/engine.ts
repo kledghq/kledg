@@ -734,7 +734,7 @@ export type VatRegime = 'normal' | 'simplified' | 'none'
 
 /**
  * Whether a VAT return is due on `day` (@kledg/law Cgi_287.declarationDue, CGI art.
- * 287, 1 and 6, c, from 2011): none when every operation is under the
+ * 287, 1 and 6, c, from 2002-03-31): none when every operation is under the
  * franchise en base (Company.vatRegime 'franchise', CGI art. 293 B), none
  * for a company that is not an identified redevable, which an exempt one
  * (isVatExempt) without taxable operations is not; with taxable operations
@@ -747,7 +747,7 @@ function normalizeVat(regime: string | null, exempt: boolean, taxable: boolean, 
   if (law.applicable && textInForce(Cgi_287, day)) {
     if (!law.declarationDue) return 'none'
   } else {
-    // LAW-MISSING: CGI art. 287, 1 and 6, c before 2011 (declarationDue holds the versions from 2011): same reading, no return under the franchise nor for an exempt company without taxable operations
+    // LAW-MISSING: CGI art. 287, 1 and 6, c before 2002-03-31: the versions in francs are not written (LEGI has none from 2002-01-01 to 2002-03-30); same reading, no return under the franchise nor for an exempt company without taxable operations
     if (regime === 'franchise') return 'none'
     if (exempt && !taxable) return 'none'
   }
@@ -1140,7 +1140,7 @@ const exerciceLabel = (fy: FiscalYearSpan) => `l'exercice clos le ${formatIsoDat
 
 /**
  * The condition of a quarterly CA3 until 2026 (CGI art. 287, 2: annual VAT
- * under 4 000 €), from @kledg/law (Cgi_287.periodiciteCA3, from 2011); a period
+ * under 4 000 €), from @kledg/law (Cgi_287.periodiciteCA3, from 2002-03-31); a period
  * the law holds no version for says so.
  */
 function quarterlyCa3Condition(quarterStart: string): string {

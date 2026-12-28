@@ -629,7 +629,7 @@
         "where": [
           "lib/approval/auditor.ts"
         ],
-        "note": "auditorObligation in lib/approval/auditor.ts calls auditorRequired on the closing figures of the books, the payroll average headcount and the control links of the share register: a card on the approval page (grounds, mandate of six or three exercices, end), a warning and the auditor-required company check when none is recorded."
+        "note": "auditorObligation in lib/approval/auditor.ts calls auditorRequired on the closing figures of the books, the payroll average headcount and the control links of the share register: a card on the approval page (grounds, mandate of six or three exercices, end), a warning and the auditor-required company check when none is recorded. A SELAS is read as a SAS while Loi_90_1258_1.formeDuLivreII puts it under Book II, which the package holds from 2016-04-02 to 2024-08-31; an exercice of a SELAS closed outside those days gets the notice that Kledg does not know the rule (GAPS 275 from 2024-09-01, GAPS 301 before 2016-04-02)."
       },
       "law": [
         "Ccom_l123_16.tailleDeLEntreprise",

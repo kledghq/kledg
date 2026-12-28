@@ -21,10 +21,11 @@
  * the business terms of the mentions (BT-47, BG-15, BT-23, BT-8), the BT-23
  * codes B1 / S1 / M1 and B4 / S4 / M4, the specification identifier
  * urn:cen.eu:en16931:2017, the optional statuses and the codes 200 to 213,
- * the transaction category codes TLB1, TPS1, TNT1, TMA1. Still LAW-MISSING:
- * the wordings of the late payment rate and of the early payment discount,
- * and the exemption mentions of the intra-Community supply, the export and
- * the service located abroad.
+ * the transaction category codes TLB1, TPS1, TNT1, TMA1. The wordings of the
+ * late payment rate and of the early payment discount are Kledg's (LABELS
+ * below); the exemption references of the intra-Community supply and the
+ * export come from `Cgian2_242_nonies_a.referenceDeLExoneration`
+ * (lib/invoices/zero-rated.ts).
  */
 
 import * as Cgian2242noniesA from '@kledg/law/Cgian2_242_nonies_a'
