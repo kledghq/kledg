@@ -61,6 +61,7 @@ import * as Cgi_199_ter_e from '@kledg/law/Cgi_199_ter_e'
 import * as Cgi_209 from '@kledg/law/Cgi_209'
 import * as Cgi_219 from '@kledg/law/Cgi_219'
 import * as Cgi_220_e from '@kledg/law/Cgi_220_e'
+import * as Cgi_220_z_quater from '@kledg/law/Cgi_220_z_quater'
 import * as Cgi_220_quinquies from '@kledg/law/Cgi_220_quinquies'
 import * as Loi_2025_127_48 from '@kledg/law/Loi_2025_127_48'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
@@ -101,6 +102,8 @@ export interface CreditLine {
   family?: boolean
   /** The research and innovation credit (CGI art. 244 quater B): set off against the IS of the year, the excess a claim on the State (art. 199 ter B); `sme` when the company claims to be a small or medium one (innovation expenses typed). */
   research?: { sme: boolean }
+  /** The credit for productive investments overseas (CGI art. 244 quater W) of an investment put into service in the exercice: set off against the IS left after the family credit, the excess refunded (art. 199 ter U through art. 220 Z quater). */
+  overseas?: boolean
 }
 
 /** The option to carry the deficit of the year back to the profit of the exercice before (CGI art. 220 quinquies). */
@@ -484,11 +487,12 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   // the restituables): the mécénat reduction within the IS (@kledg/law Cgi_220_e.imputation, CGI art. 220 E), its excess
   // carried to the five exercices after; the research credit; the family credit (below). Kledg keeps no excess of earlier
   // exercices: none is imputed.
-  // LAW-MISSING: the imputation of the other refundable credits (the overseas investment credit of CGI art. 244 quater W, the credits typed) in full on the IS of the year, form 2572-SD, II-C: no module holds the article of their imputation
+  // PRODUCT: a credit line typed by the user (a credit Kledg does not compute) is a refundable credit counted in full on the IS of the year (2572-SD, II-C)
   const sumOf = (keep: (c: CreditLine) => boolean) => input.credits.filter(keep).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
   const nonRefundableCents = sumOf((c) => c.nonRefundable === true)
   const familyCents = sumOf((c) => c.family === true && !c.nonRefundable && !c.research)
-  const refundableCents = sumOf((c) => !c.nonRefundable && !c.research && !c.family)
+  const overseasCents = sumOf((c) => c.overseas === true && !c.nonRefundable && !c.research && !c.family)
+  const refundableCents = sumOf((c) => !c.nonRefundable && !c.research && !c.family && !c.overseas)
   const researchCents = sumOf((c) => c.research !== undefined)
   const patronageRule = heldScope(Cgi_220_e, 'l’imputation de la réduction d’impôt mécénat (CGI, art. 220 E)', input.closingDate, () =>
     Cgi_220_e.imputation({ dateAppreciationIn: date(input.closingDate), impotIn: money(Math.max(tax.taxCents, 0)), reductionDeLExerciceIn: money(nonRefundableCents), excedentsAnterieursIn: [] }),
@@ -508,7 +512,17 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
         )
       : null
   const familyCreditCents = family ? cents(family.creditImpute) + cents(family.excedentRestitue) : 0
-  const creditsCents = refundableCents + familyCreditCents + patronage.totalImputedCents + (research?.imputedCents ?? 0)
+  // The overseas investment credit (CGI art. 244 quater W) on the IS left after them, the excess refunded (CGI art. 220 Z quater,
+  // which applies art. 199 ter U to the IS: Cgi_220_z_quater.imputationDuCredit, on the closing day of the exercice of the
+  // putting into service, the only one whose credits reach here)
+  const overseas =
+    overseasCents > 0
+      ? heldScope(Cgi_220_z_quater, 'l’imputation du crédit d’impôt pour investissement outre-mer (CGI, art. 199 ter U et 220 Z quater)', input.closingDate, () =>
+          Cgi_220_z_quater.imputationDuCredit({ dateAppreciationIn: date(input.closingDate), creditIn: money(overseasCents), impotSurLesSocietesDuIn: money(Math.max(tax.taxCents - patronage.totalImputedCents - (research?.imputedCents ?? 0) - (family ? cents(family.creditImpute) : 0), 0)) }),
+        )
+      : null
+  const overseasCreditCents = overseas ? cents(overseas.creditImpute) + cents(overseas.excedentRestitue) : 0
+  const creditsCents = refundableCents + familyCreditCents + overseasCreditCents + patronage.totalImputedCents + (research?.imputedCents ?? 0)
 
   // 6. Contribution exceptionnelle of large companies (loi n° 2025-127, art. 48), on the turnover brought to twelve months.
   const exceptional = input.exceptional ? exceptionalOf(input, input.exceptional, tax.taxCents) : null

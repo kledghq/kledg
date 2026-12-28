@@ -36,6 +36,12 @@ describe('internationalChecks', () => {
     expect(internationalChecks({ foreignRelatedTransactions: true }, CTX)).toEqual([])
   })
 
+  it('says a credit of CGI art. 244 quater W put into service in another exercice is not counted on this one (CGI art. 199 ter U, 220 Z quater)', () => {
+    const checks = internationalChecks({ overseasInvestments: [{ label: 'Navire', scheme: '244 quater W', creditBaseCents: 10_000_000, inServiceOn: '2025-11-15' }] }, CTX)
+    expect(checks.find((c) => c.title.includes('autre exercice'))?.detail).toMatch(/220 Z quater/)
+    expect(internationalChecks({ overseasInvestments: [{ label: 'Navire', scheme: '244 quater W', creditBaseCents: 10_000_000, inServiceOn: '2026-06-01' }] }, CTX).some((c) => c.title.includes('autre exercice'))).toBe(false)
+  })
+
   it('asks the 2257-SD of a company of 200 M€ with its due day', () => {
     const checks = internationalChecks({}, LARGE)
     const ret = checks.find((c) => c.id === 'transfer-pricing-return')

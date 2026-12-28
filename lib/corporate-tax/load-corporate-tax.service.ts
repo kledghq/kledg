@@ -1043,8 +1043,8 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const naturalShares = shareholders.filter((s) => s.type === 'PHYSICAL').map((s) => percentToBp(s.sharePercentage.toString()) / 100)
   const assetsTax = nonProfessionalAssetsTaxOf({ endDate: fy.endDate, accounts, rentsIn706: context.company.legalType === 'SCI', facts: assetsFacts, largestNaturalPersonPercent: naturalShares.length > 0 ? Math.max(...naturalShares) : null })
   // The credits of the exercice: the manual ones, and those of the overseas investments of CGI art. 244 quater W (refundable)
-  const overseas = overseasCredits(international, fy.endDate)
-  const credits: CreditLine[] = [...manual.credits, ...overseas.map((c, i) => ({ id: `overseas-credit-${i + 1}`, label: `Crédit d’impôt outre-mer (CGI, art. 244 quater W)\u00a0: ${c.label}`, amountCents: c.creditCents }))]
+  const overseas = overseasCredits(international, fy.startDate, fy.endDate)
+  const credits: CreditLine[] = [...manual.credits, ...overseas.map((c, i) => ({ id: `overseas-credit-${i + 1}`, label: `Crédit d’impôt outre-mer (CGI, art. 244 quater W)\u00a0: ${c.label}`, amountCents: c.creditCents, overseas: true }))]
   // Form 2069-RCI-SD of the credits held (@kledg/law Rci2069_2026_credits.recapitulatif, Rci2069_2026_mecenat.listeDesBeneficiaires, Rci2069_2026_credits.classeDeLaLigne)
   const rci = form2069Rci(fy.endDate, {
     giftsCents: manual.patronage?.giftsCents ?? 0,
