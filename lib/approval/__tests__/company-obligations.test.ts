@@ -90,6 +90,10 @@ describe('commissaire aux comptes (auditorRequired)', () => {
     expect(after.required).toBeNull()
     expect(after.summary).toContain('d’une SELAS')
     expect(after.summary).toContain('ordonnance n° 2023-77')
+    // Loi_90_1258_1.formeDuLivreII holds the article from 2016-04-02: before, no rule
+    const old = auditorObligation(facts({ legalType: 'SELAS', fiscalYear: { startDate: '2015-01-01', endDate: '2015-12-31' } }))!
+    expect(old.required).toBeNull()
+    expect(old.summary).toContain('loi n° 90-1258')
   })
 
   it('no rule for a SARL: no answer', () => {

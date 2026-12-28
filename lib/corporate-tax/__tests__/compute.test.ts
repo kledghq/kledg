@@ -251,6 +251,16 @@ describe('reintegrations and deductions read from the accounts', () => {
     expect(c.totalCents).toBe(k(11_250) - k(14_500))
   })
 
+  it('sets the overseas investment credit off the IS left after the family credit, the excess refunded (CGI art. 199 ter U through 220 Z quater, Cgi_220_z_quater.imputationDuCredit)', () => {
+    // IS of 11 250 €: the family credit of 5 000 € first, then 6 250 € of the 35 000 € overseas credit, 28 750 € refunded
+    const family = { id: 'family-credit', label: 'Crédit d’impôt famille', amountCents: k(5_000), family: true }
+    const overseas = { id: 'overseas-credit-1', label: 'Crédit d’impôt outre-mer', amountCents: k(35_000), overseas: true }
+    const c = computeCorporateTax(input({ accountingResultCents: k(62_000), credits: [family, overseas] }))
+    expect(c.corporateTaxCents).toBe(k(11_250))
+    expect(c.creditsCents).toBe(k(40_000))
+    expect(c.totalCents).toBe(k(11_250) - k(40_000))
+  })
+
   it('lists the lines in the order of the form', () => {
     const adj: Adjustment = { id: 'x', kind: 'deduction', origin: 'books', label: 'D', amountCents: 100, form: { simplified: '350', normal: 'XG' }, source: null, hint: '' }
     const c = computeCorporateTax(input({ adjustments: [adj, ...bookAdjustments([{ accountId: '695', code: '695', label: '', debitCents: 500, creditCents: 0 }], '2026-12-31')] }))

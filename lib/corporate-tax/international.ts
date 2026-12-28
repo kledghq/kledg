@@ -368,6 +368,14 @@ export function internationalChecks(facts: InternationalFacts, ctx: Internationa
   }
 
   for (const inv of facts.overseasInvestments ?? []) {
+    if (inv.scheme === '244 quater W' && inv.creditBaseCents && !inServiceIn(inv, ctx.startDate, ctx.closingDate)) {
+      checks.push({
+        id: 'overseas-investment',
+        severity: 'warning',
+        title: `Crédit d’impôt outre-mer d’un autre exercice\u00a0: ${inv.label}`,
+        detail: `L’investissement est mis en service le ${formatLawDay(inv.inServiceOn ?? ctx.closingDate)}, hors de l’exercice\u00a0: le crédit de l’article 244 quater W du CGI est accordé au titre de l’année de la mise en service et s’impute sur l’impôt sur les sociétés de l’exercice au cours duquel elle intervient (CGI, art. 199 ter U et 220 Z quater). Kledg ne le compte pas sur cet exercice.`,
+      })
+    }
     const decl = overseasDeclarationOf(ctx.closingDate, inv)
     if (!decl) {
       checks.push({ id: 'overseas-investment', severity: 'warning', title: `Investissement outre-mer\u00a0: ${inv.label}`, detail: `Kledg ne connaît pas la règle de l’article 242 sexies du CGI pour un exercice clos le ${formatLawDay(ctx.closingDate)}\u00a0: vérifiez si la déclaration est due.` })
@@ -392,18 +400,29 @@ export interface OverseasCredit {
   creditCents: number
 }
 
+/** Whether an investment of CGI art. 244 quater W is put into service in the exercice [startDate, closingDate] (the closing day when no day is typed). */
+const inServiceIn = (inv: OverseasInvestment, startDate: string, closingDate: string): boolean => {
+  const day = inv.inServiceOn ?? closingDate
+  return day >= startDate && day <= closingDate
+}
+
 /**
  * The credits for productive investments overseas of the exercice (CGI art.
  * 244 quater W, `Cgi_244_quater_w.creditImpotOutreMer` at the day each one is put into
  * service, else the closing): the investments typed under that scheme with
- * a base. A refundable credit (2069-RCI-SD line OutreMerSecteurProductif,
- * 2572-SD II-C). Null rate when @kledg/law holds no text for the day: the
- * investment is left out, and the check of its declaration says so.
+ * a base, put into service in the exercice. The credit is granted for the
+ * year it is put into service (244 quater W, IV, 1) and set off on the IS of
+ * that exercice (art. 199 ter U through art. 220 Z quater): an investment put
+ * into service in another exercice is left out here, and a check says so.
+ * A refundable credit (2069-RCI-SD line OutreMerSecteurProductif, 2572-SD
+ * II-C). Null rate when @kledg/law holds no text for the day: the investment
+ * is left out, and the check of its declaration says so.
  */
-export function overseasCredits(facts: InternationalFacts, closingDate: string): OverseasCredit[] {
+export function overseasCredits(facts: InternationalFacts, startDate: string, closingDate: string): OverseasCredit[] {
   const out: OverseasCredit[] = []
   for (const inv of facts.overseasInvestments ?? []) {
     if (inv.scheme !== '244 quater W' || !inv.creditBaseCents) continue
+    if (!inServiceIn(inv, startDate, closingDate)) continue
     const asOf = inv.inServiceOn ?? closingDate
     if (textInForce(Cgi_244_quater_w, asOf) === null) continue
     if (inv.creditBaseCents < 0) throw new RangeError(`baseCents must not be negative, got ${inv.creditBaseCents}`)

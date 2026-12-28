@@ -36,7 +36,8 @@ import * as Ccom_l821_44 from '@kledg/law/Ccom_l821_44'
 import * as Ccom_l823_3_2 from '@kledg/law/Ccom_l823_3_2'
 import * as Ccom_l821_46 from '@kledg/law/Ccom_l821_46'
 import * as Ccom_l233_16 from '@kledg/law/Ccom_l233_16'
-import { cents, date, decimalOf, money, optional, textInForce, type CDate } from '@kledg/law/valeurs'
+import * as Loi_90_1258_1 from '@kledg/law/Loi_90_1258_1'
+import { UNIT, cents, date, decimalOf, money, optional, textInForce, type CDate } from '@kledg/law/valeurs'
 import { bpRate, quantity } from '@/lib/law/numbers'
 import { textSources, type TextSource } from '@/lib/law/text-source'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -220,8 +221,17 @@ const HIGH: AuditorFigures = { balanceSheetTotalCents: 1e14, turnoverCents: 1e14
 
 const SAS_FORMS = new Set<string>(['SAS', 'SASU', 'SELAS'])
 
-/** The ordonnance n° 2023-77 takes the SEL out of the common law of their form on this day. */
-const SELAS_OWN_REGIME_FROM = '2024-09-01'
+/**
+ * A SELAS follows the rules of a SAS while loi n° 90-1258, art. 1 puts it
+ * under Book II of the Code de commerce in that form
+ * (`Loi_90_1258_1.formeDuLivreII`, from 2016-04-02 to 2024-08-31); the other
+ * forms are read as they are.
+ */
+function readAsSas(legalType: string | null, asOf: string): boolean {
+  if (legalType !== 'SELAS') return true
+  const law = Loi_90_1258_1.formeDuLivreII({ dateAppreciationIn: date(asOf), formeIn: Loi_90_1258_1.FormeDExerciceLiberal.SocieteDExerciceLiberalParActionsSimplifiee(UNIT) })
+  return law.applicable && law.regieParLeLivreIi
+}
 
 /** Kledg holds the rule of the commissaire aux comptes for this form (SAS, SASU, SELAS: L227-9-1). */
 export const auditorRuleHeldFor = (legalType: string | null): boolean => legalType !== null && SAS_FORMS.has(legalType)
@@ -283,15 +293,15 @@ export function auditorObligation(facts: AuditorFacts): AuditorView | null {
   const heads: Array<boolean | null> = controlledBy.length === 0 ? [null] : facts.groupHeadRequired === null ? [false, true] : [facts.groupHeadRequired]
   if (controlledBy.length > 0 && facts.groupHeadRequired === null) unknown.push(`si ${join(controlledBy.map((c) => c.name))}, qui contrôle la société, doit elle-même désigner un commissaire aux comptes comme tête de groupe`)
 
+  const asSas = readAsSas(facts.legalType, asOf)
   const results: AuditorRequired[] = []
   let sources: TextSource[] = []
   for (const averageHeadcount of headcounts)
     for (const previousHeadcount of previousHeadcounts)
       for (const group of groups)
         for (const head of heads) {
-          // A SELAS is a SAS under Book II of the Code de commerce until 31 August 2024 (loi n° 90-1258, art. 1)
-          // LAW-MISSING: the auditor of a SELAS from 1 September 2024 (ordonnance n° 2023-77): no module, the notice below
-          const law = facts.legalType === 'SELAS' && asOf >= SELAS_OWN_REGIME_FROM ? null : auditorLaw({
+          // LAW-MISSING: the auditor of a SELAS from 1 September 2024 (ordonnance n° 2023-77, which repeals loi n° 90-1258, art. 1): the ordonnance is not in the LEGI base @kledg/law compiles, the notice below
+          const law = !asSas ? null : auditorLaw({
             asOf,
             fiscalYearStart: facts.fiscalYear.startDate,
             figures: { balanceSheetTotalCents: own.balanceSheetTotalCents, turnoverCents: own.turnoverCents, averageHeadcount },
@@ -320,7 +330,7 @@ export function auditorObligation(facts: AuditorFacts): AuditorView | null {
               controlledBy,
               summary:
                 facts.legalType === 'SELAS'
-                  ? `Kledg ne connaît pas la règle du commissaire aux comptes d’une SELAS pour l’exercice clos le ${asOf.split('-').reverse().join('/')} (ordonnance n° 2023-77 du 8 février 2023)\u00a0: vérifiez si la société doit désigner un commissaire aux comptes.`
+                  ? `Kledg ne connaît pas la règle du commissaire aux comptes d’une SELAS pour l’exercice clos le ${asOf.split('-').reverse().join('/')} (${asOf < Loi_90_1258_1.versions.Loi9012581_2016_04_02.from ? 'loi n° 90-1258 du 31 décembre 1990, article 1' : 'ordonnance n° 2023-77 du 8 février 2023'})\u00a0: vérifiez si la société doit désigner un commissaire aux comptes.`
                   : `Kledg ne connaît pas la rédaction de l’article L227-9-1 du Code de commerce applicable à l’exercice clos le ${asOf.split('-').reverse().join('/')}\u00a0: vérifiez si la société doit désigner un commissaire aux comptes.`,
               warning: null,
               sources: [],

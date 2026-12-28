@@ -89,6 +89,15 @@ describe('declining depreciation plan (CGI art. 39 A)', () => {
     expect(yearCents(declining(8000, 4, '2025-01-01', 1.75), 2025)).toBe(350000)
   })
 
+  it('reads CGI ann. II art. 23 in its 1979 version, and the 2002 one for the exercices closed when LEGI holds none (Cgian2_23)', () => {
+    // 1995, coefficient 1,5 given: 10 000 x 30 % = 3 000,00 (Cgian2_23, version from 1979-07-01), then 7 000 x 30 %
+    const old = declining(10000, 5, '1995-01-01', 1.5)
+    expect([1995, 1996].map((y) => yearCents(old, y))).toEqual([300000, 210000])
+    // Closed on 2001-12-31: no version that day, the 2002 one, whose annuity is computed the same way
+    const gap = declining(10000, 5, '2001-01-01', 1.5)
+    expect(yearCents(gap, 2001)).toBe(300000)
+  })
+
   it('takes a first year prorata in whole months from the month of acquisition', () => {
     // Acquired 15/07/2025: July to December, 6 months: 10 000 x 35 % x 6/12 = 1 750,00
     const plan = declining(10000, 5, '2025-07-15')
