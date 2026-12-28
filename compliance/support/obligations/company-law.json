@@ -775,7 +775,7 @@
           "lib/company-changes/",
           "app/(company)/[companyId]/modifications/page.tsx"
         ],
-        "note": "Simple case: a change of président, seat, capital, name, purpose or statutes is recorded as a decision, with the legal notice text, the checklist of documents to file, the one-month deadline, the company data updated on the effective date, the formalities tracked, a PDF dossier, and the updated statutes rewritten for name, purpose, seat, capital, contributions and président, certified by the président (lib/company-changes, statutes.ts, tests). Free-form amendments are listed for the user to write. Filing values provisional in lib/company-changes/law-missing.ts. Kledg never files. Also required: a capital reduction not due to losses waits for the 20-day creditors' opposition period from the filing (C. com. art. L225-205, R225-152; Kledg applies it in lib/company-changes/rules.ts); opening a secondary establishment needs its own registration (C. com. art. R123-40). Partial: Kledg does not handle the registration of a secondary establishment. Out of scope by the user's decision of 2026-12-14: Kledg covers accounting and what comes out of the accounts (books, tax and social returns, invoices, payslips); this duty is not one of them."
+        "note": "Simple case: a change of président, seat, capital, name, purpose or statutes is recorded as a decision, with the legal notice text, the checklist of documents to file, the one-month deadline, the company data updated on the effective date, the formalities tracked, a PDF dossier, and the updated statutes rewritten for name, purpose, seat, capital, contributions and président, certified by the président (lib/company-changes, statutes.ts, tests). Free-form amendments are listed for the user to write. The filing values come from @kledg/law. Kledg never files. Also required: a capital reduction not due to losses waits for the 20-day creditors' opposition period from the filing (C. com. art. L225-205, R225-152; Kledg applies it in lib/company-changes/rules.ts); opening a secondary establishment needs its own registration (C. com. art. R123-40). Partial: Kledg does not handle the registration of a secondary establishment. Out of scope by the user's decision of 2026-12-14: Kledg covers accounting and what comes out of the accounts (books, tax and social returns, invoices, payslips); this duty is not one of them."
       },
       "law": []
     },
@@ -834,7 +834,7 @@
         "where": [
           "lib/company-changes/"
         ],
-        "note": "Simple case: the unpaid amount comes from the subscriptions (half paid at incorporation, a quarter plus the premium at an increase) and is checked against the 109/4562 balances; the call dates and the five-year limit appear in the calendar; the président's call decision is written in the register; draft entries for the call and the payment (company-changes.db.test.ts). The legal values are provisional in lib/company-changes/law-missing.ts (C. com. L225-3, L225-144, L227-1, L225-131)."
+        "note": "Simple case: the unpaid amount comes from the subscriptions (half paid at incorporation, a quarter plus the premium at an increase) and is checked against the 109/4562 balances; the call dates and the five-year limit appear in the calendar; the président's call decision is written in the register; draft entries for the call and the payment (company-changes.db.test.ts). The legal values come from @kledg/law (C. com. L225-3, L225-144, L227-1, L225-131)."
       },
       "law": []
     },
