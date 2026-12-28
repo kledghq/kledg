@@ -20,7 +20,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Amount, DateDisplay, EmptyState, Field, PageHeader, StatCard, useConfirm } from '@/components/shared'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
-import { CHANGE_KINDS, CHANGE_LABELS, CHANGE_STEP_LABELS, REDUCTION_REASONS, REDUCTION_REASON_LABELS, type ChangeKind, type ChangeStep } from '@/lib/company-changes/kinds'
+import { CHANGE_KINDS, CHANGE_LABELS, CHANGE_STEP_LABELS, PRESIDENT_SITUATIONS, PRESIDENT_SITUATION_LABELS, REDUCTION_REASONS, REDUCTION_REASON_LABELS, SEAT_PREMISES, SEAT_PREMISES_LABELS, type ChangeKind, type ChangeStep } from '@/lib/company-changes/kinds'
 import type { CapitalPayUpView, ChangeView, CompanyChangesView } from '@/lib/company-changes/load-company-changes.service'
 import type { SubscriptionState } from '@/lib/company-changes/rules'
 import { ARTICLE_809_OBJECTS, ARTICLE_809_OBJECT_LABELS, REGISTRABLE_ACTS, REGISTRABLE_ACT_LABELS } from '@/lib/registration-duties/schemas'
@@ -68,13 +68,13 @@ function ChangeForm({ companyId, view, holders, onDone }: { companyId: string; v
   const several = !view.soleAssociate
 
   const bodyOf = (): Record<string, unknown> => {
-    const common = { kind, decidedOn, effectiveOn: effectiveOn || null, rcsCity: view.company.rcsCity ? null : text('rcsCity'), text: text('text'), note: text('note') }
+    const common = { kind, decidedOn, effectiveOn: effectiveOn || null, rcsCity: view.company.rcsCity ? null : text('rcsCity'), text: text('text'), note: text('note'), actsFiledBefore: Boolean(checks.actsFiledBefore) }
     const allocation = several ? Object.entries(alloc).filter(([, v]) => Number(v) > 0).map(([shareholderId, v]) => ({ shareholderId, shares: Number(v) })) : []
     switch (kind) {
       case 'president':
-        return { ...common, firstName: checks.legalPerson ? null : text('firstName'), name: text('name'), legalPerson: Boolean(checks.legalPerson), term: text('term'), remuneration: text('remuneration') }
+        return { ...common, firstName: checks.legalPerson ? null : text('firstName'), name: text('name'), legalPerson: Boolean(checks.legalPerson), situation: f.situation ?? 'french-eu', term: text('term'), remuneration: text('remuneration') }
       case 'seat':
-        return { ...common, address: { street: f.street ?? '', street2: text('street2') ?? undefined, postalCode: f.postalCode ?? '', city: f.city ?? '' }, decider: checks.byPresident ? 'president' : 'associates', otherGreffe: Boolean(checks.otherGreffe) }
+        return { ...common, address: { street: f.street ?? '', street2: text('street2') ?? undefined, postalCode: f.postalCode ?? '', city: f.city ?? '' }, decider: checks.byPresident ? 'president' : 'associates', otherGreffe: Boolean(checks.otherGreffe), premises: f.premises ?? 'company', domiciliationExtractNotDue: f.premises === 'domiciliation' && Boolean(checks.extractNotDue) }
       case 'capital-increase':
         return { ...common, newShares: Number(f.newShares || 0), premiumCents: amounts.premium ?? 0, paidPerShareCents: checks.partlyPaid ? (amounts.paidPerShare ?? 0) : null, subscribers: allocation }
       case 'capital-reduction':
@@ -151,6 +151,22 @@ function ChangeForm({ companyId, view, holders, onDone }: { companyId: string; v
               <Input id="chg-first" value={f.firstName ?? ''} onChange={set('firstName')} />
             </Field>
           ) : null}
+          {!checks.legalPerson ? (
+            <Field label="Situation du nouveau président" htmlFor="chg-situation" hint="Elle fixe les pièces d’identité à déposer.">
+              <Select value={f.situation ?? 'french-eu'} onValueChange={(v) => setF({ ...f, situation: v })}>
+                <SelectTrigger id="chg-situation" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PRESIDENT_SITUATIONS.map((k) => (
+                    <SelectItem key={k} value={k}>
+                      {PRESIDENT_SITUATION_LABELS[k]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          ) : null}
           <Field label={checks.legalPerson ? 'Dénomination' : 'Nom'} htmlFor="chg-name">
             <Input id="chg-name" value={f.name ?? ''} onChange={set('name')} />
           </Field>
@@ -186,6 +202,26 @@ function ChangeForm({ companyId, view, holders, onDone }: { companyId: string; v
             <Checkbox id="chg-greffe" checked={Boolean(checks.otherGreffe)} onCheckedChange={(v) => setChecks({ ...checks, otherGreffe: v === true })} />
             <Label htmlFor="chg-greffe">Le nouveau siège dépend d’un autre greffe</Label>
           </div>
+          <Field label="Locaux du nouveau siège" htmlFor="chg-premises">
+            <Select value={f.premises ?? 'company'} onValueChange={(v) => setF({ ...f, premises: v })}>
+              <SelectTrigger id="chg-premises" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SEAT_PREMISES.map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {SEAT_PREMISES_LABELS[k]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          {f.premises === 'domiciliation' ? (
+            <div className="flex items-center gap-2 sm:col-span-2">
+              <Checkbox id="chg-extract" checked={Boolean(checks.extractNotDue)} onCheckedChange={(v) => setChecks({ ...checks, extractNotDue: v === true })} />
+              <Label htmlFor="chg-extract">Le domiciliataire est immatriculé au même greffe, ou est une personne morale de droit public (ou une association de telles personnes)</Label>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -324,6 +360,10 @@ function ChangeForm({ companyId, view, holders, onDone }: { companyId: string; v
         <Field label="Texte ajouté à la décision" htmlFor="chg-text" optional>
           <Textarea id="chg-text" rows={2} value={f.text ?? ''} onChange={set('text')} />
         </Field>
+      </div>
+      <div className="flex items-center gap-2">
+        <Checkbox id="chg-acts-before" checked={Boolean(checks.actsFiledBefore)} onCheckedChange={(v) => setChecks({ ...checks, actsFiledBefore: v === true })} />
+        <Label htmlFor="chg-acts-before">Les actes sont déposés au greffe avant la déclaration de modification (le récépissé de ce dépôt est joint)</Label>
       </div>
       <Button onClick={() => void save()} loading={saving} disabled={!decidedOn}>
         Inscrire la décision

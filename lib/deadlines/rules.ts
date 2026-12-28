@@ -583,8 +583,8 @@ const L225_248 = nearestTextSource('Code de commerce, art. L225-248 (SA, et SAS 
 const R223_37 = { label: 'Code de commerce, art. R223-37 (seuil de capital, SARL)', url: LEGIFRANCE.ccomR223_37 }
 const R225_166_1 = { label: 'Code de commerce, art. R225-166-1 (seuil de capital, SA et SAS)', url: LEGIFRANCE.ccomR225_166_1 }
 
-// LAW-MISSING (summaries below): the 50 beneficiaries of the DAS2 online form (DGFiP service rule, not law); CFE
-// 15 December is doctrine (BOI-IF-CFE-40-10)
+// DOCTRINE (summaries below): the 50 beneficiaries of the DAS2 online form (DGFiP service rule, not law); CFE
+// 15 December (BOI-IF-CFE-40-10)
 
 /** Sources of the dividend deadlines (lib/dividends): from the functions that give their days. */
 const lawSources = (r: { applicable: false } | { applicable: true; sources: Array<{ label: string; url: string }> }) => (r.applicable ? r.sources.map((s) => ({ label: s.label, url: s.url })) : [])

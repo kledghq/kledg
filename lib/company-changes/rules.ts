@@ -7,7 +7,7 @@
  * lines of its entries. Pure; the delays, the notice, the paying up and the
  * opposition come from the modules of @kledg/law (Ccom_r123_66,
  * Ccom_r123_105, Ccom_r210_9, Ccom_l227_1, Ccom_r225_152), as the accounts
- * and their labels; the list of the documents to file from law-missing.ts.
+ * and their labels; the list of the documents to file from filing-documents.ts.
  * The module follows an SAS (a SASU included): the rules of the SA (L225-3,
  * L225-144, L225-131, L225-205) reach it through C. com. L227-1, al. 3, read
  * by the scopes of Ccom_l227_1.
@@ -41,7 +41,7 @@ import { eur, type Block } from '@/lib/approval/documents/model'
 import type { WrittenDecision } from '@/lib/registers/schemas'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { CHANGE_LABELS, type ChangeKind, type ChangeStep } from './kinds'
-import { changeFilingDocuments } from './law-missing'
+import { changeFilingDocuments } from './filing-documents'
 import type { ChangeBody } from './schemas'
 
 /** Where the cash capital subscribed comes from: the incorporation (C. com. L225-3) or an increase (L225-144). */
@@ -339,15 +339,20 @@ export function noticeText(change: Pick<StoredChange, 'kind' | 'details' | 'prev
 }
 
 /**
- * The documents to file with a change (law-missing.ts, R123-105, A123-45).
- * A seat moved to another department publishes its notice in the
- * department of the new seat only: no text asks for one in the former
- * (Ccom_r210_9.avisDeModification names only the department of the seat).
+ * The documents to file with a change (filing-documents.ts,
+ * Ccom_a123_45.documentsDeLInscriptionModificative: R123-105, A123-45 and
+ * annexe 1-1), judged on the day of the filing (`today` until it is
+ * recorded); the avis of R210-9 is published before the filing. Empty for a
+ * filing before A123-45 (2009-01-21). A seat moved to another department
+ * publishes its notice in the department of the new seat only: no text asks
+ * for one in the former (Ccom_r210_9.avisDeModification names only the
+ * department of the seat).
  */
-export function filingChecklist(change: Pick<StoredChange, 'kind' | 'details' | 'decidedOn'>): string[] {
+export function filingChecklist(change: Pick<StoredChange, 'kind' | 'details' | 'decidedOn' | 'filedOn'>, today: string): string[] {
   const d = change.details
-  const docs = changeFilingDocuments({ kind: change.kind, repaymentReduction: d.kind === 'capital-reduction' && d.reason === 'repayment' }).documents
   const notice = changeNotice(change.decidedOn)
+  const filingDay = change.filedOn ?? (today > change.decidedOn ? today : change.decidedOn)
+  const docs = changeFilingDocuments({ filingDay, decidedOn: change.decidedOn, details: d, noticePublished: notice?.publicationExigee ?? false, actsFiledBefore: d.actsFiledBefore ?? false })?.documents ?? []
   if (d.kind === 'seat' && d.otherGreffe && notice?.publieDansLeDepartementDuSiege) return [...docs, 'Annonce légale dans un support habilité du département du nouveau siège']
   return docs
 }

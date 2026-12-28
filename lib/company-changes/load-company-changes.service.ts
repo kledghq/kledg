@@ -159,7 +159,7 @@ export function changeViewOf(r: ChangeRecord, company: NoticeCompany, soleAssoci
     filingDeadline,
     newRegistrationDeadline: registration?.applicable && registration.nouvelleImmatriculation ? isoDate(registration.dateLimite) : null,
     notice: noticeText(change, { ...company, rcsCity: company.rcsCity ?? d.rcsCity ?? null }, soleAssociate),
-    checklist: filingChecklist(change),
+    checklist: filingChecklist(change, today),
     applyBlocker: change.appliedOn ? null : applyBlocker(change, today),
     overdue: !change.filedOn && filingDeadline !== null && filingDeadline < today,
     registration: registrationOf(change),

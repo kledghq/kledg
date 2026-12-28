@@ -48,6 +48,10 @@ export const LEGIFRANCE = {
   cgi1417: article('LEGIARTI000054373249'),
   /** C. com., art. L222-2. */
   ccomL222_2: article('LEGIARTI000006222687'),
+  /** C. com., art. L225-146 (certificate of the depositary of the funds). */
+  ccomL225_146: article('LEGIARTI000042339695'),
+  /** C. com., art. R123-103 (acts filed at the constitution). */
+  ccomR123_103: article('LEGIARTI000042959600'),
   /** C. com., art. L227-11. */
   ccomL227_11: article('LEGIARTI000024039876'),
   /** C. com., art. R223-37. */
