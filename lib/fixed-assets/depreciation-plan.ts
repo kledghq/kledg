@@ -426,8 +426,8 @@ function buildTheoreticalPlan(asset: FixedAssetPlanInput): DepreciationPlan {
   return { byMonth, baseAmount, start, method, duration, ...(start.getUTCDate() > 1 && { end }) }
 }
 
-// PRODUCT: Kledg computes no declining balance before 2002-03-31, the first version of CGI ann. II art. 23 that Cgian2_23 holds
-const DECLINING_ANNUITY_FIRST_KNOWN_DAY = '2002-03-31'
+// LAW-MISSING: CGI ann. II art. 23 from 2001-05-17 to 2002-03-30: LEGI holds no version of the article for those days (Cgian2_23 gives AucunTexte); Kledg reads the exercices closed then on the version of 2002-03-31, whose annuity is computed as in the one before
+const DECLINING_ANNUITY_GAP = { from: '2001-05-17', readOn: '2002-03-31' } as const
 
 /** yyyy-mm-dd of the first or last day of a month index (year x 12 + month). */
 const monthDay = (index: number, last: boolean) => new Date(Date.UTC(Math.floor(index / 12), (index % 12) + (last ? 1 : 0), last ? 0 : 1)).toISOString().slice(0, 10)
@@ -488,17 +488,20 @@ function buildDecliningMonthlyMap(
     if (bookCents <= 0) break
     const { first, months, opening, closing } = periods[y]
     const closingDay = monthDay(closing, true)
-    const readOn = textInForce(Cgian2_23, closingDay) ? closingDay : DECLINING_ANNUITY_FIRST_KNOWN_DAY
+    const readOn = !textInForce(Cgian2_23, closingDay) && closingDay >= DECLINING_ANNUITY_GAP.from && closingDay < DECLINING_ANNUITY_GAP.readOn ? DECLINING_ANNUITY_GAP.readOn : closingDay
     if (!textInForce(Cgian2_23, readOn)) throw new RangeError(`No rule of the declining annuity (CGI ann. II art. 23) for ${closingDay}`)
     if (!Number.isFinite(decliningRate) || decliningRate < 0) throw new RangeError(`decliningRate must be a non-negative number, got ${decliningRate}`)
+    // TECHNICAL: the article counts the months of the first exercice up to the day it is read on (the closing); read on another
+    // day, the acquisition and the opening move by the same whole months, so the months counted stay those of the exercice
+    const shift = monthIndex(new Date(`${readOn}T00:00:00.000Z`)) - closing
     const law = Cgian2_23.annuiteDegressive({
       dateAppreciationIn: date(readOn),
       prixDeRevientIn: money(baseCents),
       valeurResiduelleIn: money(bookCents),
       tauxIn: decimal(decliningRate),
       premierExerciceIn: y === 0,
-      dateAcquisitionIn: date(acquiredOn),
-      ouvertureExerciceIn: date(monthDay(opening, false)),
+      dateAcquisitionIn: date(shift === 0 ? acquiredOn : monthDay(startIndex + shift, false)),
+      ouvertureExerciceIn: date(monthDay(opening + shift, false)),
       anneesRestantesIn: decimal(Math.max(duration - y, 1)),
       optionLineaireIn: true,
     })
