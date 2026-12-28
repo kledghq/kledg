@@ -19,11 +19,11 @@ import * as Cibs_l454_29 from '@kledg/law/Cibs_l454_29'
 import * as Cibs_l454_34 from '@kledg/law/Cibs_l454_34'
 import * as Cibs_l454_36 from '@kledg/law/Cibs_l454_36'
 import * as Cibs_l454_37 from '@kledg/law/Cibs_l454_37'
+import * as Ordonnance_2023_1210_41 from '@kledg/law/Ordonnance_2023_1210_41'
 import { UNIT, absent, cents, date, integer, isoDate, money, optional, type CDate, type Option } from '@kledg/law/valeurs'
 import { heldScope } from '@/lib/law/held'
 import { textSources, type TextSource } from '@/lib/law/text-source'
 import { printedLine } from '@/lib/vat-returns/forms'
-import { ORDONNANCE_2023_1210_ART_41 } from '@/lib/vat-returns/law-missing'
 
 const isoOf = (d: Option<CDate>): string | null => {
   const v = optional(d)
@@ -122,8 +122,8 @@ export function printedAdvertisingReturnOf(input: { expensesYear: number; vatReg
     ...shape,
     exerciceHolding: simplified ? march : null,
     dueDate,
-    // The 2024 expenses stay under CGI art. 302 bis MA, V: CIBS art. L454-29 with the note of ordonnance n° 2023-1210, art. 41, 1°
-    sources: [...textSources(yearEnd, [['CGI, art. 302 bis MA', Cgi_302_bis_ma]]), ...(year === 2024 ? [...textSources(yearEnd, [['CIBS, art. L454-29', Cibs_l454_29]]), ORDONNANCE_2023_1210_ART_41] : []), ...dueSources],
+    // The expenses the ordonnance n° 2023-1210, art. 41 keeps under CGI art. 302 bis MA, V (Cibs_d454_9.declarationDesDepensesDeLAnnee, maintenuParLOrdonnance2023_1210: the 2024 expenses), with CIBS art. L454-29
+    sources: [...textSources(yearEnd, [['CGI, art. 302 bis MA', Cgi_302_bis_ma]]), ...(r.maintenuParLOrdonnance2023_1210 ? textSources(yearEnd, [['CIBS, art. L454-29', Cibs_l454_29], ['Ordonnance n° 2023-1210, art. 41', Ordonnance_2023_1210_41]]) : []), ...dueSources],
   }
 }
 

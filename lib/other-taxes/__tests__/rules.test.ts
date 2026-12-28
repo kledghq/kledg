@@ -3,7 +3,7 @@ import * as Cibs_l421_94 from '@kledg/law/Cibs_l421_94'
 import * as Cibs_l421_132_2 from '@kledg/law/Cibs_l421_132_2'
 import { cents, date, decimal, integer, textInForce } from '@kledg/law/valeurs'
 import { c3sOf, cryptoFineOf, insurancePremiumTaxOf } from '../law'
-import { printedAdvertisingTaxOf } from '../printed-advertising'
+import { printedAdvertisingReturnOf, printedAdvertisingTaxOf } from '../printed-advertising'
 import { otherTaxesYear, type FleetVehicle, type OtherTaxesFacts } from '../rules'
 
 const base = (over: Partial<OtherTaxesFacts> = {}): OtherTaxesFacts => ({
@@ -101,6 +101,16 @@ describe('otherTaxesYear', () => {
     const unknown = otherTaxesYear(base(facts))
     expect(unknown.items.find((i) => i.kind === 'printed-advertising')?.dueDate).toBeNull()
     expect(unknown.deadlines.filter((d) => d.ruleId === 'imprimes-publicitaires')).toEqual([])
+  })
+
+  // Ordonnance n° 2023-1210, art. 41 keeps the 2024 expenses under CGI art. 302 bis MA, V (Cibs_d454_9.declarationDesDepensesDeLAnnee, maintenuParLOrdonnance2023_1210)
+  it('printed advertising: the 2024 expenses cite CIBS L454-29 and the ordonnance n° 2023-1210, art. 41 through the law, the others do not', () => {
+    const labels = (year: number) => printedAdvertisingReturnOf({ expensesYear: year, vatRegime: 'monthly' })?.sources.map((s) => s.label) ?? []
+    const y2024 = labels(2024)
+    expect(y2024).toEqual(expect.arrayContaining(['CGI, art. 302 bis MA', 'CIBS, art. L454-29', 'Ordonnance n° 2023-1210, art. 41']))
+    expect(printedAdvertisingReturnOf({ expensesYear: 2024, vatRegime: 'monthly' })?.sources.find((s) => s.label === 'Ordonnance n° 2023-1210, art. 41')?.url).not.toContain('LEGIARTI000048626351')
+    expect(labels(2023)).not.toContain('Ordonnance n° 2023-1210, art. 41')
+    expect(labels(2025)).not.toContain('Ordonnance n° 2023-1210, art. 41')
   })
 
   it('insurance premium tax: a premium of 616 with an insurer abroad, on the 2787 by the 15th of the next month', () => {
