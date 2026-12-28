@@ -69,6 +69,9 @@ const frDay = (iso: string) => iso.split('-').reverse().join('/')
 const sections = (list: Array<[string, string, LiasseCell[]]>): LiasseSection[] =>
   list.map(([id, title, cells]) => ({ id, title, columns: null, rows: cells.map((c, i) => field(`${id}-${i}`, c)) }))
 
+/** An amount @kledg/law answers in euros, cents included: euros times 100 is not always whole (10000.03 * 100 = 1000003.0000000001). */
+const lawAmount = (euros: number, asOf: string) => amount(Math.round(euros * 100), asOf)
+
 const CES_LABEL = "Contribution exceptionnelle sur les bénéfices des grandes entreprises : base, chiffre d'affaires, taux"
 
 /**
@@ -86,7 +89,7 @@ function exceptionalContributionCell(closing: string, figures: CoverInput['excep
   // No fallback to another millésime: the contribution is temporary, its rates and the exercices it covers are those of the loi de finances of each year
   if (!form.available) return manual(null, CES_LABEL, `Kledg ne tient pas ce cadre du formulaire 2065-SD du millésime ${form.millesime}\u00a0: la contribution, temporaire, suit la loi de finances de chaque année, Kledg ne la calcule pas sur le formulaire d'une autre année. Remplissez-le à la main d'après la notice 2065-SD de l'année.`)
   if (!form.liable) return cell(null, CES_LABEL, text('Non due'), 'worksheet', { note: "Chiffre d'affaires de l'exercice et du précédent sous le seuil de la contribution (notice 2065-SD)." })
-  return cell(null, CES_LABEL, amount(form.contribution * 100, closing), 'worksheet', {
+  return cell(null, CES_LABEL, lawAmount(form.contribution, closing), 'worksheet', {
     note: `Base de ${form.base.toLocaleString('fr-FR')} €, moyenne de l'impôt sur les sociétés des deux exercices, au taux de ${formatBp(Math.round(form.ratePercent * 100))} (notice 2065-SD).`,
   })
 }
@@ -143,22 +146,22 @@ function distributionCells(input: CoverInput, abatement: string): LiasseCell[] {
   const otherNote = other ? ` ${other}` : ''
   const gross =
     paid && law
-      ? cell(null, 'Montant global brut des distributions', amount(law.distributions.a * 100, closing), 'record', { note: `Dividendes mis en paiement au cours de l’exercice, enregistrés dans Kledg (page Dividendes), ligne a.${otherNote}` })
+      ? cell(null, 'Montant global brut des distributions', lawAmount(law.distributions.a, closing), 'record', { note: `Dividendes mis en paiement au cours de l’exercice, enregistrés dans Kledg (page Dividendes), ligne a.${otherNote}` })
       : manual(null, 'Montant global brut des distributions', "Distributions mises en paiement au cours de la période : selon les décisions des associés et l'IFU (2561).")
   const split =
     paid && law
       ? [
-          cell(null, `Revenus distribués éligibles à l'abattement ${abatement}`, amount(law.distributions.i * 100, closing), 'record', { note: 'Versés à des personnes physiques domiciliées en France (CGI, art. 158, 3, 2°), ligne i.' }),
-          cell(null, `Revenus distribués non éligibles à l'abattement ${abatement}`, amount(law.distributions.j * 100, closing), 'record', { note: 'Versés à des personnes morales ou à des non-résidents, ligne j.' }),
+          cell(null, `Revenus distribués éligibles à l'abattement ${abatement}`, lawAmount(law.distributions.i, closing), 'record', { note: 'Versés à des personnes physiques domiciliées en France (CGI, art. 158, 3, 2°), ligne i.' }),
+          cell(null, `Revenus distribués non éligibles à l'abattement ${abatement}`, lawAmount(law.distributions.j, closing), 'record', { note: 'Versés à des personnes morales ou à des non-résidents, ligne j.' }),
         ]
       : [manual(null, `Revenus distribués éligibles et non éligibles à l'abattement ${abatement}`, 'Selon la qualité des bénéficiaires.')]
   const loans =
     loansCents !== undefined && law
-      ? cell(null, 'Prêts, avances ou acomptes consentis aux associés', amount(law.distributions.d * 100, closing), 'books', { accounts: ['455'], note: "Solde débiteur des comptes courants d'associés à la clôture, ligne d." })
+      ? cell(null, 'Prêts, avances ou acomptes consentis aux associés', lawAmount(law.distributions.d, closing), 'books', { accounts: ['455'], note: "Solde débiteur des comptes courants d'associés à la clôture, ligne d." })
       : manual(null, 'Prêts, avances ou acomptes consentis aux associés', "Le solde débiteur des comptes courants d'associés en fait partie.")
   const total =
     paid && law
-      ? cell(null, 'Montant des revenus répartis, total (a à h)', amount(law.total * 100, closing), 'record', { note: `Lignes a et d de Kledg, à compléter des lignes b, c et e à h s'il y en a.${otherNote}` })
+      ? cell(null, 'Montant des revenus répartis, total (a à h)', lawAmount(law.total, closing), 'record', { note: `Lignes a et d de Kledg, à compléter des lignes b, c et e à h s'il y en a.${otherNote}` })
       : manual(null, 'Montant des revenus répartis, total (a à h)', 'Somme des lignes a à h.')
   return [gross, manual(null, 'Distributions dont la société ne désigne pas les bénéficiaires', 'Rémunérations ou avantages occultes.'), loans, ...split, total]
 }
@@ -202,11 +205,11 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
   const why = is && !boxes ? "Kledg ne tient pas le formulaire 2065-SD de cet exercice : reportez le résultat de la page Impôt sur les sociétés." : input.why
   const result: LiasseCell[] = boxes
     ? [
-        cell(null, 'Bénéfice imposable au taux normal', amount(boxes.profitNormalRate * 100, input.fiscalYear.endDate), 'worksheet', {
+        cell(null, 'Bénéfice imposable au taux normal', lawAmount(boxes.profitNormalRate, input.fiscalYear.endDate), 'worksheet', {
           note: unanswered ? `${note} Le taux réduit n'est pas appliqué tant que ses conditions ne sont pas confirmées.` : note,
         }),
-        cell(null, reducedLabel, amount(boxes.profit15 * 100, input.fiscalYear.endDate), 'worksheet', { note }),
-        cell(null, 'Déficit', amount(boxes.loss * 100, input.fiscalYear.endDate), 'worksheet', { note }),
+        cell(null, reducedLabel, lawAmount(boxes.profit15, input.fiscalYear.endDate), 'worksheet', { note }),
+        cell(null, 'Déficit', lawAmount(boxes.loss, input.fiscalYear.endDate), 'worksheet', { note }),
       ]
     : [manual(null, 'Bénéfice imposable au taux normal', why), manual(null, reducedLabel, why), manual(null, 'Déficit', why)]
   result.push(
