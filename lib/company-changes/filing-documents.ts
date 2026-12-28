@@ -1,23 +1,22 @@
 /**
  * The documents filed with an inscription modificative, from
  * Ccom_a123_45.documentsDeLInscriptionModificative of @kledg/law (C. com.
- * A123-45, R123-105, annexe 1-1, annexes III and IV): the act of the change,
- * the statuts updated when the change modifies them, and the pieces of the
- * request; Kledg writes their French labels. A seat moved to the area of
- * another greffe is in annexe V, not written yet (law-missing.ts). Pure and
- * client-safe.
+ * A123-45, R123-105, annexe 1-1, annexes III, IV and V): the act of the
+ * change, the statuts updated when the change modifies them, and the pieces
+ * of the request (annexe V for a seat moved to the area of another greffe);
+ * Kledg writes their French labels. Pure and client-safe.
  */
 
 import * as Ccom_a123_45 from '@kledg/law/Ccom_a123_45'
 import * as Ccom_annexe_iii from '@kledg/law/Ccom_annexe_iii'
 import * as Ccom_annexe_iv from '@kledg/law/Ccom_annexe_iv'
+import * as Ccom_annexe_v from '@kledg/law/Ccom_annexe_v'
 import * as Ccom_r123_105 from '@kledg/law/Ccom_r123_105'
 import { UNIT, date } from '@kledg/law/valeurs'
 import { LEGIFRANCE } from '@/lib/law/unheld-texts'
 import { textSources, type TextSource } from '@/lib/law/text-source'
 import type { ChangeBody } from './schemas'
 import type { PresidentSituation, SeatPremises } from './kinds'
-import { otherGreffeSeatChange } from './law-missing'
 
 const SITUATIONS: Record<PresidentSituation, Ccom_annexe_iii.SituationDuDirigeant> = {
   'rcs-registered': Ccom_annexe_iii.SituationDuDirigeant.ImmatriculeAuRcs(UNIT),
@@ -39,15 +38,13 @@ function premisesOf(premises: SeatPremises, extractNotDue: boolean): Ccom_annexe
   }
 }
 
-/** The change as A123-45 reads it; a seat moved to another greffe through the provisional reading of law-missing.ts. */
+/** The change as A123-45 reads it. */
 function changementOf(d: ChangeBody): Ccom_a123_45.ChangementDeLaSociete {
   switch (d.kind) {
     case 'president':
       return Ccom_a123_45.ChangementDeLaSociete.ChangementDeDirigeant(d.legalPerson ? Ccom_annexe_iii.SituationDuDirigeant.PersonneMorale(UNIT) : SITUATIONS[d.situation ?? 'french-eu'])
-    case 'seat': {
-      const locaux = premisesOf(d.premises ?? 'company', d.domiciliationExtractNotDue ?? false)
-      return d.otherGreffe ? otherGreffeSeatChange(locaux) : Ccom_a123_45.ChangementDeLaSociete.TransfertDuSiege(locaux)
-    }
+    case 'seat':
+      return Ccom_a123_45.ChangementDeLaSociete.TransfertDuSiege(premisesOf(d.premises ?? 'company', d.domiciliationExtractNotDue ?? false))
     case 'capital-increase':
       return Ccom_a123_45.ChangementDeLaSociete.AugmentationDuCapital(UNIT)
     case 'capital-reduction':
@@ -81,6 +78,17 @@ const PIECES: Record<Exclude<Ccom_annexe_iv.Piece['tag'], 'PieceDUnDirigeant'>, 
   ExtraitDuDomiciliataire: 'Extrait d’immatriculation au RCS ou au répertoire des métiers du domiciliataire',
 }
 
+// LABELS: the pieces of annexe 1-1, annexe V, 1.1 of the Code de commerce (Ccom_annexe_v.Piece), as the annex words them
+const TRANSFER_PIECES: Record<Ccom_annexe_v.Piece['tag'], string> = {
+  ExtraitDImmatriculationDuPrecedentSiege: 'Extrait d’immatriculation au RCS du précédent siège datant de moins de trois mois',
+  JustificatifDeLaJouissanceDesLocauxDuSiege: PIECES.JustificatifDeLaJouissanceDesLocauxDuSiege,
+  JustificatifDuDomicileDuRepresentantLegal: PIECES.JustificatifDuDomicileDuRepresentantLegal,
+  CopieDuContratDeDomiciliation: PIECES.CopieDuContratDeDomiciliation,
+  ExtraitDuDomiciliataire: PIECES.ExtraitDuDomiciliataire,
+  CopieDuRecepisseDuDepotDesActes: PIECES.CopieDuRecepisseDuDepotDesActes,
+  AttestationDeParutionDansUnJournalDAnnoncesLegales: PIECES.AttestationDeParutionDansUnJournalDAnnoncesLegales,
+}
+
 function labelOf(doc: Ccom_a123_45.Document): string {
   switch (doc.tag) {
     // LABELS: the act of C. com. R123-105, al. 1 and the statuts of al. 2 (certified by the legal representative)
@@ -92,6 +100,8 @@ function labelOf(doc: Ccom_a123_45.Document): string {
       const p = doc.value
       return p.tag === 'PieceDUnDirigeant' ? DIRECTOR_PIECES[p.value.tag] : PIECES[p.tag]
     }
+    case 'PieceDuTransfertDansUnAutreGreffe':
+      return TRANSFER_PIECES[doc.value.tag]
   }
 }
 
@@ -100,7 +110,9 @@ function labelOf(doc: Ccom_a123_45.Document): string {
  * where the pieces are judged), the act dated `decidedOn`; null before
  * A123-45 (2009-01-21). `noticePublished`: an avis is published in a journal
  * d'annonces légales (R210-9); `actsFiledBefore`: the acts were filed at the
- * greffe before the declaration.
+ * greffe before the declaration. A seat moved to another greffe
+ * (`otherGreffe`) files the extract of the previous seat unless it passes
+ * between the greffes (`extractTransmitted`, C. com. A123-46, al. 2).
  */
 export function changeFilingDocuments(input: { filingDay: string; decidedOn: string; details: ChangeBody; noticePublished: boolean; actsFiledBefore: boolean }): { documents: string[]; sources: TextSource[] } | null {
   const d = input.details
@@ -110,13 +122,18 @@ export function changeFilingDocuments(input: { filingDay: string; decidedOn: str
     changementIn: changementOf(d),
     avisPublieIn: input.noticePublished,
     actesDeposesAvantIn: input.actsFiledBefore,
+    nouveauSiegeDansUnAutreGreffeIn: d.kind === 'seat' && (d.otherGreffe ?? false),
+    extraitTransmisEntreGreffesIn: d.kind === 'seat' && (d.extractTransmitted ?? true),
   })
   if (!law.applicable) return null
   const documents = law.documents.map(labelOf)
   const sources = [
     ...textSources(input.filingDay, [['C. com., art. A123-45', Ccom_a123_45]]),
     ...textSources(input.decidedOn, [['C. com., art. R123-105', Ccom_r123_105]]),
-    ...textSources(input.filingDay, [['C. com., annexe 1-1, annexe IV', Ccom_annexe_iv], ...(d.kind === 'president' ? ([['C. com., annexe 1-1, annexe III', Ccom_annexe_iii]] as const) : [])]),
+    ...textSources(input.filingDay, [
+      d.kind === 'seat' && d.otherGreffe ? ['C. com., annexe 1-1, annexe V', Ccom_annexe_v] : ['C. com., annexe 1-1, annexe IV', Ccom_annexe_iv],
+      ...(d.kind === 'president' ? ([['C. com., annexe 1-1, annexe III', Ccom_annexe_iii]] as const) : []),
+    ]),
   ]
   if (d.kind === 'capital-increase') {
     // LAW-IN-KLEDG: the certificate of the depositary of the funds (C. com. L225-146, al. 1, by L227-1) is one of the pieces filed at the constitution of a société par actions (R123-103, 2°, b); R123-105, al. 1 files the acts that modify them: Kledg's reading, no module holds it

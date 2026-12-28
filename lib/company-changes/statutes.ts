@@ -1,7 +1,7 @@
 /**
  * The updated statuts (statuts mis à jour) filed with a change of the
  * company (C. com. R123-105, A123-45: "un exemplaire des statuts mis à
- * jour, certifié conforme par le représentant légal"; law-missing.ts
+ * jour, certifié conforme par le représentant légal"; filing-documents.ts
  * changeFilingDocuments): the text of the statuts the company keeps in
  * Kledg (CompanyStatutes), with the articles that carry the name, the
  * purpose, the seat, the capital, the contributions and the président

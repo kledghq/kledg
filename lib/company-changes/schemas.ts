@@ -63,6 +63,12 @@ export const ChangeBodySchema = z.discriminatedUnion(
       decider: z.enum(['associates', 'president']).default('associates'),
       /** The new seat is in the area of another greffe (C. com. R123-72). */
       otherGreffe: z.boolean().default(false),
+      /**
+       * Seat moved to another greffe: the extract of the previous seat passes from one greffe to the other (C. com. A123-46, al. 2: both greffes are kept
+       * under L741-1 and following), so it is not filed (annexe 1-1, annexe V, 1.1).
+       * PRODUCT: true by default, Kledg's choice: most greffes are run by the greffiers of the tribunaux de commerce; records saved before the field read true.
+       */
+      extractTransmitted: z.boolean().default(true),
       /** The premises of the new seat (annexe 1-1, annexe IV, 2.1.1). */
       premises: z.enum(SEAT_PREMISES, { error: 'Locaux du siège inconnus' }).default('company'),
       /** Domiciliation: the extract of the domiciliataire is not due (registered at the same greffe, or a French legal person of public law or an association of such persons). */

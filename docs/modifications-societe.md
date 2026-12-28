@@ -50,9 +50,8 @@ opposition : `changeFilingDeadline`, `changeNoticeContents`,
 `cashIncreaseAllowed`, `capitalReductionOpposition`, appelées par
 `lib/company-changes/rules.ts`, `load-company-changes.service.ts`,
 `lib/registers/decision-text.ts` et le moteur d'échéances ; les pièces du
-dépôt par `Ccom_a123_45.documentsDeLInscriptionModificative`), sauf les
-pièces d'un transfert du siège vers un autre greffe
-(`lib/company-changes/law-missing.ts`, `LAW-MISSING`, voir plus bas). Les règles de la SA qui atteignent une SAS (L227-1, al. 3) sont
+dépôt par `Ccom_a123_45.documentsDeLInscriptionModificative`, y compris
+celles d'un transfert du siège vers un autre greffe, annexe V). Les règles de la SA qui atteignent une SAS (L227-1, al. 3) sont
 lues pour la forme SAS. Une date que `@kledg/law` ne couvre pas (avant la
 première version qu'il tient) est refusée à l'enregistrement, ou laisse
 l'échéance sans date : Kledg ne devine pas un texte ancien.
@@ -66,20 +65,11 @@ l'échéance sans date : Kledg ne devine pas un texte ancien.
 | Réduction | Annulations au registre des mouvements ; pour cause de pertes (1013 / 119) ou par remboursement (1013 / 4567) ; par remboursement, réalisée au plus tôt le lendemain du dernier des 20 jours d'opposition des créanciers (dépôt + 21 jours, le jour du dépôt non compté) | C. com. L225-204, L225-205, R225-152 |
 | Données de la société | Mises à jour à l'enregistrement si la date d'effet est atteinte, sinon par le bouton (ou `apply_company_change`) une fois atteinte | |
 | Annonce légale | Dénomination, forme, capital, siège, SIREN et RCS, modification avec l'ancienne mention à côté de la nouvelle, signée par le représentant légal ; support habilité du département du siège | C. com. R210-9, R210-3 |
-| Dépôt | Pièces de `Ccom_a123_45.documentsDeLInscriptionModificative` (`filing-documents.ts`, libellés dans Kledg) : acte ou décision modificative, statuts mis à jour certifiés par le représentant légal quand la modification les touche, attestation de parution, récépissé si les actes sont déposés avant la déclaration, pièces d'identité du nouveau président selon sa situation (annexe III), justificatif des locaux, du domicile du représentant légal ou contrat de domiciliation et extrait du domiciliataire (annexe IV, 2.1.1), certificat du dépositaire pour une augmentation en numéraire (L225-146, R123-103 par R123-105) ; au plus tard un mois après la décision, le dernier jour du mois quand le quantième manque (échéance `modification-societe:<id>`, date légale, pas de report ; aucune avant 2023, première version de R123-66 tenue) ; statut déposé dans le suivi des déclarations (source `company-changes`, date verrouillée) | C. com. R123-66, R123-105, A123-45 et annexe 1-1 (annexes III et IV), L225-146 |
+| Dépôt | Pièces de `Ccom_a123_45.documentsDeLInscriptionModificative` (`filing-documents.ts`, libellés dans Kledg) : acte ou décision modificative, statuts mis à jour certifiés par le représentant légal quand la modification les touche, attestation de parution, récépissé si les actes sont déposés avant la déclaration, pièces d'identité du nouveau président selon sa situation (annexe III), justificatif des locaux, du domicile du représentant légal ou contrat de domiciliation et extrait du domiciliataire (annexe IV, 2.1.1) ; siège transféré dans le ressort d'un autre greffe : pièces de l'annexe V, 1.1, dont l'extrait d'immatriculation du précédent siège sauf s'il est transmis entre les greffes (A123-46, al. 2 ; case cochée par défaut, choix de Kledg : la plupart des greffes sont tenus par des greffiers de tribunaux de commerce) ; certificat du dépositaire pour une augmentation en numéraire (L225-146, R123-103 par R123-105) ; au plus tard un mois après la décision, le dernier jour du mois quand le quantième manque (échéance `modification-societe:<id>`, date légale, pas de report ; aucune avant 2023, première version de R123-66 tenue) ; statut déposé dans le suivi des déclarations (source `company-changes`, date verrouillée) | C. com. R123-66, R123-105, A123-45, A123-46 et annexe 1-1 (annexes III, IV et V), L225-146 |
 | Libération à la constitution | La moitié au moins à la souscription (arrondie au centime supérieur), le solde sur appel du président dans les cinq ans de l'immatriculation | C. com. L225-3, L227-1 |
 | Libération d'une augmentation | Le quart au moins et toute la prime, le solde dans les cinq ans du jour où l'augmentation est définitive ; échéance `liberation-capital:<id>`, payée au dernier versement quand plus rien n'est dû | C. com. L225-144 |
 | Statuts mis à jour | Le texte enregistré est repris et, pour chaque modification prenant effet après sa version, dans l'ordre des dates d'effet : dénomination, objet et siège remplacés dans l'article de la clause (l'ancienne mention remplacée sur place si le texte la contient, sinon l'article réécrit), président remplacé dans l'article qui le nomme (rien si les statuts ne le nomment pas), article du capital réécrit (capital, nombre et valeur nominale des actions, libération partielle) et historique de l'opération ajouté à l'article des apports (ou à celui du capital) ; une autre modification des statuts est signalée à compléter avec les articles qu'elle cite, Kledg n'en écrit pas le texte ; une clause non rattachée à un article est signalée. Export PDF ou Markdown « certifiés conformes par le président », à signer | C. com. R123-105, A123-45 (annexe 1-1) |
 | Écritures | En brouillon, à la demande, idempotentes par référence : augmentation (512 pour le versé, 109 pour le non appelé / 1013, 1011, 1041), appel (4562 / 109 et 1011 / 1012), versement (512 / 4562 et 1012 / 1013), réduction (1013 / 119 ou 4567) ; les comptes 109 et 4562 sont comparés au suivi et lus par le taux réduit d'IS (`reducedRateCapitalConditions`) | PCG art. 1121-1 (liste des comptes), 941-10 |
-
-## LAW-MISSING
-
-Valeur provisoire de `lib/company-changes/law-missing.ts` :
-
-- `otherGreffeSeatChange` : les pièces d'un transfert du siège dans le
-  ressort d'un autre greffe (annexe 1-1, annexe V) ne sont pas encore écrites
-  dans `@kledg/law` ; Kledg lit provisoirement celles de l'annexe IV, 2.1.1
-  pour les locaux du nouveau siège.
 
 ## API
 

@@ -74,7 +74,7 @@ function ChangeForm({ companyId, view, holders, onDone }: { companyId: string; v
       case 'president':
         return { ...common, firstName: checks.legalPerson ? null : text('firstName'), name: text('name'), legalPerson: Boolean(checks.legalPerson), situation: f.situation ?? 'french-eu', term: text('term'), remuneration: text('remuneration') }
       case 'seat':
-        return { ...common, address: { street: f.street ?? '', street2: text('street2') ?? undefined, postalCode: f.postalCode ?? '', city: f.city ?? '' }, decider: checks.byPresident ? 'president' : 'associates', otherGreffe: Boolean(checks.otherGreffe), premises: f.premises ?? 'company', domiciliationExtractNotDue: f.premises === 'domiciliation' && Boolean(checks.extractNotDue) }
+        return { ...common, address: { street: f.street ?? '', street2: text('street2') ?? undefined, postalCode: f.postalCode ?? '', city: f.city ?? '' }, decider: checks.byPresident ? 'president' : 'associates', otherGreffe: Boolean(checks.otherGreffe), extractTransmitted: !checks.otherGreffe || checks.extractTransmitted !== false, premises: f.premises ?? 'company', domiciliationExtractNotDue: f.premises === 'domiciliation' && Boolean(checks.extractNotDue) }
       case 'capital-increase':
         return { ...common, newShares: Number(f.newShares || 0), premiumCents: amounts.premium ?? 0, paidPerShareCents: checks.partlyPaid ? (amounts.paidPerShare ?? 0) : null, subscribers: allocation }
       case 'capital-reduction':
@@ -202,6 +202,13 @@ function ChangeForm({ companyId, view, holders, onDone }: { companyId: string; v
             <Checkbox id="chg-greffe" checked={Boolean(checks.otherGreffe)} onCheckedChange={(v) => setChecks({ ...checks, otherGreffe: v === true })} />
             <Label htmlFor="chg-greffe">Le nouveau siège dépend d’un autre greffe</Label>
           </div>
+          {checks.otherGreffe ? (
+            <div className="flex items-center gap-2 sm:col-span-2">
+              {/* PRODUCT: checked by default, Kledg's choice: most greffes are run by the greffiers of the tribunaux de commerce */}
+              <Checkbox id="chg-extract-transmitted" checked={checks.extractTransmitted !== false} onCheckedChange={(v) => setChecks({ ...checks, extractTransmitted: v === true })} />
+              <Label htmlFor="chg-extract-transmitted">L’extrait d’immatriculation est transmis entre les greffes (A123-46)</Label>
+            </div>
+          ) : null}
           <Field label="Locaux du nouveau siège" htmlFor="chg-premises">
             <Select value={f.premises ?? 'company'} onValueChange={(v) => setF({ ...f, premises: v })}>
               <SelectTrigger id="chg-premises" className="w-full">
