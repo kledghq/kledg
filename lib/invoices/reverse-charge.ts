@@ -333,7 +333,7 @@ export function reverseChargeOfCategories(categories: ReadonlySet<string>, selle
  * another member state; null when the law holds no place rule for `day`.
  */
 export function euCustomerOwesServiceVat(customer: { vatNumber?: string | null; country?: string | null }, day: string): boolean | null {
-  if (!customer.vatNumber?.trim() || !supplierInOtherMemberState({ vatNumber: customer.vatNumber })) return false
+  if (!customer.vatNumber?.trim() || !supplierInOtherMemberState({ vatNumber: customer.vatNumber }, day)) return false
   const d = date(day)
   // CGI art. 259-0 until 2026, CIBS art. L211-72 to L211-74 from 2027 (Ordonnance_2025_1247_49.preneurConsidereCommeAssujetti): Kledg holds the VAT
   // number only, so a legal person identified for VAT with no fact that the CIBS reads as private (no activity of a taxable person, needs wholly foreign)

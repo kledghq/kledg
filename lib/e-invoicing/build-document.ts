@@ -83,7 +83,7 @@ function categoryOf(line: InvoiceRecordLine, record: InvoiceRecord): { category:
   if (line.vatExemption) return { category: 'E', reason: record.mentions.exemptions[line.vatExemption] ?? null }
   if (record.mentions.franchise) return { category: 'E', reason: record.mentions.franchise }
   if (line.nature === 'SERVICES' && record.mentions.customerSelfAssesses) return { category: 'AE', reason: 'Autoliquidation' }
-  const operation = zeroRatedOperationOf(line, { country: record.buyer.address?.country ?? null, vatNumber: record.buyer.vatNumber })
+  const operation = zeroRatedOperationOf(line, { country: record.buyer.address?.country ?? null, vatNumber: record.buyer.vatNumber }, record.issueDate)
   if (operation === 'intra-eu-supply') return { category: 'K', reason: zeroRatedMention(operation, record.issueDate) }
   if (operation === 'export') return { category: 'G', reason: zeroRatedMention(operation, record.issueDate) }
   if (operation === 'service-outside-france') return { category: 'O', reason: OUTSIDE_SCOPE_REASON }

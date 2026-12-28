@@ -33,7 +33,7 @@ import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
 import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { UNIT } from '@kledg/law/valeurs'
 import { chartAccount, currentChartDay, listed, subdivisionIn, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
-import { EU_MEMBER_STATES } from './oss'
+import { isVatMemberState } from './oss'
 
 export type SelfAssessedKind = 'intraCommunity' | 'foreignServices' | 'domestic' | 'imports' | 'art2831'
 
@@ -76,16 +76,17 @@ export function isSelfAssessedDueCode(code: string): boolean {
 }
 
 /**
- * Whether a supplier is established in another member state of the Union,
- * from its intra-Community VAT number (its two letters, EL for Greece) or,
- * without one, the country of its address. False when neither shows it.
+ * Whether a supplier is established on `asOf` in another member state of
+ * the law of VAT (isVatMemberState), from its intra-Community VAT number
+ * (its two letters, EL for Greece) or, without one, the country of its
+ * address. False when neither shows it.
  */
-export function supplierInOtherMemberState(input: { vatNumber?: string | null; country?: string | null }): boolean {
+export function supplierInOtherMemberState(input: { vatNumber?: string | null; country?: string | null }, asOf: string): boolean {
   const prefix = input.vatNumber?.replace(/\s/g, '').slice(0, 2).toUpperCase() ?? ''
   const fromVat = prefix === 'EL' ? 'GR' : prefix
-  if (/^[A-Z]{2}$/.test(fromVat) && EU_MEMBER_STATES.has(fromVat)) return fromVat !== 'FR'
+  if (/^[A-Z]{2}$/.test(fromVat) && isVatMemberState(fromVat, asOf)) return fromVat !== 'FR'
   const country = input.country?.toUpperCase() ?? null
-  return country !== null && country !== 'FR' && EU_MEMBER_STATES.has(country)
+  return country !== null && country !== 'FR' && isVatMemberState(country, asOf)
 }
 
 /**
@@ -94,12 +95,13 @@ export function supplierInOtherMemberState(input: { vatNumber?: string | null; c
  * another member state go to 4452; a service of a supplier established
  * outside the Union (or whose member state is not known), a French
  * reverse charge and goods located in France bought from a taxable person
- * not established in France go to their sub-account of 4457.
+ * not established in France go to their sub-account of 4457. `asOf`: the
+ * day of the invoice.
  */
-export function selfAssessedKindOf(reverseCharge: 'INTRA_EU_ACQUISITION' | 'FOREIGN_SERVICES' | 'DOMESTIC' | 'NON_ESTABLISHED_SUPPLIER', supplier: { vatNumber?: string | null; country?: string | null }): SelfAssessedKind {
+export function selfAssessedKindOf(reverseCharge: 'INTRA_EU_ACQUISITION' | 'FOREIGN_SERVICES' | 'DOMESTIC' | 'NON_ESTABLISHED_SUPPLIER', supplier: { vatNumber?: string | null; country?: string | null }, asOf: string): SelfAssessedKind {
   if (reverseCharge === 'INTRA_EU_ACQUISITION') return 'intraCommunity'
   if (reverseCharge === 'DOMESTIC') return 'domestic'
   // Goods located in France bought from a taxable person not established in France (CGI art. 283, 1, second paragraph): 44576, CA3 line B4
   if (reverseCharge === 'NON_ESTABLISHED_SUPPLIER') return 'art2831'
-  return supplierInOtherMemberState(supplier) ? 'intraCommunity' : 'foreignServices'
+  return supplierInOtherMemberState(supplier, asOf) ? 'intraCommunity' : 'foreignServices'
 }

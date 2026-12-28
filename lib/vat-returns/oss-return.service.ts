@@ -8,7 +8,13 @@
  * check the books say the same. A credit note or a refund of a supply of an
  * earlier quarter is a correction of that quarter (oss-return.ts): the
  * supply is the credited invoice (Invoice.creditedInvoiceId), or the Stripe
- * payment refunded (its own line or the payout line holding it).
+ * payment refunded (its own line or the payout line holding it). The day
+ * a return was filed comes from the deadline tracker (DeclarationStatus of
+ * `tva-oss:<quarter>`): a credit note of an invoice of this quarter issued
+ * after it ended but before the day its return was filed is taken here
+ * (Reg. 282/2011 art. 61: a return not filed yet takes the modification in
+ * its figures). Stripe refunds are not looked for that way: one issued
+ * later stays a correction in its own quarter (compliance/GAPS.md).
  */
 
 import { z } from 'zod'
@@ -44,11 +50,16 @@ export interface OssReturn extends OssQuarter {
   payments: number
   /** Invoices of the quarter with another member state's VAT not counted yet: not posted, or their entry still a draft. */
   waiting: Array<{ id: string; number: string | null; issueDate: string; country: string; reason: 'not_posted' | 'draft' }>
-  /** Net credit of 44579 in the quarter's validated entries: equals totalVatCents + totalCorrectionVatCents when every OSS sale is counted. */
+  /** Net credit of 44579 in the quarter's validated entries: equals totalVatCents + totalCorrectionVatCents + elsewhereVatCents when every OSS sale is counted. */
   ledgerVatCents: number
+  /** VAT of the quarter's documents another return declares, less that of other quarters' documents this one takes (ossRowsOf). */
+  elsewhereVatCents: number
   /** The company has ever had a sale with another member state's VAT: the page shows the OSS card only then. */
   hasOssSales: boolean
 }
+
+/** The deadline id prefix of the OSS return in the calendar (lib/deadlines). */
+const OSS_DEADLINE = 'tva-oss:'
 
 const cents = (value: { toString(): string } | null) => (value ? (parseCents(value.toString()) ?? 0) : 0)
 
@@ -57,10 +68,16 @@ export async function loadOssReturn(companyId: string, query: OssReturnQuery = {
   const quarter = ossQuarterOf(key)
   if (!quarter) throw new ValidationError('Trimestre invalide : aaaa-Tn')
   const range = { gte: isoDateToUtc(quarter.start), lte: isoDateToUtc(quarter.end) }
+  // The days the OSS returns were filed, as the user recorded them in the deadline tracker
+  const filings = await prisma.declarationStatus.findMany({ where: { companyId, deadlineId: { startsWith: OSS_DEADLINE }, filedOn: { not: null } }, select: { deadlineId: true, filedOn: true } })
+  const filedOn = new Map(filings.map((f) => [f.deadlineId.slice(OSS_DEADLINE.length), calendarDayOf(f.filedOn) as string]))
+  const thisFiledOn = filedOn.get(key) ?? null
 
+  // The credit notes of this quarter's invoices issued after it, before its return was filed: this return takes them
+  const later = thisFiledOn !== null && thisFiledOn > quarter.end ? { typeCode: '381', issueDate: { gt: isoDateToUtc(quarter.end), lt: isoDateToUtc(thisFiledOn) }, creditedInvoice: { issueDate: range } } : null
   const [invoices, hasOssSales, ledger, payments] = await Promise.all([
     prisma.invoice.findMany({
-      where: { companyId, direction: 'SALE', vatCountry: { not: null }, issueDate: range },
+      where: { companyId, direction: 'SALE', vatCountry: { not: null }, OR: [{ issueDate: range }, ...(later ? [later] : [])] },
       select: {
         id: true,
         number: true,
@@ -124,6 +141,7 @@ export async function loadOssReturn(companyId: string, query: OssReturnQuery = {
       issueDate,
       typeCode: invoice.typeCode,
       correctedIssueDate: invoice.creditedInvoice ? (calendarDayOf(invoice.creditedInvoice.issueDate) as string) : null,
+      correctedReturnFiledOn: invoice.creditedInvoice ? (filedOn.get(ossQuarterKeyOf(calendarDayOf(invoice.creditedInvoice.issueDate) as string)) ?? null) : null,
       vatCountry: country,
       lines: invoice.lines.map((l) => ({ vatRateBp: l.vatRateBp, baseCents: cents(l.totalExclTax), nature: l.nature })),
       breakdown: invoice.vatBreakdown.map((b) => ({ vatRateBp: b.vatRateBp, baseCents: cents(b.baseAmount), vatCents: cents(b.vatAmount) })),
@@ -166,7 +184,7 @@ export async function loadOssReturn(companyId: string, query: OssReturnQuery = {
       paymentsCounted += 1
     }
   }
-  const { rows, corrections, countries } = ossRowsOf(counted, quarter.start)
+  const { rows, corrections, countries, elsewhereVatCents } = ossRowsOf(counted, quarter.start)
   return {
     ...quarter,
     rows,
@@ -181,6 +199,7 @@ export async function loadOssReturn(companyId: string, query: OssReturnQuery = {
     payments: paymentsCounted,
     waiting,
     ledgerVatCents: cents(ledger._sum.credit) - cents(ledger._sum.debit),
+    elsewhereVatCents,
     hasOssSales,
   }
 }

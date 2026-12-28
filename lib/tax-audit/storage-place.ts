@@ -21,7 +21,7 @@
 
 import * as Lpf_l102_c from '@kledg/law/Lpf_l102_c'
 import { UNIT, date, textInForce } from '@kledg/law/valeurs'
-import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
+import { isVatMemberState } from '@/lib/invoices/oss'
 import type { TextSource } from '@/lib/law/text-source'
 
 type Env = Record<string, string | undefined>
@@ -92,7 +92,8 @@ export function invoiceStoragePlace(asOf: string, env: Env = process.env): Invoi
     const france = rule(asOf, 'france')
     return { country, declaredBy, status: 'france', declarationRequired: france.declarePlace, message: 'Les factures sont stockées en France, par voie électronique avec un accès en ligne : rien à déclarer.', sources: france.sources }
   }
-  const eu = EU_MEMBER_STATES.has(country) ? rule(asOf, 'eu') : null
+  // The storage of invoices in another member state is the one of Directive 2006/112/CE art. 245, which L102 C transposes: a reference to the member states of the law of VAT (isVatMemberState, the United Kingdom included until 2020-12-31)
+  const eu = isVatMemberState(country, asOf) ? rule(asOf, 'eu') : null
   if (eu?.allowed) {
     return {
       country,

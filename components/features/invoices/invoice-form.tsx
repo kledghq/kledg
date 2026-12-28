@@ -20,8 +20,7 @@ import { Field, HelpTip } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate, frenchVatRatesBp, parseQuantity } from '@/lib/invoices/amounts'
 import { REVERSE_CHARGE_KINDS, REVERSE_CHARGE_LABELS, reverseChargeDefaultRateBp } from '@/lib/invoices/reverse-charge'
-import { isForeignVatCountry } from '@/lib/invoices/foreign-vat'
-import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
+import { foreignVatCountriesOn } from '@/lib/invoices/foreign-vat'
 import { localDateToIso } from '@/lib/utils/date'
 import { formatLawDay } from '@/lib/utils/law-format'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
@@ -58,8 +57,6 @@ const NO_REVERSE_CHARGE = 'NONE'
 
 /** Select value of a purchase at French VAT (or none). */
 const NO_FOREIGN_VAT = 'NONE'
-/** The member states whose VAT a purchase may bear: all of the Union but France (lib/invoices/foreign-vat.ts). */
-const FOREIGN_VAT_COUNTRIES = [...EU_MEMBER_STATES].filter(isForeignVatCountry).sort()
 /** "1900" shown as "19", "550" as "5,5". */
 const bpToPercentText = (bp: string) => (bp === '' || Number.isNaN(Number(bp)) ? '' : String(Number(bp) / 100).replace('.', ','))
 /** "19" or "5,5" in basis points ("1900", "550"); empty or not a number: "". */
@@ -640,7 +637,8 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value={NO_FOREIGN_VAT}>Non, TVA française ou sans TVA</SelectItem>
-                        {FOREIGN_VAT_COUNTRIES.map((country) => (
+                        {/* The member states whose VAT a purchase may bear on its day: all of the Union but France (lib/invoices/foreign-vat.ts) */}
+                        {foreignVatCountriesOn(issueDateChoice).map((country) => (
                           <SelectItem key={country} value={country}>
                             {country}
                           </SelectItem>

@@ -570,7 +570,7 @@
           "lib/invoices/form-2494.ts",
           "lib/invoices/non-resident-withholding.ts"
         ],
-        "note": "lib/invoices/form-2494.ts fills the 2494-SD of a quarter with Ras2494_2026_declaration from the purchases withheld (lib/invoices/non-resident-withholding.ts): page Retenues des non-résidents (2494) with the quarter, the due date, warnings and a PDF/CSV export, MCP get_form_2494 and export_report form_2494. Never filed.",
+        "note": "lib/invoices/form-2494.ts fills the 2494-SD of a quarter with Ras2494_2026_declaration from the purchases withheld (lib/invoices/non-resident-withholding.ts): page Retenues des non-résidents (2494) with the quarter, the due date, warnings and a PDF/CSV export, MCP get_form_2494 and export_report form_2494. The 10 % allowance of 182 B, I bis from Cgi_182_b.etatDuSiege (member states, and Iceland, Liechtenstein and Norway with their conventions of assistance). Never filed.",
         "evidence": "lib/invoices/non-resident-withholding.ts calls Cgi_182_b.retenue: warning on purchase invoices from suppliers established abroad, booking on 4425 with the supplier owed the net when the tiers record says withhold (Tiers.nonResidentWithholding, migration 20270318090000), 2494-SD deadline per quarter (lib/deadlines). Missing: the 2494-SD form, the non-cooperative States list (75 %), the supplier legal form, the actual payment date."
       },
       "law": [

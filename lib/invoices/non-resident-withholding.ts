@@ -17,8 +17,10 @@
  *   (182 B, I, b), a line of goods is out of scope, any other line is a
  *   service used in France (182 B, I, c); the supplier's record may say it
  *   is an artist (182 A bis) or a sportsman (182 B, I, d);
- * - a supplier in a member state of the Union or the EEA is taken as a
- *   company there (10 % allowance of 182 B, I bis);
+ * - a supplier in a member state of the Union, or in another State of the
+ *   EEA with a convention of administrative assistance with France
+ *   (`Cgi_182_b.etatDuSiege`), is taken as a company there (10 % allowance
+ *   of 182 B, I bis);
  * - the treaty: @kledg/law leaves it to the caller. Most treaties set the
  *   withholding aside for services and software; the user says so on the
  *   supplier's record ("convention fiscale: pas de retenue"), and nothing
@@ -50,7 +52,7 @@ import { textSources, type TextSource } from '@/lib/law/text-source'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { openedSubdivision } from './law-accounts'
-import { EU_MEMBER_STATES } from './oss'
+import { paysOf } from './oss'
 import type { NonResidentWithholdingChoice } from '@/lib/tiers/rules'
 
 /** 4425, the subdivision of 442 Kledg credits with the withholding (PCG art. 1121-1 and 1131-1). */
@@ -149,8 +151,20 @@ function feeWithholdingOf(input: { asOf: string; kind: NonResidentFeeKind; gross
 
 /** Departments of France with their own ISO code (taxed as France): Guadeloupe, Martinique, Guyane, La Réunion, Mayotte. */
 const FRANCE = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT'])
-// LAW-MISSING: the States of the EEA outside the Union with an administrative assistance agreement with France (CGI 182 B, I bis): no official text held (@kledg/law holds neither the EEA agreement nor the tax conventions); owner decision pending on adding EU texts; provisional Iceland, Norway, Liechtenstein
-const EEA_OUTSIDE_EU = new Set(['IS', 'NO', 'LI'])
+// DOCTRINE: the States of the EEA outside the Union bound to France by a convention of administrative assistance against tax fraud and evasion (CGI 182 B, I bis), a fact `Cgi_182_b.etatDuSiege` takes as input: Iceland, Liechtenstein and Norway, through their tax conventions (décrets n° 92-549, 81-963, 2010-1539) and the multilateral convention on mutual administrative assistance in tax matters (décret n° 2005-1198), as BOI-RSA-GEO-10-10 § 90 lists them
+const EEA_CONVENTION_STATES = new Set(['IS', 'LI', 'NO'])
+
+/**
+ * Whether the seat of a beneficiary in `country` on `asOf` opens the 10 %
+ * allowance of CGI art. 182 B, I bis: a member state of the Union, or
+ * another State of the EEA with a convention of administrative assistance
+ * (`Cgi_182_b.etatDuSiege`, `siegeDansLUnionAvecConvention`). False when the
+ * article holds no rule that day (no withholding is computed then).
+ */
+function seatInUnionWithConvention(country: string, asOf: string): boolean {
+  if (!textInForce(Cgi_182_b, asOf)) return false
+  return Cgi_182_b.etatDuSiege({ dateAppreciationIn: date(asOf), paysIn: paysOf(country), conventionDAssistanceAdministrativeIn: EEA_CONVENTION_STATES.has(country) }).siegeDansLUnionAvecConvention
+}
 
 /** The supplier's country: its address, else the prefix of its VAT number; null when neither says. */
 export function supplierCountryOf(input: { country?: string | null; vatNumber?: string | null }): string | null {
@@ -275,7 +289,7 @@ export function purchaseWithholdingOf(input: PurchaseWithholdingInput): Purchase
   if (invoiceChoice === 'none') return null
   if (choice === 'treaty' && invoiceChoice !== 'withhold') return null
   const nonCooperativeState = input.supplier.nonCooperativeState ?? false
-  const euEeaCompany = (EU_MEMBER_STATES.has(country) || EEA_OUTSIDE_EU.has(country)) && choice !== 'artist'
+  const euEeaCompany = seatInUnionWithConvention(country, input.day) && choice !== 'artist'
 
   // Gross amount by kind: the supplier's record decides for an artist or a sportsman, the line otherwise
   const byKind = new Map<WithholdingPart['kind'], number>()

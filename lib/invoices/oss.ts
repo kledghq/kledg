@@ -30,19 +30,51 @@
  *   consommation via le mini-guichet unique") and CA12 line 03.
  */
 
+import * as Accord_retrait_127 from '@kledg/law/Accord_retrait_127'
+import * as Eu_pays_types from '@kledg/law/Eu_pays_types'
 import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
-import { UNIT } from '@kledg/law/valeurs'
+import * as Tue_52 from '@kledg/law/Tue_52'
+import { UNIT, date } from '@kledg/law/valeurs'
+import { heldScope } from '@/lib/law/held'
 import { openedSubdivision } from './law-accounts'
 
-// LAW-MISSING: the 27 member states of the European Union (since 1 February 2020), TUE art. 52: no official text held (@kledg/law holds no text of the treaties); owner decision pending on adding EU texts
-/** Member states of the European Union (ISO 3166-1 alpha-2, European Commission: 27 since 1 February 2020). */
-export const EU_MEMBER_STATES: ReadonlySet<string> = new Set([
-  'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT',
-  'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK',
-])
+type PaysCode = Exclude<Eu_pays_types.Pays['tag'], 'AutrePays'>
+const PAYS = Eu_pays_types.Pays as unknown as Record<PaysCode, (unit: typeof UNIT) => Eu_pays_types.Pays>
+/** The countries `Eu_pays_types.Pays` names: the member states of TUE art. 52 and the EFTA states of the EEA, by ISO 3166-1 alpha-2 code. */
+const PAYS_CODES = Object.keys(Eu_pays_types.Pays).filter((code): code is PaysCode => code !== 'AutrePays')
 
-/** A member state a French seller declares through the one-stop shop: any other than France. */
-export const isOssCountry = (country: string | null | undefined): boolean => !!country && country !== 'FR' && EU_MEMBER_STATES.has(country)
+/** The `Eu_pays_types.Pays` of an ISO 3166-1 alpha-2 code (EL, the prefix of a Greek VAT number, is GR); `AutrePays` for a country it does not name. */
+export function paysOf(code: string): Eu_pays_types.Pays {
+  const iso = code.trim().toUpperCase()
+  const key = iso === 'EL' ? 'GR' : iso
+  return (PAYS_CODES as readonly string[]).includes(key) ? PAYS[key as PaysCode](UNIT) : Eu_pays_types.Pays.AutrePays(UNIT)
+}
+
+/**
+ * Whether a reference to the member states in the law of VAT (Directive
+ * 2006/112/CE, Regulation 282/2011 and the French texts that transpose
+ * them) includes `country` on `asOf`: a member state of the Union (TUE art.
+ * 52, `Tue_52.etatMembre`), and the United Kingdom during the transition
+ * period, until 2020-12-31 (Withdrawal Agreement art. 127, 6,
+ * `Accord_retrait_127.referenceAuxEtatsMembres`). Northern Ireland (XI) is
+ * not held: an XI VAT number reads as a country outside the Union
+ * (compliance/GAPS.md). Throws LawNotHeldError before 2016-09-01, the first
+ * version of the treaty held.
+ */
+export function isVatMemberState(country: string | null | undefined, asOf: string): boolean {
+  if (!country) return false
+  return heldScope(Tue_52, 'la liste des États membres de l’Union européenne (TUE, art. 52)', asOf, () =>
+    Accord_retrait_127.referenceAuxEtatsMembres({ dateAppreciationIn: date(asOf), paysIn: paysOf(country) }).inclus,
+  )
+}
+
+/** The member states of the law of VAT on `asOf` (isVatMemberState), France included, by ISO code. Throws LawNotHeldError before 2016-09-01. */
+export function vatMemberStatesOn(asOf: string): string[] {
+  return PAYS_CODES.filter((code) => isVatMemberState(code, asOf)).sort()
+}
+
+/** A member state a French seller declares through the one-stop shop on `asOf`: any other than France (isVatMemberState). */
+export const isOssCountry = (country: string | null | undefined, asOf: string): boolean => !!country && country !== 'FR' && isVatMemberState(country, asOf)
 
 export const OSS_VAT_ACCOUNT_LABEL = 'TVA collectée due dans un autre État membre (guichet unique)'
 /**

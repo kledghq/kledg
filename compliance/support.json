@@ -178,11 +178,11 @@
      "tagged": true,
      "rules": 202,
      "counts": {
-      "calls": 167,
+      "calls": 168,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
-      "not-suited": 24,
+      "not-suited": 23,
       "no-rule": 11
      },
      "open": {
@@ -454,11 +454,11 @@
      "tagged": true,
      "rules": 221,
      "counts": {
-      "calls": 184,
+      "calls": 185,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
-      "not-suited": 26,
+      "not-suited": 25,
       "no-rule": 11
      },
      "open": {
@@ -874,11 +874,11 @@
      "tagged": true,
      "rules": 221,
      "counts": {
-      "calls": 184,
+      "calls": 185,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
-      "not-suited": 26,
+      "not-suited": 25,
       "no-rule": 11
      },
      "open": {
@@ -1301,11 +1301,11 @@
      "tagged": true,
      "rules": 221,
      "counts": {
-      "calls": 184,
+      "calls": 185,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
-      "not-suited": 26,
+      "not-suited": 25,
       "no-rule": 11
      },
      "open": {
@@ -1728,11 +1728,11 @@
      "tagged": true,
      "rules": 221,
      "counts": {
-      "calls": 184,
+      "calls": 185,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
-      "not-suited": 26,
+      "not-suited": 25,
       "no-rule": 11
      },
      "open": {
@@ -2155,11 +2155,11 @@
      "tagged": true,
      "rules": 216,
      "counts": {
-      "calls": 179,
+      "calls": 180,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
-      "not-suited": 26,
+      "not-suited": 25,
       "no-rule": 11
      },
      "open": {
@@ -2554,11 +2554,11 @@
      "tagged": true,
      "rules": 221,
      "counts": {
-      "calls": 184,
+      "calls": 185,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
-      "not-suited": 26,
+      "not-suited": 25,
       "no-rule": 11
      },
      "open": {
@@ -2982,11 +2982,11 @@
      "tagged": true,
      "rules": 221,
      "counts": {
-      "calls": 184,
+      "calls": 185,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
-      "not-suited": 26,
+      "not-suited": 25,
       "no-rule": 11
      },
      "open": {
@@ -3407,11 +3407,11 @@
      "tagged": true,
      "rules": 221,
      "counts": {
-      "calls": 184,
+      "calls": 185,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
-      "not-suited": 26,
+      "not-suited": 25,
       "no-rule": 11
      },
      "open": {
@@ -3833,11 +3833,11 @@
      "tagged": true,
      "rules": 216,
      "counts": {
-      "calls": 179,
+      "calls": 180,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
-      "not-suited": 26,
+      "not-suited": 25,
       "no-rule": 11
      },
      "open": {
@@ -4215,11 +4215,11 @@
      "tagged": true,
      "rules": 221,
      "counts": {
-      "calls": 184,
+      "calls": 185,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
-      "not-suited": 26,
+      "not-suited": 25,
       "no-rule": 11
      },
      "open": {
@@ -4627,11 +4627,11 @@
      "tagged": true,
      "rules": 216,
      "counts": {
-      "calls": 179,
+      "calls": 180,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
-      "not-suited": 26,
+      "not-suited": 25,
       "no-rule": 11
      },
      "open": {
@@ -5014,11 +5014,11 @@
      "tagged": true,
      "rules": 216,
      "counts": {
-      "calls": 179,
+      "calls": 180,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
-      "not-suited": 26,
+      "not-suited": 25,
       "no-rule": 11
      },
      "open": {
@@ -5403,11 +5403,11 @@
      "tagged": true,
      "rules": 221,
      "counts": {
-      "calls": 184,
+      "calls": 185,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
-      "not-suited": 26,
+      "not-suited": 25,
       "no-rule": 11
      },
      "open": {
@@ -5829,11 +5829,11 @@
      "tagged": true,
      "rules": 216,
      "counts": {
-      "calls": 179,
+      "calls": 180,
       "partial": 0,
       "api-unused": 0,
       "missing": 0,
-      "not-suited": 26,
+      "not-suited": 25,
       "no-rule": 11
      },
      "open": {

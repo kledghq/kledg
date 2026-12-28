@@ -13,13 +13,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Amount, Field, formatDisplayDate } from '@/components/shared'
 import { euros, useJson } from '@/components/features/year-end/shared'
 import { responseError } from '@/hooks/use-cursor-list'
-import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
-import { isForeignVatCountry } from '@/lib/invoices/foreign-vat'
+import { foreignVatCountriesOn } from '@/lib/invoices/foreign-vat'
+import { localDateToIso } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { EU_REGISTER_LABELS, EU_REGISTER_SITUATIONS } from '@/lib/vat-returns/eu-goods-register'
 import type { EuGoodsRegisterView } from '@/lib/vat-returns/eu-goods-register.service'
-
-const COUNTRIES = [...EU_MEMBER_STATES].filter(isForeignVatCountry).sort()
 
 interface Draft {
   situation: (typeof EU_REGISTER_SITUATIONS)[number]
@@ -166,7 +164,7 @@ export function EuGoodsRegisterCard({ companyId, canWrite, suggested }: { compan
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {COUNTRIES.map((c) => (
+                  {foreignVatCountriesOn(draft.movedOn || localDateToIso(new Date())).map((c) => (
                     <SelectItem key={c} value={c}>
                       {c}
                     </SelectItem>

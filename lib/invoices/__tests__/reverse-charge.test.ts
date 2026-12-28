@@ -125,7 +125,7 @@ describe('goods located in France bought from a taxable person not established i
   it('is due on the delivery (vatDueRule, goods), booked on 44576 and declared on line B4', () => {
     expect(selfAssessedVatDueDay({ kind: 'NON_ESTABLISHED_SUPPLIER', invoiceDay: '2026-04-05', supplyDay: '2026-03-20' })).toBe('2026-03-20')
     expect(selfAssessedVatDueDay({ kind: 'NON_ESTABLISHED_SUPPLIER', invoiceDay: '2026-04-05', supplyDay: null })).toBeNull()
-    expect(selfAssessedKindOf('NON_ESTABLISHED_SUPPLIER', { vatNumber: 'DE123456789' })).toBe('art2831')
+    expect(selfAssessedKindOf('NON_ESTABLISHED_SUPPLIER', { vatNumber: 'DE123456789' }, '2026-04-05')).toBe('art2831')
     const note = reverseChargeNote({ kind: 'NON_ESTABLISHED_SUPPLIER', rateBp: 2000, totalExclTaxCents: 3_000_000_000, day: '2026-04-05' })
     expect(note).toMatch(/6.000.000,00.€ à 20.%/)
     expect(note).toContain('au compte 44576')
