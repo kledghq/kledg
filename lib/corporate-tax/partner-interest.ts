@@ -236,7 +236,8 @@ export function interestLimitsOf(input: InterestLimitsInput, partnerNonDeductibl
     asOf: input.closing,
     financialChargesCents: chargesCents,
     financialIncomeCents,
-    exerciceMonths: input.duration.months ?? (input.duration.days * 12) / 365,
+    // The law takes whole months: a year starting mid-month (a first year, often) counts the nearest number
+    exerciceMonths: input.duration.months ?? Math.max(Math.round((input.duration.days * 12) / 365), 1),
     ...(limitRate !== null ? { limitRate } : {}),
     // Art. 212, I needs the limit rate of art. 39, 1, 3°: without it the loans are not passed and the worksheet says so
     ...(limitRate !== null && related.length > 0 ? { loans: lawRelatedLoans(related) } : {}),
