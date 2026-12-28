@@ -7,6 +7,7 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 ### Corrigé
 
 - Mises à jour (**Mises à jour**) : le bouton Préparer la mise à jour est désactivé quand l'instance suit les versions publiées et contient déjà la dernière ; il restait cliquable sans rien avoir à préparer. Sur le canal main, il reste disponible, une version plus récente pouvant porter le même numéro.
+- Impôt sur les sociétés, liasse fiscale et annexe : un exercice qui ne compte pas un nombre entier de mois (un premier exercice ouvert en cours de mois, par exemple) affichait une erreur au lieu du calcul.
 
 ## [0.13.2] - 2026-12-22
 
