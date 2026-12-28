@@ -1,9 +1,8 @@
 /**
- * The rules of the VAT returns of the simple case that @kledg/law does not
- * give yet (0.16.0). Each one is isolated here behind a function shaped
- * like the law function expected from kledghq/law, with a LAW-MISSING note:
- * swapping a provisional value for the law is a change of this file only.
- * Pure and client-safe.
+ * Sources and small helpers of the VAT returns of the simple case, around
+ * the law calls (Cibs_a421_49, Cgi_287); no missing law is left here since
+ * @kledg/law 0.68.0 (the transition of the ordonnance n° 2023-1210 is
+ * Ordonnance_2023_1210_41). Pure and client-safe.
  */
 
 import * as Cgi_287 from '@kledg/law/Cgi_287'
@@ -17,8 +16,6 @@ const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 export const CIBS_A421_49: TextSource = { label: 'CIBS, art. A. 421-49', url: `${LEGIFRANCE}LEGIARTI000049804002` }
 export const CIBS_D421_48: TextSource = { label: 'CIBS, art. D. 421-48', url: `${LEGIFRANCE}LEGIARTI000049804000` }
 export const CIBS_D454_9: TextSource = { label: 'CIBS, art. D. 454-9', url: `${LEGIFRANCE}LEGIARTI000049804472` }
-// LAW-MISSING: the transition of ordonnance n° 2023-1210, art. 41, 1° (the 2024 expenses stay under CGI art. 302 bis MA, V), printed as a note under CIBS art. L454-29: the ordonnance is not in the LEGI codes @kledg/law compiles
-export const ORDONNANCE_2023_1210_ART_41: TextSource = { label: 'Ordonnance n° 2023-1210, art. 41, 1° (note sous CIBS, art. L454-29)', url: `${LEGIFRANCE}LEGIARTI000048626351` }
 export const CIBS_A161_28: TextSource = { label: 'CIBS, art. A. 161-28', url: `${LEGIFRANCE}LEGIARTI000051359502` }
 export const BOI_VEHICLE_TAXES: TextSource = {
   label: 'BOI-AIS-MOB-10-30-10, § 360 (déclaration et paiement des taxes sur les véhicules)',

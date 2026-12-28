@@ -310,7 +310,7 @@ describe.skipIf(!available)('changes of a SASU and its capital paid up (PostgreS
     expect(view.notice.map(flat)).toContain('Dénomination : ancienne mention : Atelier Nova ; nouvelle mention : Nova Studio.')
     expect(flat(view.notice[0])).toBe('Nova Studio')
     expect(view.notice.map(flat)).toContain('980 000 401 RCS Lyon')
-    expect(view.checklist).toContain('Statuts mis à jour, certifiés conformes par le président')
+    expect(view.checklist).toContain('Statuts mis à jour, certifiés conformes par le représentant légal')
     expect(view.filingDeadline).toBe('2026-11-05')
 
     const patch = (body: unknown) => call('owner', routes.change.PATCH, 'PATCH', `${base()}/company-changes/${renamed.body.id}`, body, { changeId: renamed.body.id })
