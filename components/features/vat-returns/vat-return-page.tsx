@@ -697,6 +697,7 @@ function OssReturnCard({ companyId, canExport }: { companyId: string; canExport:
                     <TableCell>{countryName(c.country)}</TableCell>
                     <TableCell>
                       {c.period ? quarterLabel(c.period) : 'À préciser (vente d’origine inconnue)'}
+                      {c.byAmendment ? <span className="text-muted-foreground block text-xs">À corriger en modifiant la déclaration de ce trimestre, non dans celle-ci (règlement d’exécution (UE) n° 282/2011, art. 61)&nbsp;: hors du total.</span> : null}
                       {c.inTime === false && c.lastDay ? (
                         <span className="text-destructive block text-xs">Délai de correction expiré le {formatDisplayDate(c.lastDay, 'short')}&nbsp;: rapprochez-vous de l’État membre concerné.</span>
                       ) : null}
@@ -730,12 +731,12 @@ function OssReturnCard({ companyId, canExport }: { companyId: string; canExport:
             </AlertDescription>
           </Alert>
         ) : null}
-        {data.ledgerVatCents !== data.totalVatCents + data.totalCorrectionVatCents ? (
+        {data.ledgerVatCents !== data.totalVatCents + data.totalCorrectionVatCents + data.elsewhereVatCents ? (
           <Alert>
             <Info aria-hidden />
             <AlertTitle>Le compte {OSS_VAT_ACCOUNT} ne correspond pas aux factures</AlertTitle>
             <AlertDescription>
-              Mouvements du trimestre au compte {OSS_VAT_ACCOUNT}&nbsp;: <Amount value={euros(data.ledgerVatCents)} />, factures et paiements&nbsp;: <Amount value={euros(data.totalVatCents + data.totalCorrectionVatCents)} />. Vérifiez les écritures saisies à la main sur ce compte.
+              Mouvements du trimestre au compte {OSS_VAT_ACCOUNT}&nbsp;: <Amount value={euros(data.ledgerVatCents)} />, factures et paiements&nbsp;: <Amount value={euros(data.totalVatCents + data.totalCorrectionVatCents + data.elsewhereVatCents)} />. Vérifiez les écritures saisies à la main sur ce compte.
             </AlertDescription>
           </Alert>
         ) : null}

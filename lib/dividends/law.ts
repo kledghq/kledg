@@ -30,10 +30,13 @@ import { heldScope } from '@/lib/law/held'
  * Whether a beneficiary of a distribution may claim the 40 % allowance on it
  * (CGI art. 158, 3, 2°, `Cgi_158.beneficiaireDeLAbattement`, which reads art.
  * 4 A through `Cgi_4_a`): a natural person liable to income tax on these
- * revenues. The distributions Kledg records are those of a French company at
- * the IS decided by its associés: of French source and eligible on the
- * company's side. `asOf`: the day of the payment (or of the exercice).
- * Throws LawNotHeldError before the first version held (2018-12-31).
+ * revenues, whose distributions are in the revenu net global: not a person
+ * domiciled outside France whom the retenue à la source of art. 119 bis, 2
+ * discharges of income tax on them (158, 3, 1° and 199 quater A). The
+ * distributions Kledg records are those of a French company at the IS
+ * decided by its associés: of French source and eligible on the company's
+ * side. `asOf`: the day of the payment (or of the exercice). Throws
+ * LawNotHeldError before the first version held (2018-12-31).
  */
 export function eligibleToDividendAllowance(beneficiary: { kind: string; resident: boolean }, asOf: string): boolean {
   const law = heldScope(Cgi_158, 'l’abattement de 40\u00a0% sur les dividendes (CGI, art. 158, 3, 2°)', asOf, () =>
@@ -42,12 +45,13 @@ export function eligibleToDividendAllowance(beneficiary: { kind: string; residen
       personnePhysiqueIn: beneficiary.kind === 'natural',
       domicileFiscalEnFranceIn: beneficiary.resident,
       revenusDeSourceFrancaiseIn: true,
+      // DOCTRINE: the dividends of a French company paid to a beneficiary domiciled outside France bear the retenue of art. 119 bis, 2 (withholdingOn, rules.ts); one Kledg records as exempt from it is a natural person exempted by a tax treaty (art. 119 ter is for legal persons), which leaves France no tax on them: read as discharged too, as the IFU puts every non-resident's dividends in BN and BP (notice 2561; BOI-RPPM-RCM-20-10-30-10 § 1 and 480)
+      revenusAyantSupporteLaRetenueIn: !beneficiary.resident,
       revenusEligiblesIn: true,
       optionBaremeIn: false,
     }),
   )
-  // PRODUCT: owner decision pending (compliance/GAPS.md, the 40 % allowance of a non-resident natural person): the module opens it to a non-resident liable on his French income (art. 4 A), the doctrine sends him to the withholding of art. 187 (BOI-RPPM-RCM-30-30); Kledg keeps its reading, residents only
-  return law.eligible && beneficiary.resident
+  return law.eligible
 }
 
 /** Whether @kledg/law holds the 2777-SD of the millésime (`millesimesDisponibles` of Rcm2777_declaration). */

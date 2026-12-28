@@ -17,13 +17,19 @@
  *   quarter comes off it, one of a supply of an earlier quarter is a
  *   correction of that quarter's return, made in the return of the quarter
  *   of the credit note, per member state and period corrected, VAT amount
- *   (art. 369g, 4; Implementing Regulation 282/2011 art. 61; Commission
+ *   (art. 369g, 4; Implementing Regulation 282/2011 art. 61,
+ *   `Reglement_2011_282_61.modification` of @kledg/law; Commission
  *   Guide to the VAT One Stop Shop, July 2026, part 3 "Corrections" and
  *   question 12: "a correction to the One Stop Shop VAT return for the
  *   period in which the supply was declared"), within three years of the
  *   day the corrected return was due (CGI art. 298 sexdecies G, VI,
  *   `modificationDeclaration` of @kledg/law). A credit note whose supply Kledg does not know is a
- *   correction of a period to name by hand. The balance of a member state
+ *   correction of a period to name by hand. Art. 61 corrects a quarter up
+ *   to the second of 2021 by amending its own return, not in a later one
+ *   (left out of the totals here), and a return not filed yet on the day
+ *   of the credit note takes it in its own figures: Kledg knows a return
+ *   filed only from the day the user recorded (DeclarationStatus), and
+ *   reads one it knows nothing of as filed. The balance of a member state
  *   (supplies plus corrections) may be negative: that state refunds it, it
  *   never comes off what is due to the others.
  * - Source: the sales invoices with another member state's VAT (vatCountry,
@@ -36,8 +42,11 @@ import * as Cgi_298_sexdecies_g from '@kledg/law/Cgi_298_sexdecies_g'
 import * as Cgi_298_sexdecies_f from '@kledg/law/Cgi_298_sexdecies_f'
 import * as Cgian4_41_nonies from '@kledg/law/Cgian4_41_nonies'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Reglement_2011_282_61 from '@kledg/law/Reglement_2011_282_61'
 import { UNIT, date, isoDate, optional, textInForce } from '@kledg/law/valeurs'
 import { allocateCents } from '@/lib/invoices/amounts'
+import { paysOf } from '@/lib/invoices/oss'
+import { heldScope } from '@/lib/law/held'
 
 export interface OssInvoice {
   id: string
@@ -47,6 +56,13 @@ export interface OssInvoice {
   typeCode: string
   /** A credit note: the issue date of the supply it corrects, null when unknown. */
   correctedIssueDate?: string | null
+  /**
+   * A credit note: the day the return of the quarter of the supply it
+   * corrects was filed, as the user recorded it (DeclarationStatus of
+   * `tva-oss:<quarter>`); null or absent when Kledg knows nothing of it,
+   * read as filed.
+   */
+  correctedReturnFiledOn?: string | null
   vatCountry: string
   lines: Array<{ vatRateBp: number; baseCents: number; nature: 'GOODS' | 'SERVICES' }>
   breakdown: Array<{ vatRateBp: number; baseCents: number; vatCents: number }>
@@ -82,6 +98,13 @@ export interface OssCorrection {
   lastDay: string | null
   /** This return, filed by its due date, is still in time to correct that quarter; null when the period is unknown. */
   inTime: boolean | null
+  /**
+   * The quarter is corrected by amending its own return, not in this one
+   * (a quarter up to the second of 2021, Implementing Regulation 282/2011
+   * art. 61, 1, `Reglement_2011_282_61.modification`): left out of the
+   * totals of this return.
+   */
+  byAmendment: boolean
 }
 
 export interface OssQuarter {
@@ -176,14 +199,33 @@ export function ossQuarterKeyOf(day: string): string {
   return `${start.slice(0, 4)}-T${Math.floor((Number(start.slice(5, 7)) - 1) / 3) + 1}`
 }
 
-// LAW-MISSING: a credit note of an earlier quarter corrects that quarter, per member state: @kledg/law holds no EU text yet (Directive 2006/112/CE art. 369 octies, Reg. (UE) 282/2011 art. 61); owner decision pending on adding EU texts
+/**
+ * How the return corrects a credit note of `creditDay` of a supply of
+ * `correctedDay` taxed in `country` (Implementing Regulation 282/2011 art.
+ * 61, `Reglement_2011_282_61.modification`): the quarter corrected, by
+ * amending its return or by an adjustment in the return of the credit
+ * note; neither when that return was not filed yet on `creditDay`, which
+ * then takes it in its own figures. Throws LawNotHeldError before
+ * 2019-01-01, the first version held.
+ */
+function correctionOf(creditDay: string, correctedDay: string, country: string, filed: boolean) {
+  const law = heldScope(Reglement_2011_282_61, 'la modification d’une déclaration du guichet unique (règlement d’exécution (UE) n° 282/2011, art. 61)', creditDay, () =>
+    Reglement_2011_282_61.modification({ dateAppreciationIn: date(creditDay), dateOperationIn: date(correctedDay), etatMembreDeConsommationIn: paysOf(country), declarationInitialeDeposeeIn: filed }),
+  )
+  return { period: ossQuarterKeyOf(isoDate(law.periodeModifieeDebut)), byAmendment: law.parModificationDeLaDeclaration, inLaterReturn: law.parAjustementDansUneDeclarationUlterieure }
+}
+
 /**
  * Rows (member state, rate, goods or services), corrections of earlier
  * quarters and totals per member state of the documents of a quarter
  * starting on `quarterStart` (see the header). Without it, every credit
- * note comes off the rows.
+ * note comes off the rows. `elsewhereVatCents`: the VAT of the documents
+ * dated in the quarter that another return declares (a correction by
+ * amendment, a credit note an earlier return not filed yet takes), less
+ * that of documents of another quarter this return takes, so that the
+ * quarter's 44579 equals the totals plus it.
  */
-export function ossRowsOf(invoices: readonly OssInvoice[], quarterStart?: string): { rows: OssRow[]; corrections: OssCorrection[]; countries: OssCountryTotal[] } {
+export function ossRowsOf(invoices: readonly OssInvoice[], quarterStart?: string): { rows: OssRow[]; corrections: OssCorrection[]; countries: OssCountryTotal[]; elsewhereVatCents: number } {
   const rows = new Map<string, OssRow>()
   const add = (country: string, rateBp: number, nature: OssRow['nature'], baseCents: number, vatCents: number) => {
     const key = `${country}|${rateBp}|${nature}`
@@ -194,25 +236,42 @@ export function ossRowsOf(invoices: readonly OssInvoice[], quarterStart?: string
   }
   const corrections = new Map<string, OssCorrection>()
   // The return of this quarter, filed by its due date, makes the corrections
-  const dueDate = quarterStart === undefined ? null : (ossQuarterOf(ossQuarterKeyOf(quarterStart))?.dueDate ?? null)
-  const correct = (country: string, period: string | null, baseCents: number, vatCents: number) => {
+  const quarter = quarterStart === undefined ? null : ossQuarterOf(ossQuarterKeyOf(quarterStart))
+  const dueDate = quarter?.dueDate ?? null
+  const correct = (country: string, period: string | null, byAmendment: boolean, baseCents: number, vatCents: number) => {
     const key = `${country}|${period ?? ''}`
     const window = period !== null && dueDate !== null ? ossCorrectionWindow(period, dueDate) : null
-    const row = corrections.get(key) ?? { country, period, baseCents: 0, vatCents: 0, lastDay: window?.lastDay ?? null, inTime: window?.inTime ?? null }
+    const row = corrections.get(key) ?? { country, period, baseCents: 0, vatCents: 0, lastDay: window?.lastDay ?? null, inTime: window?.inTime ?? null, byAmendment }
     row.baseCents -= baseCents
     row.vatCents -= vatCents
     corrections.set(key, row)
   }
+  let elsewhereVatCents = 0
+  const vatOf = (invoice: OssInvoice) => invoice.breakdown.reduce((t, rate) => t + rate.vatCents, 0) * (invoice.typeCode === '381' ? -1 : 1)
   for (const invoice of invoices) {
     const sign = invoice.typeCode === '381' ? -1 : 1
     if (sign < 0 && quarterStart !== undefined) {
       const corrected = invoice.correctedIssueDate ?? null
-      if (corrected === null || corrected < quarterStart) {
-        const period = corrected === null ? null : ossQuarterKeyOf(corrected)
-        for (const rate of invoice.breakdown) correct(invoice.vatCountry, period, rate.baseCents, rate.vatCents)
+      if (corrected === null) {
+        for (const rate of invoice.breakdown) correct(invoice.vatCountry, null, false, rate.baseCents, rate.vatCents)
+        continue
+      }
+      if (corrected < quarterStart) {
+        // Filed on the day of the credit note: recorded on or before it, or not recorded at all (Kledg's reading)
+        const filedOn = invoice.correctedReturnFiledOn ?? null
+        const law = correctionOf(invoice.issueDate, corrected, invoice.vatCountry, filedOn === null || filedOn <= invoice.issueDate)
+        if (!law.byAmendment && !law.inLaterReturn) {
+          // That return, not filed yet, takes the credit note in its own figures
+          elsewhereVatCents += vatOf(invoice)
+          continue
+        }
+        if (law.byAmendment) elsewhereVatCents += vatOf(invoice)
+        for (const rate of invoice.breakdown) correct(invoice.vatCountry, law.period, law.byAmendment, rate.baseCents, rate.vatCents)
         continue
       }
     }
+    // A credit note of a later quarter that this return, not filed on its day, takes (oss-return.service.ts)
+    if (quarter !== null && invoice.issueDate > quarter.end) elsewhereVatCents -= vatOf(invoice)
     for (const rate of invoice.breakdown) {
       const lines = invoice.lines.filter((l) => l.vatRateBp === rate.vatRateBp)
       const goods = lines.filter((l) => l.nature === 'GOODS').reduce((t, l) => t + l.baseCents, 0)
@@ -237,7 +296,7 @@ export function ossRowsOf(invoices: readonly OssInvoice[], quarterStart?: string
     total.baseCents += row.baseCents
     total.vatCents += row.vatCents
   }
-  for (const correction of sortedCorrections) totalOf(correction.country).correctionVatCents += correction.vatCents
+  for (const correction of sortedCorrections) if (!correction.byAmendment) totalOf(correction.country).correctionVatCents += correction.vatCents
   for (const total of byCountry.values()) total.balanceVatCents = total.vatCents + total.correctionVatCents
-  return { rows: sorted, corrections: sortedCorrections, countries: [...byCountry.values()].sort((a, b) => a.country.localeCompare(b.country)) }
+  return { rows: sorted, corrections: sortedCorrections, countries: [...byCountry.values()].sort((a, b) => a.country.localeCompare(b.country)), elsewhereVatCents }
 }

@@ -29,18 +29,22 @@ describe('self-assessed VAT accounts', () => {
   })
 
   it('tells a supplier of another member state by its VAT number, else its country', () => {
-    expect(supplierInOtherMemberState({ vatNumber: 'IE 6388047V' })).toBe(true)
-    expect(supplierInOtherMemberState({ vatNumber: 'EL094014201' })).toBe(true)
-    expect(supplierInOtherMemberState({ vatNumber: 'FR40303265045' })).toBe(false)
-    expect(supplierInOtherMemberState({ vatNumber: null, country: 'DE' })).toBe(true)
-    expect(supplierInOtherMemberState({ vatNumber: null, country: 'US' })).toBe(false)
-    expect(supplierInOtherMemberState({})).toBe(false)
+    expect(supplierInOtherMemberState({ vatNumber: 'IE 6388047V' }, '2026-06-01')).toBe(true)
+    expect(supplierInOtherMemberState({ vatNumber: 'EL094014201' }, '2026-06-01')).toBe(true)
+    expect(supplierInOtherMemberState({ vatNumber: 'FR40303265045' }, '2026-06-01')).toBe(false)
+    expect(supplierInOtherMemberState({ vatNumber: null, country: 'DE' }, '2026-06-01')).toBe(true)
+    expect(supplierInOtherMemberState({ vatNumber: null, country: 'US' }, '2026-06-01')).toBe(false)
+    expect(supplierInOtherMemberState({}, '2026-06-01')).toBe(false)
+    // A British supplier was of a member state for the VAT law until the end of the transition period (Withdrawal Agreement art. 127, 6); XI (Northern Ireland) is not held
+    expect(supplierInOtherMemberState({ vatNumber: 'GB123456789' }, '2020-12-31')).toBe(true)
+    expect(supplierInOtherMemberState({ vatNumber: 'GB123456789' }, '2021-01-01')).toBe(false)
+    expect(supplierInOtherMemberState({ vatNumber: 'XI123456789' }, '2026-06-01')).toBe(false)
   })
 
   it('gives the kind of a reverse charged purchase', () => {
-    expect(selfAssessedKindOf('INTRA_EU_ACQUISITION', {})).toBe('intraCommunity')
-    expect(selfAssessedKindOf('FOREIGN_SERVICES', { vatNumber: 'DE811569869' })).toBe('intraCommunity')
-    expect(selfAssessedKindOf('FOREIGN_SERVICES', { country: 'US' })).toBe('foreignServices')
-    expect(selfAssessedKindOf('DOMESTIC', { country: 'FR' })).toBe('domestic')
+    expect(selfAssessedKindOf('INTRA_EU_ACQUISITION', {}, '2026-06-01')).toBe('intraCommunity')
+    expect(selfAssessedKindOf('FOREIGN_SERVICES', { vatNumber: 'DE811569869' }, '2026-06-01')).toBe('intraCommunity')
+    expect(selfAssessedKindOf('FOREIGN_SERVICES', { country: 'US' }, '2026-06-01')).toBe('foreignServices')
+    expect(selfAssessedKindOf('DOMESTIC', { country: 'FR' }, '2026-06-01')).toBe('domestic')
   })
 })

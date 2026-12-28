@@ -15,25 +15,25 @@
 import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { ValidationError } from '@/lib/accounting/errors'
-import { EU_MEMBER_STATES } from './oss'
+import { isVatMemberState } from './oss'
 
 export type ZeroRatedOperation = 'intra-eu-supply' | 'export' | 'service-outside-france'
 
-/** The zero-rated operation of a 0 % line without a recorded exemption, sold to a customer outside France; 'other' for goods to a customer of another member state without a VAT number; null otherwise. */
-export function zeroRatedOperationOf(line: { vatRateBp: number; vatExemption: string | null; nature: string }, buyer: { country: string | null; vatNumber: string | null }): ZeroRatedOperation | 'other' | null {
+/** The zero-rated operation of a 0 % line without a recorded exemption, sold on `issueDate` to a customer outside France; 'other' for goods to a customer of another member state (isVatMemberState) without a VAT number; null otherwise. */
+export function zeroRatedOperationOf(line: { vatRateBp: number; vatExemption: string | null; nature: string }, buyer: { country: string | null; vatNumber: string | null }, issueDate: string): ZeroRatedOperation | 'other' | null {
   if (line.vatRateBp > 0 || line.vatExemption) return null
   const country = buyer.country ?? buyer.vatNumber?.slice(0, 2) ?? 'FR'
   if (country === 'FR') return null
   if (line.nature !== 'GOODS') return 'service-outside-france'
-  if (!EU_MEMBER_STATES.has(country)) return 'export'
+  if (!isVatMemberState(country, issueDate)) return 'export'
   // Goods to a customer of another member state without a VAT number: not an exempt intra-Community supply
   return buyer.vatNumber ? 'intra-eu-supply' : 'other'
 }
 
-/** The zero-rated operations the 0 % lines of an invoice are, once each (lines that are none left out). */
-export function zeroRatedOperationsOf(invoice: { lines: ReadonlyArray<{ vatRateBp: number; vatExemption: string | null; nature: string }>; tiers: { vatNumber: string | null; address?: { country: string } | null } | null }): ZeroRatedOperation[] {
+/** The zero-rated operations the 0 % lines of an invoice issued on `issueDate` are, once each (lines that are none left out). */
+export function zeroRatedOperationsOf(invoice: { lines: ReadonlyArray<{ vatRateBp: number; vatExemption: string | null; nature: string }>; tiers: { vatNumber: string | null; address?: { country: string } | null } | null }, issueDate: string): ZeroRatedOperation[] {
   const buyer = { country: invoice.tiers?.address?.country ?? null, vatNumber: invoice.tiers?.vatNumber ?? null }
-  const operations = invoice.lines.map((line) => zeroRatedOperationOf(line, buyer)).filter((op): op is ZeroRatedOperation => op !== null && op !== 'other')
+  const operations = invoice.lines.map((line) => zeroRatedOperationOf(line, buyer, issueDate)).filter((op): op is ZeroRatedOperation => op !== null && op !== 'other')
   return [...new Set(operations)]
 }
 

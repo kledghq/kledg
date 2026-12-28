@@ -76,44 +76,44 @@ describe('vatRateOf', () => {
   const fr20 = RATES.get('txr_fr20')!
 
   it('takes the rate Stripe names when it is French VAT, checking the tax against it', () => {
-    expect(vatRateOf(25000, 5000, fr20, 'FR')).toEqual({ rateBp: 2000, country: null })
-    expect(vatRateOf(6000, 330, RATES.get('txr_fr55')!, 'FR')).toEqual({ rateBp: 550, country: null })
-    expect(vatRateOf(10000, 850, RATES.get('txr_re85')!, 'RE')).toEqual({ rateBp: 850, country: null })
+    expect(vatRateOf(25000, 5000, fr20, 'FR', '2026-06-01')).toEqual({ rateBp: 2000, country: null })
+    expect(vatRateOf(6000, 330, RATES.get('txr_fr55')!, 'FR', '2026-06-01')).toEqual({ rateBp: 550, country: null })
+    expect(vatRateOf(10000, 850, RATES.get('txr_re85')!, 'RE', '2026-06-01')).toEqual({ rateBp: 850, country: null })
     // One cent of rounding (Stripe rounds per line or per invoice).
-    expect(vatRateOf(333, 66, fr20, 'FR')).toEqual({ rateBp: 2000, country: null })
+    expect(vatRateOf(333, 66, fr20, 'FR', '2026-06-01')).toEqual({ rateBp: 2000, country: null })
   })
 
   it('makes a tax of zero a line at 0 %, whatever its country (reverse charge, exempt customer)', () => {
-    expect(vatRateOf(10000, 0, RATES.get('txr_at20')!, 'AT')).toEqual({ rateBp: 0, country: null })
-    expect(vatRateOf(10000, 0, null, null)).toEqual({ rateBp: 0, country: null })
+    expect(vatRateOf(10000, 0, RATES.get('txr_at20')!, 'AT', '2026-06-01')).toEqual({ rateBp: 0, country: null })
+    expect(vatRateOf(10000, 0, null, null, '2026-06-01')).toEqual({ rateBp: 0, country: null })
   })
 
   it('tells another member state’s VAT at the same percentage: 20 % is also the Austrian standard rate (one-stop shop)', () => {
-    expect(vatRateOf(25000, 5000, RATES.get('txr_at20')!, 'AT')).toEqual({ rateBp: 2000, country: 'AT' })
+    expect(vatRateOf(25000, 5000, RATES.get('txr_at20')!, 'AT', '2026-06-01')).toEqual({ rateBp: 2000, country: 'AT' })
     // Even for a customer whose address says France: the rate's country decides.
-    expect(vatRateOf(25000, 5000, RATES.get('txr_at20')!, 'FR')).toEqual({ rateBp: 2000, country: 'AT' })
-    expect(vatRateOf(10000, 1900, RATES.get('txr_de19')!, 'DE')).toEqual({ rateBp: 1900, country: 'DE' })
-    expect(vatRateOf(10000, 2550, RATES.get('txr_fi255')!, 'FI')).toEqual({ rateBp: 2550, country: 'FI' })
+    expect(vatRateOf(25000, 5000, RATES.get('txr_at20')!, 'FR', '2026-06-01')).toEqual({ rateBp: 2000, country: 'AT' })
+    expect(vatRateOf(10000, 1900, RATES.get('txr_de19')!, 'DE', '2026-06-01')).toEqual({ rateBp: 1900, country: 'DE' })
+    expect(vatRateOf(10000, 2550, RATES.get('txr_fi255')!, 'FI', '2026-06-01')).toEqual({ rateBp: 2550, country: 'FI' })
   })
 
   it('refuses the VAT of a country outside the Union, and another state’s tax that does not match its rate', () => {
-    expect(vatRateOf(25000, 5000, RATES.get('txr_gb20')!, 'GB')).toMatchObject({ refused: expect.stringContaining('hors de l’Union') })
-    expect(vatRateOf(10000, 2000, RATES.get('txr_de19')!, 'DE')).toMatchObject({ refused: expect.stringContaining('ne correspond pas') })
-    expect(vatRateOf(10000, 3000, taxRate('txr_x', 30, 'DE'), 'DE')).toMatchObject({ refused: expect.stringContaining('inconnu dans l’Union') })
+    expect(vatRateOf(25000, 5000, RATES.get('txr_gb20')!, 'GB', '2026-06-01')).toMatchObject({ refused: expect.stringContaining('hors de l’Union') })
+    expect(vatRateOf(10000, 2000, RATES.get('txr_de19')!, 'DE', '2026-06-01')).toMatchObject({ refused: expect.stringContaining('ne correspond pas') })
+    expect(vatRateOf(10000, 3000, taxRate('txr_x', 30, 'DE'), 'DE', '2026-06-01')).toMatchObject({ refused: expect.stringContaining('inconnu dans l’Union') })
   })
 
   it('takes a hand-made rate without country as French only for a customer in France or without address', () => {
     const manual = RATES.get('txr_manual20')!
-    expect(vatRateOf(25000, 5000, manual, 'FR')).toEqual({ rateBp: 2000, country: null })
-    expect(vatRateOf(25000, 5000, manual, null)).toEqual({ rateBp: 2000, country: null })
-    expect(vatRateOf(25000, 5000, manual, 'BG')).toMatchObject({ refused: expect.stringContaining('client situé en BG') })
+    expect(vatRateOf(25000, 5000, manual, 'FR', '2026-06-01')).toEqual({ rateBp: 2000, country: null })
+    expect(vatRateOf(25000, 5000, manual, null, '2026-06-01')).toEqual({ rateBp: 2000, country: null })
+    expect(vatRateOf(25000, 5000, manual, 'BG', '2026-06-01')).toMatchObject({ refused: expect.stringContaining('client situé en BG') })
   })
 
   it('refuses another tax, an unknown or missing rate, and a tax that does not match its rate', () => {
-    expect(vatRateOf(10000, 888, RATES.get('txr_us')!, 'US')).toMatchObject({ refused: expect.stringContaining('sales_tax') })
-    expect(vatRateOf(10000, 1900, taxRate('txr_19', 19, 'FR'), 'FR')).toMatchObject({ refused: expect.stringContaining('inconnu en France') })
-    expect(vatRateOf(10000, 2000, null, 'FR')).toEqual({ refused: 'taxe sans taux Stripe' })
-    expect(vatRateOf(10000, 1000, fr20, 'FR')).toMatchObject({ refused: expect.stringContaining('ne correspond pas') })
+    expect(vatRateOf(10000, 888, RATES.get('txr_us')!, 'US', '2026-06-01')).toMatchObject({ refused: expect.stringContaining('sales_tax') })
+    expect(vatRateOf(10000, 1900, taxRate('txr_19', 19, 'FR'), 'FR', '2026-06-01')).toMatchObject({ refused: expect.stringContaining('inconnu en France') })
+    expect(vatRateOf(10000, 2000, null, 'FR', '2026-06-01')).toEqual({ refused: 'taxe sans taux Stripe' })
+    expect(vatRateOf(10000, 1000, fr20, 'FR', '2026-06-01')).toMatchObject({ refused: expect.stringContaining('ne correspond pas') })
   })
 })
 

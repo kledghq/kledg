@@ -227,10 +227,10 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
     // claimed back from that state (foreign-vat.ts), posted to 4671; at that state's rates
     const ossCountry = invoice.vatCountry
     if (ossCountry) {
-      if (invoice.direction === 'PURCHASE' && !isForeignVatCountry(ossCountry)) {
+      if (invoice.direction === 'PURCHASE' && !isForeignVatCountry(ossCountry, day)) {
         throw new ValidationError(`${ossCountry} n’est pas un autre État de l’Union : Kledg ne comptabilise pas cette facture avec sa TVA.`)
       }
-      if (invoice.direction === 'SALE' && !isOssCountry(ossCountry)) {
+      if (invoice.direction === 'SALE' && !isOssCountry(ossCountry, day)) {
         throw new ValidationError(`La TVA de ${ossCountry} ne se déclare au guichet unique que sur une vente à un particulier d’un autre État de l’Union : Kledg ne comptabilise pas cette facture.`)
       }
       const outOfRange = invoice.vatBreakdown.find((row) => row.vatRateBp < 0 || row.vatRateBp > MAX_EU_VAT_RATE_BP)
@@ -249,7 +249,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
     const supplier = { vatNumber: invoice.sellerVatNumber ?? invoice.tiers.vatNumber, country: invoice.tiers.address?.country ?? null }
     const reverseCharge =
       invoice.reverseCharge && invoice.reverseChargeRateBp
-        ? { kind: invoice.reverseCharge, rateBp: invoice.reverseChargeRateBp, outsideEu: selfAssessedKindOf(invoice.reverseCharge, supplier) === 'foreignServices' }
+        ? { kind: invoice.reverseCharge, rateBp: invoice.reverseChargeRateBp, outsideEu: selfAssessedKindOf(invoice.reverseCharge, supplier, day) === 'foreignServices' }
         : null
     if (reverseCharge && !isFrenchVatRateOn(reverseCharge.rateBp, day)) {
       throw new ValidationError(`Le taux de ${formatVatRate(reverseCharge.rateBp)} à autoliquider n’est pas un taux de TVA français au ${formatIsoDateFr(day)}\u00a0: corrigez la facture.`)

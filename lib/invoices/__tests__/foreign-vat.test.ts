@@ -14,9 +14,9 @@ const invoice = (over: Partial<ForeignVatInvoice>): ForeignVatInvoice => ({ id: 
 
 describe('foreign VAT', () => {
   it('takes the other member states and their rates', () => {
-    expect(isForeignVatCountry('DE')).toBe(true)
-    expect(isForeignVatCountry('FR')).toBe(false)
-    expect(isForeignVatCountry('US')).toBe(false)
+    expect(isForeignVatCountry('DE', '2026-06-01')).toBe(true)
+    expect(isForeignVatCountry('FR', '2026-06-01')).toBe(false)
+    expect(isForeignVatCountry('US', '2026-06-01')).toBe(false)
     expect(isEuVatRate(2700)).toBe(true)
     expect(isEuVatRate(2800)).toBe(false)
     expect(FOREIGN_VAT_ACCOUNT.root).toBe('4671')

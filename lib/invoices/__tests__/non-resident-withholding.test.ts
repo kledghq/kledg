@@ -45,6 +45,16 @@ describe('purchaseWithholdingOf', () => {
     expect(w.note).toMatch(/abattement de 10 %/)
   })
 
+  it('takes 10 % off for a company of the EEA bound to France by a convention of assistance (Cgi_182_b.etatDuSiege), not for one of another State', () => {
+    const basis = (country: string) => due(purchaseWithholdingOf(input({ supplier: { country, choice: 'withhold' } }))).parts[0].basisCents
+    // Iceland, Liechtenstein, Norway: EEA States outside the Union with a convention (BOI-RSA-GEO-10-10 § 90)
+    for (const country of ['IS', 'LI', 'NO']) expect(basis(country), country).toBe(90_000)
+    // Greece by the prefix of its VAT number, a member state
+    expect(due(purchaseWithholdingOf(input({ supplier: { vatNumber: 'EL094014201', choice: 'withhold' } }))).parts[0].basisCents).toBe(90_000)
+    // Switzerland is not in the EEA, the United Kingdom left the Union
+    for (const country of ['CH', 'GB']) expect(basis(country), country).toBe(100_000)
+  })
+
   it('withholds 15 % after a 10 % allowance on an artist (CGI art. 182 A bis), 15 % on a sportsman (182 B, d)', () => {
     const artist = due(purchaseWithholdingOf(input({ supplier: { country: 'GB', choice: 'artist' } })))
     expect(artist.parts).toEqual([{ kind: 'artist', grossCents: 100_000, basisCents: 90_000, ratePercent: 15, withholdingCents: 13_500, final: false, law: expect.objectContaining({ inScope: true }) }])

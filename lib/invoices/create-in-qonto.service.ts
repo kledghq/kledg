@@ -318,7 +318,7 @@ function selfAssessmentMention(day: string): string {
  * customer are an exempt intra-Community supply, not a reverse charge.
  */
 export function customerSelfAssesses(invoice: { lines: ReadonlyArray<{ vatRateBp: number; vatExemption: string | null; nature: string }>; tiers: { vatNumber: string | null } | null }, day: string): boolean {
-  if (!invoice.tiers?.vatNumber || !supplierInOtherMemberState({ vatNumber: invoice.tiers.vatNumber })) return false
+  if (!invoice.tiers?.vatNumber || !supplierInOtherMemberState({ vatNumber: invoice.tiers.vatNumber }, day)) return false
   if (!invoice.lines.some((line) => line.nature === 'SERVICES' && line.vatRateBp === 0 && !isVatExemption(line.vatExemption))) return false
   const owes = euCustomerOwesServiceVat({ vatNumber: invoice.tiers.vatNumber }, day)
   if (owes === null) throw new ValidationError(`Kledg ne connaît pas la règle du lieu des prestations de services en vigueur le ${day}.`)
@@ -496,7 +496,7 @@ async function send(companyId: string, invoiceId: string, qonto: QontoInvoicing,
   // Under the franchise unless a ceiling was exceeded on or before the issue day (franchiseEndedOn): no franchise mention then
   const franchise = (await vatRegimeOn(companyId, issueDay)).franchise && (await franchiseEndedOn(companyId, issueDay)) === null
   const professionalCustomer = Boolean(invoice.tiers?.siren || invoice.tiers?.vatNumber)
-  const outcome = await qonto.createClientInvoice(payloadOf(invoice, clientId, iban, { franchise, professionalCustomer, customerSelfAssesses: customerSelfAssesses(invoice, issueDay), zeroRated: franchise ? [] : zeroRatedOperationsOf(invoice) }))
+  const outcome = await qonto.createClientInvoice(payloadOf(invoice, clientId, iban, { franchise, professionalCustomer, customerSelfAssesses: customerSelfAssesses(invoice, issueDay), zeroRated: franchise ? [] : zeroRatedOperationsOf(invoice, issueDay) }))
   if (outcome.kind === 'created') {
     await adopt(companyId, invoiceId, outcome.value)
     return getInvoice(companyId, invoiceId)

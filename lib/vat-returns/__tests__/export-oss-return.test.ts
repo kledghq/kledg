@@ -15,7 +15,7 @@ describe('OSS return as a CSV file', () => {
         { country: 'DE', rateBp: 1900, nature: 'SERVICES', baseCents: 300_000_000_000, vatCents: 57_000_000_000 },
         { country: 'IT', rateBp: 2200, nature: 'GOODS', baseCents: 10_000, vatCents: 2_200 },
       ],
-      corrections: [{ country: 'IT', period: '2026-T1', baseCents: -5_000, vatCents: -1_100, lastDay: '2029-04-30', inTime: true }],
+      corrections: [{ country: 'IT', period: '2026-T1', baseCents: -5_000, vatCents: -1_100, lastDay: '2029-04-30', inTime: true, byAmendment: false }],
       countries: [
         { country: 'DE', baseCents: 300_000_000_000, vatCents: 57_000_000_000, correctionVatCents: 0, balanceVatCents: 57_000_000_000 },
         { country: 'IT', baseCents: 10_000, vatCents: 2_200, correctionVatCents: -1_100, balanceVatCents: 1_100 },
@@ -29,6 +29,7 @@ describe('OSS return as a CSV file', () => {
       payments: 0,
       waiting: [],
       ledgerVatCents: 57_000_001_100,
+      elsewhereVatCents: 0,
       hasOssSales: true,
     }
     const csv = ossReturnCsv(oss, 'Ma SASU')

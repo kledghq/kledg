@@ -332,8 +332,9 @@ describe('the 40 % allowance (CGI art. 158, 3, 2°, Cgi_158.beneficiaireDeLAbatt
     expect(eligibleToDividendAllowance({ kind: 'legal', resident: true }, '2026-06-30')).toBe(false)
   })
 
-  it('keeps Kledg reading for a non-resident natural person while the owner decides (GAPS: the module opens it, art. 187 withholding per BOI-RPPM-RCM-30-30)', () => {
+  it('refuses it to a non-resident natural person, discharged of income tax by the retenue of art. 119 bis, 2 (CGI art. 158, 3, 1° and 199 quater A; GAPS 292)', () => {
     expect(eligibleToDividendAllowance({ kind: 'natural', resident: false }, '2026-06-30')).toBe(false)
+    expect(eligibleToDividendAllowance({ kind: 'legal', resident: false }, '2026-06-30')).toBe(false)
   })
 
   it('throws LawNotHeldError before the first version of art. 158 held', () => {

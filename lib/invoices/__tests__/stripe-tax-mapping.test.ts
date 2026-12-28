@@ -33,7 +33,7 @@ function session(over: Partial<StripeCheckoutSession> = {}, taxes: ReturnType<ty
 describe('checkoutTaxOf', () => {
   it('takes French VAT by rate, with the sale as the total less the tax', () => {
     const books = tax(55, 1000, rate(5.5, 'FR'))
-    const result = checkoutTaxOf(session({ amount_total: 11055 + 1800 }, [tax(1800, 9000, rate(20, 'FR')), books]), 11055 + 1800)
+    const result = checkoutTaxOf(session({ amount_total: 11055 + 1800 }, [tax(1800, 9000, rate(20, 'FR')), books]), 11055 + 1800, '2026-06-01')
     // 9 000 at 20 %, 1 000 at 5,5 %, the last 1 000 of the 11 000 untaxed
     expect(result).toEqual({
       kind: 'ok',
@@ -49,19 +49,19 @@ describe('checkoutTaxOf', () => {
   })
 
   it('takes another member state’s VAT for the one-stop shop', () => {
-    const result = checkoutTaxOf(session({ customer_details: { address: { country: 'DE' } } }, [tax(1900, 10000, rate(19, 'DE'))]), 11900)
+    const result = checkoutTaxOf(session({ customer_details: { address: { country: 'DE' } } }, [tax(1900, 10000, rate(19, 'DE'))]), 11900, '2026-06-01')
     expect(result).toEqual({ kind: 'ok', session: 'cs_1', country: 'DE', totalCents: 11900, rates: [{ rateBp: 1900, baseCents: 10000, vatCents: 1900 }] })
   })
 
   it('books a zero tax at 0 % (reverse charge to a business of another member state, export)', () => {
-    const result = checkoutTaxOf(session({ amount_total: 10000 }, [tax(0, 10000, rate(19, 'DE'), 'reverse_charge')]), 10000)
+    const result = checkoutTaxOf(session({ amount_total: 10000 }, [tax(0, 10000, rate(19, 'DE'), 'reverse_charge')]), 10000, '2026-06-01')
     expect(result).toEqual({ kind: 'ok', session: 'cs_1', country: null, totalCents: 10000, rates: [{ rateBp: 0, baseCents: 10000, vatCents: 0 }] })
   })
 
   it('leaves to the rules a session that made an invoice, is not paid, or has no tax computed by Stripe', () => {
-    expect(checkoutTaxOf(session({ invoice: 'in_1' }), 12000)).toEqual({ kind: 'none', session: 'cs_1' })
-    expect(checkoutTaxOf(session({ payment_status: 'unpaid' }), 12000)).toEqual({ kind: 'none', session: 'cs_1' })
-    expect(checkoutTaxOf(session({ automatic_tax: { enabled: false }, amount_total: 10000 }, []), 10000)).toEqual({ kind: 'none', session: 'cs_1' })
+    expect(checkoutTaxOf(session({ invoice: 'in_1' }), 12000, '2026-06-01')).toEqual({ kind: 'none', session: 'cs_1' })
+    expect(checkoutTaxOf(session({ payment_status: 'unpaid' }), 12000, '2026-06-01')).toEqual({ kind: 'none', session: 'cs_1' })
+    expect(checkoutTaxOf(session({ automatic_tax: { enabled: false }, amount_total: 10000 }, []), 10000, '2026-06-01')).toEqual({ kind: 'none', session: 'cs_1' })
   })
 
   it.each([
@@ -72,7 +72,7 @@ describe('checkoutTaxOf', () => {
     ['a sales tax', session({}, [tax(888, 10000, rate(8.875, 'US', 'sales_tax'))]), 10888, 'sales_tax'],
     ['French VAT and another state’s', session({ amount_total: 11950 }, [tax(1000, 5000, rate(20, 'FR')), tax(950, 5000, rate(19, 'DE'))]), 11950, 'sur un paiement (DE et France)'],
   ])('refuses %s', (_, doc, paid, reason) => {
-    const result = checkoutTaxOf(doc, paid)
+    const result = checkoutTaxOf(doc, paid, '2026-06-01')
     expect(result.kind).toBe('refused')
     if (result.kind === 'refused') expect(result.reason).toContain(reason)
   })

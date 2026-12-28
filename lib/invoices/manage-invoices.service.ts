@@ -69,7 +69,7 @@ import { assertOutsideRunningSeries, loadNumberingSettings, lockInvoiceNumbers, 
 import { VAT_EXEMPTION_CODES, invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
 import { zeroRatedMention, zeroRatedOperationsOf } from './zero-rated'
 import { isFrenchVatRateOn, vatRateTerritoryWarning, vatTerritoryOf } from './vat-rates'
-import { foreignVatNote, isEuVatRate, isForeignVatCountry } from './foreign-vat'
+import { foreignVatNote, isEuVatRate, foreignVatCountriesOn } from './foreign-vat'
 import { intraEuDueDayOfMonth, REVERSE_CHARGE_KINDS, reverseChargeDefaultRateBp, reverseChargeNote, reverseChargeVatCents } from './reverse-charge'
 import { DEPOSIT_INVOICE_TYPE } from './posting-plan'
 import { ossThresholdOn } from './oss-threshold.service'
@@ -174,7 +174,6 @@ const invoiceFields = {
   foreignVatCountry: z
     .string({ error: 'État membre invalide' })
     .regex(/^[A-Z]{2}$/, { error: 'État membre invalide' })
-    .refine(isForeignVatCountry, { error: 'Choisissez un autre État de l’Union européenne que la France.' })
     .nullish(),
 }
 
@@ -227,12 +226,14 @@ function reverseChargeData(
 /**
  * The member state whose VAT a purchase bears (foreign-vat.ts), stored in
  * Invoice.vatCountry: a purchase only, not reverse charged, not a deposit
- * invoice. A sale keeps the column the one-stop shop import sets.
+ * invoice, of a member state on the day of the invoice. A sale keeps the
+ * column the one-stop shop import sets.
  */
-function foreignVatData(direction: InvoiceDirection, input: { reverseCharge?: string | null; typeCode?: string }, country: string | null): { vatCountry: string | null } {
+function foreignVatData(direction: InvoiceDirection, input: { reverseCharge?: string | null; typeCode?: string; issueDate: string }, country: string | null): { vatCountry: string | null } {
   if (!country) return { vatCountry: null }
   if (direction !== 'PURCHASE') throw new ValidationError('Seule une facture d’achat porte la TVA d’un autre État membre à se faire rembourser.')
-  if (!isForeignVatCountry(country)) throw new ValidationError('Choisissez un autre État de l’Union européenne que la France.')
+  // A member state on the day of the invoice (isVatMemberState); none before the first version of TUE art. 52 held
+  if (!foreignVatCountriesOn(input.issueDate).includes(country)) throw new ValidationError('Choisissez un autre État de l’Union européenne que la France.')
   if (input.reverseCharge) throw new ValidationError('Une facture portant la TVA d’un autre État membre n’est pas en autoliquidation : retirez l’une des deux.')
   if (input.typeCode === DEPOSIT_INVOICE_TYPE) throw new ValidationError('Kledg ne comptabilise pas une facture d’acompte portant la TVA d’un autre État membre.')
   return { vatCountry: country }
@@ -589,7 +590,7 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
   const zeroRatedBuyer =
     sale && row.lines.some((l) => l.vatRateBp === 0 && !l.vatExemption) ? await db.tiers.findFirst({ where: { id: row.tiers.id, companyId }, select: { vatNumber: true, address: { select: { country: true } } } }) : null
   const zeroRatedMentions = zeroRatedBuyer
-    ? zeroRatedOperationsOf({ lines: row.lines, tiers: { vatNumber: row.buyerVatNumber ?? zeroRatedBuyer.vatNumber, address: zeroRatedBuyer.address } }).flatMap((operation) => zeroRatedMention(operation, day) ?? [])
+    ? zeroRatedOperationsOf({ lines: row.lines, tiers: { vatNumber: row.buyerVatNumber ?? zeroRatedBuyer.vatNumber, address: zeroRatedBuyer.address } }, day).flatMap((operation) => zeroRatedMention(operation, day) ?? [])
     : []
   const foreignSupplier =
     withholdingInvoice !== null && establishedAbroad(supplierCountryOf({ country: withholdingInvoice.tiers.address?.country, vatNumber: withholdingInvoice.sellerVatNumber ?? withholdingInvoice.tiers.vatNumber }))

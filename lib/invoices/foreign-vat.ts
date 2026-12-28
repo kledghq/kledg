@@ -27,8 +27,9 @@ import * as Cgi_289_d from '@kledg/law/Cgi_289_d'
 import * as Cgian2_242_0_r from '@kledg/law/Cgian2_242_0_r'
 import * as Cgian2_242_0_t from '@kledg/law/Cgian2_242_0_t'
 import * as Cgian2_242_0_u from '@kledg/law/Cgian2_242_0_u'
+import * as Tue_52 from '@kledg/law/Tue_52'
 import { cents, date, isoDate, money, textInForce } from '@kledg/law/valeurs'
-import { isOssCountry, MAX_EU_VAT_RATE_BP } from './oss'
+import { isOssCountry, MAX_EU_VAT_RATE_BP, vatMemberStatesOn } from './oss'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { TextSource } from '@/lib/law/text-source'
@@ -88,8 +89,14 @@ export function euVatRefundClaimOn(input: { asOf: string; periodStart: string; v
   }
 }
 
-/** A member state whose VAT a French company claims back: any of the Union other than France. */
-export const isForeignVatCountry = isOssCountry
+/** A member state whose VAT a French company claims back on `asOf`: any of the law of VAT other than France (isVatMemberState). */
+export const isForeignVatCountry = (country: string | null | undefined, asOf: string): boolean => isOssCountry(country, asOf)
+
+/** The member states whose VAT a purchase of `asOf` may bear (isForeignVatCountry), by ISO code, for a form; none for a day that is not one or that @kledg/law holds no version of TUE art. 52 for. */
+export function foreignVatCountriesOn(asOf: string): string[] {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || !textInForce(Tue_52, asOf)) return []
+  return vatMemberStatesOn(asOf).filter((country) => country !== 'FR')
+}
 
 /** A rate of another member state: up to the highest in the Union. */
 export const isEuVatRate = (rateBp: number) => Number.isInteger(rateBp) && rateBp >= 0 && rateBp <= MAX_EU_VAT_RATE_BP

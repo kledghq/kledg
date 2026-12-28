@@ -61,7 +61,7 @@ function toStatementInvoice(invoice: LoadedSale): EuStatementInvoice {
   }
 }
 
-const isEuSale = (invoice: EuStatementInvoice) => invoice.vatCountry === null && supplierInOtherMemberState(invoice.customer) && invoice.lines.some((l) => l.vatRateBp === 0)
+const isEuSale = (invoice: EuStatementInvoice) => invoice.vatCountry === null && supplierInOtherMemberState(invoice.customer, invoice.issueDate) && invoice.lines.some((l) => l.vatRateBp === 0)
 
 async function companyFacts(companyId: string): Promise<EuStatementCompany> {
   const company = await prisma.company.findUnique({ where: { id: companyId }, select: { vatNumber: true, vatRegime: true } })
@@ -171,7 +171,7 @@ export async function loadForeignVatByYear(companyId: string, from: string): Pro
   })
   const byYear = new Map<number, number>()
   for (const p of purchases) {
-    if (p.vatCountry === null && !supplierInOtherMemberState({ vatNumber: p.tiers.vatNumber, country: p.tiers.address?.country })) continue
+    if (p.vatCountry === null && !supplierInOtherMemberState({ vatNumber: p.tiers.vatNumber, country: p.tiers.address?.country }, day(p.issueDate))) continue
     const year = p.issueDate.getUTCFullYear()
     byYear.set(year, (byYear.get(year) ?? 0) + (p.typeCode === '381' ? -1 : 1) * cents(p.totalVat))
   }
@@ -204,7 +204,7 @@ export async function loadEuPeriodFacts(companyId: string, start: string, end: s
   ])
   const invoices = sales.filter((s) => s.entry?.status === 'validated').map(toStatementInvoice).filter(isEuSale)
   const statements = euStatementsOf(invoices, company).statements.filter((s) => s.month >= start.slice(0, 7) && s.month <= end.slice(0, 7))
-  const euPurchases = purchases.filter((p) => p.entryId !== null && (p.vatCountry !== null || supplierInOtherMemberState({ vatNumber: p.tiers.vatNumber, country: p.tiers.address?.country })))
+  const euPurchases = purchases.filter((p) => p.entryId !== null && (p.vatCountry !== null || supplierInOtherMemberState({ vatNumber: p.tiers.vatNumber, country: p.tiers.address?.country }, day(p.issueDate))))
   const notSelfAssessed = euPurchases
     .filter((p) => p.reverseCharge === null && cents(p.totalVat) === 0 && p.typeCode !== '381' && cents(p.totalExclTax) > 0 && p.lines.every((l) => l.vatExemption === null))
     .map((p) => ({ number: p.number ?? 'sans numéro', supplier: p.tiers.name, day: day(p.issueDate), baseCents: cents(p.totalExclTax) }))
