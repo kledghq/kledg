@@ -45,7 +45,7 @@ export function eligibleToDividendAllowance(beneficiary: { kind: string; residen
       personnePhysiqueIn: beneficiary.kind === 'natural',
       domicileFiscalEnFranceIn: beneficiary.resident,
       revenusDeSourceFrancaiseIn: true,
-      // DOCTRINE: the dividends of a French company paid to a beneficiary domiciled outside France bear the retenue of art. 119 bis, 2 (withholdingOn, rules.ts); one Kledg records as exempt from it is a natural person exempted by a tax treaty (art. 119 ter is for legal persons), which leaves France no tax on them: read as discharged too, as the IFU puts every non-resident's dividends in BN and BP (notice 2561; BOI-RPPM-RCM-20-10-30-10 § 1 and 480)
+      // DOCTRINE: the dividends of a French company paid to a beneficiary domiciled outside France bear the retenue of art. 119 bis, 2 (withholdingOn, rules.ts); one Kledg records as exempt from it is a natural person exempted by a tax treaty (art. 119 ter is for legal persons), which leaves France no tax on them: read as discharged too, as the IFU puts every non-resident's dividends in BN and BP (notice 2561; BOI-RPPM-RCM-20-10-30-10 § 1 and 480); kept over the literal reading by the decision of 2026-12-29 (compliance/GAPS.md 292)
       revenusAyantSupporteLaRetenueIn: !beneficiary.resident,
       revenusEligiblesIn: true,
       optionBaremeIn: false,
