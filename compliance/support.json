@@ -174,21 +174,23 @@
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 202,
+     "rules": 205,
      "counts": {
-      "calls": 168,
+      "calls": 169,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 23,
+      "missing": 1,
+      "not-suited": 24,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-225"
+      ]
      }
     }
    },
@@ -432,39 +434,43 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 117,
+     "rules": 119,
      "counts": {
-      "calls": 109,
+      "calls": 110,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-133"
+      ]
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 221,
+     "rules": 224,
      "counts": {
-      "calls": 185,
+      "calls": 186,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-225"
+      ]
      }
     }
    },
@@ -852,39 +858,43 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 117,
+     "rules": 119,
      "counts": {
-      "calls": 109,
+      "calls": 110,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-133"
+      ]
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 221,
+     "rules": 224,
      "counts": {
-      "calls": 185,
+      "calls": 186,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-225"
+      ]
      }
     }
    },
@@ -1279,39 +1289,43 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 131,
+     "rules": 133,
      "counts": {
-      "calls": 123,
+      "calls": 124,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-133"
+      ]
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 221,
+     "rules": 224,
      "counts": {
-      "calls": 185,
+      "calls": 186,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-225"
+      ]
      }
     }
    },
@@ -1706,39 +1720,43 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 131,
+     "rules": 133,
      "counts": {
-      "calls": 123,
+      "calls": 124,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-133"
+      ]
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 221,
+     "rules": 224,
      "counts": {
-      "calls": 185,
+      "calls": 186,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-225"
+      ]
      }
     }
    },
@@ -2133,39 +2151,43 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 128,
+     "rules": 130,
      "counts": {
-      "calls": 120,
+      "calls": 121,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-133"
+      ]
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 216,
+     "rules": 219,
      "counts": {
-      "calls": 180,
+      "calls": 181,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-225"
+      ]
      }
     }
    },
@@ -2532,39 +2554,43 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 117,
+     "rules": 119,
      "counts": {
-      "calls": 109,
+      "calls": 110,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-133"
+      ]
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 221,
+     "rules": 224,
      "counts": {
-      "calls": 185,
+      "calls": 186,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-225"
+      ]
      }
     }
    },
@@ -2960,39 +2986,43 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 131,
+     "rules": 133,
      "counts": {
-      "calls": 123,
+      "calls": 124,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-133"
+      ]
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 221,
+     "rules": 224,
      "counts": {
-      "calls": 185,
+      "calls": 186,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-225"
+      ]
      }
     }
    },
@@ -3385,39 +3415,43 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 117,
+     "rules": 119,
      "counts": {
-      "calls": 109,
+      "calls": 110,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-133"
+      ]
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 221,
+     "rules": 224,
      "counts": {
-      "calls": 185,
+      "calls": 186,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-225"
+      ]
      }
     }
    },
@@ -3811,39 +3845,43 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 128,
+     "rules": 130,
      "counts": {
-      "calls": 120,
+      "calls": 121,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-133"
+      ]
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 216,
+     "rules": 219,
      "counts": {
-      "calls": 180,
+      "calls": 181,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-225"
+      ]
      }
     }
    },
@@ -4193,39 +4231,43 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 131,
+     "rules": 133,
      "counts": {
-      "calls": 123,
+      "calls": 124,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-133"
+      ]
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 221,
+     "rules": 224,
      "counts": {
-      "calls": 185,
+      "calls": 186,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-225"
+      ]
      }
     }
    },
@@ -4605,39 +4647,43 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 128,
+     "rules": 130,
      "counts": {
-      "calls": 120,
+      "calls": 121,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-133"
+      ]
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 216,
+     "rules": 219,
      "counts": {
-      "calls": 180,
+      "calls": 181,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-225"
+      ]
      }
     }
    },
@@ -4992,39 +5038,43 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 128,
+     "rules": 130,
      "counts": {
-      "calls": 120,
+      "calls": 121,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-133"
+      ]
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 216,
+     "rules": 219,
      "counts": {
-      "calls": 180,
+      "calls": 181,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-225"
+      ]
      }
     }
    },
@@ -5381,39 +5431,43 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 131,
+     "rules": 133,
      "counts": {
-      "calls": 123,
+      "calls": 124,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-133"
+      ]
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 221,
+     "rules": 224,
      "counts": {
-      "calls": 185,
+      "calls": 186,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-225"
+      ]
      }
     }
    },
@@ -5807,39 +5861,43 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 128,
+     "rules": 130,
      "counts": {
-      "calls": 120,
+      "calls": 121,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-133"
+      ]
      }
     },
     "vat": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
-     "rules": 216,
+     "rules": 219,
      "counts": {
-      "calls": 180,
+      "calls": 181,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
-      "not-suited": 25,
+      "missing": 1,
+      "not-suited": 26,
       "no-rule": 11
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "VAT-225"
+      ]
      }
     }
    },

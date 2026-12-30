@@ -12,21 +12,21 @@ overstates what the profile needs.
 
 | Profile | Status | accounting | company-law | corporate-tax | fec | forms | local-taxes | other | payroll | vat |
 |---|---|---|---|---|---|---|---|---|---|---|
-| SASU at IS, simple | target | ✅ 201/201 | ✅ 92/92 | ✅ 141/141 | ✅ 67/67 | ✅ 106/106 | ✅ 51/51 | ✅ 45/45 | ✅ 70/70 | ✅ 202/202 |
-| SASU at IS | next | ✅ 201/201 | ✅ 95/95 | ✅ 169/169 | ✅ 67/67 | ✅ 119/119 | ✅ 73/73 | ✅ 75/75 | ✅ 117/117 | ✅ 221/221 |
-| SAS at IS | next | ✅ 201/201 | ✅ 95/95 | ✅ 169/169 | ✅ 67/67 | ✅ 119/119 | ✅ 73/73 | ✅ 75/75 | ✅ 117/117 | ✅ 221/221 |
-| SARL at IS | next | ✅ 201/201 | 🟡 92/95 | ✅ 169/169 | ✅ 67/67 | 🟡 119/120 | ✅ 73/73 | ✅ 75/75 | ✅ 131/131 | ✅ 221/221 |
-| EURL at IS (option, or a legal-person associé) | next | ✅ 201/201 | ✅ 79/79 | ✅ 169/169 | ✅ 67/67 | 🟡 119/120 | ✅ 73/73 | ✅ 75/75 | ✅ 131/131 | ✅ 221/221 |
-| EURL at IR (sole natural-person associé, CGI 8, 4°) | later | ✅ 199/199 | ✅ 79/79 | ✅ 53/53 | ✅ 67/67 | 🟡 94/95 | ✅ 51/51 | ✅ 39/39 | ✅ 128/128 | ✅ 216/216 |
-| SA at IS | later | ✅ 201/201 | 🟡 88/89 | ✅ 169/169 | ✅ 67/67 | ✅ 119/119 | ✅ 73/73 | ✅ 75/75 | ✅ 117/117 | ✅ 221/221 |
-| SELARL at IS | later | ✅ 201/201 | 🟡 92/95 | ✅ 169/169 | ✅ 67/67 | 🟡 119/120 | ✅ 73/73 | ✅ 75/75 | ✅ 131/131 | ✅ 221/221 |
-| SELAS at IS | later | ✅ 201/201 | ✅ 95/95 | ✅ 169/169 | ✅ 67/67 | ✅ 119/119 | ✅ 73/73 | ✅ 75/75 | ✅ 117/117 | ✅ 221/221 |
-| SCI at IR | later | ✅ 199/199 | 🟡 50/51 | ✅ 53/53 | ✅ 67/67 | 🟡 90/91 | ✅ 51/51 | ✅ 39/39 | ✅ 128/128 | ✅ 216/216 |
-| SCI at IS (option) | later | ✅ 201/201 | 🟡 50/51 | ✅ 169/169 | ✅ 67/67 | 🟡 115/116 | ✅ 73/73 | ✅ 75/75 | ✅ 131/131 | ✅ 221/221 |
-| SNC at IR | later | ✅ 199/199 | ✅ 61/61 | ✅ 53/53 | ✅ 67/67 | 🟡 90/91 | ✅ 51/51 | ✅ 39/39 | ✅ 128/128 | ✅ 216/216 |
-| SCS at IR | later | ✅ 199/199 | ✅ 61/61 | ✅ 53/53 | ✅ 67/67 | 🟡 90/91 | ✅ 51/51 | ✅ 39/39 | ✅ 128/128 | ✅ 216/216 |
-| SCA at IS | later | ✅ 201/201 | 🟡 88/89 | ✅ 169/169 | ✅ 67/67 | 🟡 119/120 | ✅ 73/73 | ✅ 75/75 | ✅ 131/131 | ✅ 221/221 |
-| Individual entrepreneur at IR | later | ✅ 199/199 | ✅ 24/24 | ✅ 53/53 | ✅ 67/67 | 🟡 90/91 | ✅ 52/52 | ✅ 39/39 | ✅ 128/128 | ✅ 216/216 |
+| SASU at IS, simple | target | ✅ 201/201 | ✅ 92/92 | ✅ 141/141 | ✅ 67/67 | ✅ 106/106 | ✅ 51/51 | ✅ 45/45 | ✅ 70/70 | 🔴 204/205 |
+| SASU at IS | next | ✅ 201/201 | ✅ 95/95 | ✅ 169/169 | ✅ 67/67 | ✅ 119/119 | ✅ 73/73 | ✅ 75/75 | 🔴 118/119 | 🔴 223/224 |
+| SAS at IS | next | ✅ 201/201 | ✅ 95/95 | ✅ 169/169 | ✅ 67/67 | ✅ 119/119 | ✅ 73/73 | ✅ 75/75 | 🔴 118/119 | 🔴 223/224 |
+| SARL at IS | next | ✅ 201/201 | 🟡 92/95 | ✅ 169/169 | ✅ 67/67 | 🟡 119/120 | ✅ 73/73 | ✅ 75/75 | 🔴 132/133 | 🔴 223/224 |
+| EURL at IS (option, or a legal-person associé) | next | ✅ 201/201 | ✅ 79/79 | ✅ 169/169 | ✅ 67/67 | 🟡 119/120 | ✅ 73/73 | ✅ 75/75 | 🔴 132/133 | 🔴 223/224 |
+| EURL at IR (sole natural-person associé, CGI 8, 4°) | later | ✅ 199/199 | ✅ 79/79 | ✅ 53/53 | ✅ 67/67 | 🟡 94/95 | ✅ 51/51 | ✅ 39/39 | 🔴 129/130 | 🔴 218/219 |
+| SA at IS | later | ✅ 201/201 | 🟡 88/89 | ✅ 169/169 | ✅ 67/67 | ✅ 119/119 | ✅ 73/73 | ✅ 75/75 | 🔴 118/119 | 🔴 223/224 |
+| SELARL at IS | later | ✅ 201/201 | 🟡 92/95 | ✅ 169/169 | ✅ 67/67 | 🟡 119/120 | ✅ 73/73 | ✅ 75/75 | 🔴 132/133 | 🔴 223/224 |
+| SELAS at IS | later | ✅ 201/201 | ✅ 95/95 | ✅ 169/169 | ✅ 67/67 | ✅ 119/119 | ✅ 73/73 | ✅ 75/75 | 🔴 118/119 | 🔴 223/224 |
+| SCI at IR | later | ✅ 199/199 | 🟡 50/51 | ✅ 53/53 | ✅ 67/67 | 🟡 90/91 | ✅ 51/51 | ✅ 39/39 | 🔴 129/130 | 🔴 218/219 |
+| SCI at IS (option) | later | ✅ 201/201 | 🟡 50/51 | ✅ 169/169 | ✅ 67/67 | 🟡 115/116 | ✅ 73/73 | ✅ 75/75 | 🔴 132/133 | 🔴 223/224 |
+| SNC at IR | later | ✅ 199/199 | ✅ 61/61 | ✅ 53/53 | ✅ 67/67 | 🟡 90/91 | ✅ 51/51 | ✅ 39/39 | 🔴 129/130 | 🔴 218/219 |
+| SCS at IR | later | ✅ 199/199 | ✅ 61/61 | ✅ 53/53 | ✅ 67/67 | 🟡 90/91 | ✅ 51/51 | ✅ 39/39 | 🔴 129/130 | 🔴 218/219 |
+| SCA at IS | later | ✅ 201/201 | 🟡 88/89 | ✅ 169/169 | ✅ 67/67 | 🟡 119/120 | ✅ 73/73 | ✅ 75/75 | 🔴 132/133 | 🔴 223/224 |
+| Individual entrepreneur at IR | later | ✅ 199/199 | ✅ 24/24 | ✅ 53/53 | ✅ 67/67 | 🟡 90/91 | ✅ 52/52 | ✅ 39/39 | 🔴 129/130 | 🔴 218/219 |
 
 ## Obligations by profile
 
@@ -3402,65 +3402,90 @@ Cases: president-paid, dividends, loans, freelancers, vehicles, office-or-domici
 
 ### SASU at IS, simple
 
-- none
+- vat: missing: VAT-225
 
 ### SASU at IS
 
-- none
+- payroll: missing: PAY-133
+- vat: missing: VAT-225
 
 ### SAS at IS
 
-- none
+- payroll: missing: PAY-133
+- vat: missing: VAT-225
 
 ### SARL at IS
 
 - company-law: partial: CO-006, CO-058, CO-063
 - forms: partial: FRM-123
+- payroll: missing: PAY-133
+- vat: missing: VAT-225
 
 ### EURL at IS (option, or a legal-person associé)
 
 - forms: partial: FRM-123
+- payroll: missing: PAY-133
+- vat: missing: VAT-225
 
 ### EURL at IR (sole natural-person associé, CGI 8, 4°)
 
 - forms: partial: FRM-123
+- payroll: missing: PAY-133
+- vat: missing: VAT-225
 
 ### SA at IS
 
 - company-law: partial: CO-058
+- payroll: missing: PAY-133
+- vat: missing: VAT-225
 
 ### SELARL at IS
 
 - company-law: partial: CO-006, CO-058, CO-063
 - forms: partial: FRM-123
+- payroll: missing: PAY-133
+- vat: missing: VAT-225
 
 ### SELAS at IS
 
-- none
+- payroll: missing: PAY-133
+- vat: missing: VAT-225
 
 ### SCI at IR
 
 - company-law: partial: CO-058
 - forms: partial: FRM-123
+- payroll: missing: PAY-133
+- vat: missing: VAT-225
 
 ### SCI at IS (option)
 
 - company-law: partial: CO-058
 - forms: partial: FRM-123
+- payroll: missing: PAY-133
+- vat: missing: VAT-225
 
 ### SNC at IR
 
 - forms: partial: FRM-123
+- payroll: missing: PAY-133
+- vat: missing: VAT-225
 
 ### SCS at IR
 
 - forms: partial: FRM-123
+- payroll: missing: PAY-133
+- vat: missing: VAT-225
 
 ### SCA at IS
 
 - company-law: partial: CO-058
 - forms: partial: FRM-123
+- payroll: missing: PAY-133
+- vat: missing: VAT-225
 
 ### Individual entrepreneur at IR
 
 - forms: partial: FRM-123
+- payroll: missing: PAY-133
+- vat: missing: VAT-225

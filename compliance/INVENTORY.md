@@ -18,20 +18,20 @@ fails when a `calls` row's file no longer imports the function named.
 - **not-suited**: doctrine that cannot be quoted, or a judgment call.
 - **no-rule**: a product choice or a UI limit that looks like a legal value.
 
-**1184 rules: 1001 call `@kledg/law`.**
+**1189 rules: 1003 call `@kledg/law`.**
 
 | Domain | Calls @kledg/law | Partly calls | @kledg/law has it, unused | Missing in @kledg/law | Not suited | No rule | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Accounting (PCG)](#accounting-pcg) | 152 | 0 | 0 | 0 | 31 | 20 | 203 |
 | [Bookkeeping and FEC](#bookkeeping-and-fec) | 52 | 0 | 0 | 0 | 9 | 6 | 67 |
-| [VAT](#vat) | 185 | 0 | 0 | 0 | 25 | 11 | 221 |
+| [VAT](#vat) | 186 | 0 | 0 | 1 | 26 | 11 | 224 |
 | [Corporate tax](#corporate-tax) | 152 | 0 | 0 | 0 | 18 | 3 | 173 |
 | [Local taxes](#local-taxes) | 67 | 0 | 0 | 0 | 6 | 1 | 74 |
 | [Forms](#forms) | 101 | 1 | 0 | 0 | 13 | 5 | 120 |
 | [Company law](#company-law) | 109 | 3 | 0 | 0 | 4 | 4 | 120 |
-| [Remuneration and payroll](#remuneration-and-payroll) | 123 | 0 | 0 | 0 | 5 | 3 | 131 |
+| [Remuneration and payroll](#remuneration-and-payroll) | 124 | 0 | 0 | 1 | 5 | 3 | 133 |
 | [Other](#other) | 60 | 0 | 0 | 0 | 11 | 4 | 75 |
-| **Total** | **1001** | **4** | **0** | **0** | **122** | **57** | **1184** |
+| **Total** | **1003** | **4** | **0** | **2** | **123** | **57** | **1189** |
 
 ## Differences from the text
 
@@ -559,6 +559,9 @@ Where Kledg's value or logic differs from the text in force ("suspect": not sett
 | VAT-221 | `components/features/companies/tax-regime-history.tsx:192` `GROUNDS / provisionOn` | Provision and invoice mention of a ground of exemption: teaching, private lessons, care, exports, intra-EU supplies; CGI until 2026, CIBS from 2027 | CGI art. 261, 4, 1° and 4°, 262, I, 262 ter, I; CIBS art. L213-13, L213-14, L213-87, L213-88, L213-89, L213-91, L213-98 | calls | `Ordonnance_2025_1247_49.exonerationDuMotif` | PRODUCT: picking a ground says the company meets its conditions; the export and intra-EU supply are the typical case (seller carries the goods, customer identified abroad) |
 | VAT-222 | `components/features/companies/tax-regime-history.tsx:204` `vatExemptReasons (hospitalisation)` | Hospitalisation and care in a health establishment exempt from VAT | CGI art. 261, 4, 1° bis; CIBS art. L213-96 | calls | `Ordonnance_2025_1247_49.exonerationDuMotif` | motif SoinsEnEtablissementDeSante (private establishment holding the authorisation, therapeutic aim: PRODUCT, picking the ground says so); provision CGI 261, 4, 1° bis until 2026, CIBS L213-96, 1° from 2027 |
 | VAT-223 | `components/features/companies/tax-regime-history.tsx:141` `vatExemptReasons (non-profit)` | Non-profit organisations exempt from VAT | CGI art. 261, 7 | not-suited |  | PRODUCT: a SASU shares its profits and cannot meet the disinterested management; kept as a stored reason with no provision |
+| VAT-224 | `lib/e-invoicing/validate.ts:102` `validateOutbound (FR-MENTION-PMT, PMD, AAB)` | An e-invoice to a professional customer carries the fixed recovery indemnity, the late payment penalties and the discount terms | C. com. art. L441-9, I | calls | `Ccom_l441_9.mentionsDeReglement` | which of the three mentions are due on the issue day; the BT and notes they go in are EN 16931's |
+| VAT-225 | `lib/e-invoicing/load-e-invoicing.service.ts:52` `loadEInvoicing (revenueCents)` | The revenue of a fiscal year other than twelve months is brought to twelve months for the size category of the reform | Décret n° 2008-1354, art. 2 ("calculées sur une base annuelle") | missing |  | Decret_2008_1354_3.categorieDEntreprise takes the annual revenue as input; article 2 (annual basis, last fiscal year closed) is to write |
+| VAT-226 | `lib/e-invoicing/lifecycle.ts:70` `derivedReceipts` | A payment of an invoice is split over its services by rate in proportion of their amounts with VAT, the goods part dropped | CGI ann. II art. 242 nonies P, I, 3° and 4° | not-suited | `Cgian2_242_nonies_p.donneesDePaiement` | the text asks the amount received by rate and sets no split: the proportional split is Kledg's reading |
 
 ## Corporate tax
 
@@ -1202,6 +1205,8 @@ Where Kledg's value or logic differs from the text in force ("suspect": not sett
 | PAY-129 | `lib/payroll/collective-agreement.ts:17` `computePayslip` | Notice period of the collective agreement on dismissal or resignation (IDCC 1486: ETAM 1 or 2 months, IC 3 months) | IDCC 1486, CCN 1987 art. 15, CCN 2021 art. 4.2 (not cited) | calls | `Idcc1486_ccn_4_2.dureeDuPreavisDuJour` | called for IDCC 1486, 1979 and 2216 from the payslip and end of contract |
 | PAY-130 | `lib/payroll/collective-agreement.ts:15` `computePayslip` | Conventional dismissal indemnity compared with the legal one, the higher applying (IDCC 1486) | IDCC 1486, CCN 1987 art. 18 and 19, CCN 2021 art. 4.5; C. trav. art. L1234-9, R1234-2, R1234-4 (not cited) | calls | `Idcc1486_ccn_4_5.indemniteDuJour` | called for IDCC 1486, 1979 and 2216 from the payslip and end of contract |
 | PAY-131 | `lib/payroll/collective-agreement.ts:18` `computePayslip` | Yearly pay floor of the IDCC 1486 working-time arrangements: réalisation de missions (115 % of the minimum and the plafond de la sécurité sociale), forfait annuel en jours (120 %, 122 % at position 2.3) | IDCC 1486, accord du 22 juin 1999, chap. II, art. 3 and 4.4 (not cited) | calls | `Idcc1486_duree_travail_3_1.plancherDuJour`, `Idcc1486_duree_travail_4_4.plancherForfaitJours` | called for IDCC 1486, 1979 and 2216 from the payslip and end of contract |
+| PAY-132 | `lib/payroll/headcount.service.ts:97` `firstHireOf` | The headcount on the last day of the month of the first hire counts each employee present for its working time | CSS art. L130-1, I; R130-1, II | calls | `Securite_sociale_r130_1.partDuSalarie` | each present employee's part of a whole month; counting the working time on the last day is a reading of L130-1, I |
+| PAY-133 | `lib/payroll/annual/annual.service.ts:62` `equityOf` | Capitaux propres of the special participation reserve: capital, premiums, reserves, report à nouveau and provisions réglementées (accounts 10 except 109, 11, 14) | C. trav. art. D3324-4 | missing |  | Travail_l3324_1.reserveSpeciale takes the capitaux propres as input; D3324-4 (what they hold, read on the PCG accounts) is to write |
 
 ## Other
 
