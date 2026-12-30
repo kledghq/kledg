@@ -317,7 +317,7 @@ const INVOICE_DATA: Record<Cgian441septiesD.Donnee['tag'], { id: string; label: 
   SirenClient: { id: 'buyerSiren', label: "Numéro d'identification mentionné au premier alinéa de l'article R. 123-221 du code de commerce (SIREN)-client" },
   TvaClient: { id: 'buyerVatNumber', label: "Numéro individuel d'identification prévu à l'article 286 ter du code général des impôts (n° TVA intracommunautaire)-client" },
   PaysClient: { id: 'buyerCountry', label: 'Pays-client' },
-  CategorieDeLOperation: { id: 'operationCategory', label: "Mention catégorie de l'opération : livraison de biens (LB)/ prestation de services (PS)/ double (LBPS)" },
+  CategorieDeLOperation: { id: 'operationCategory', label: "Mention catégorie de l'opération : livraison de biens (LB)/ prestation de services (PS)/ double (LBPS)" },
   DateDEmission: { id: 'issueDate', label: "Date d'émission de la facture" },
   NumeroUnique: { id: 'invoiceNumber', label: 'Numéro unique de la facture' },
   NumeroDeLaFactureRectifiee: { id: 'correctedInvoiceNumber', label: "Numéro de la facture rectifiée en cas d'émission d'une facture rectificative" },
@@ -404,12 +404,12 @@ export const EN16931_SPECIFICATION_ID = 'urn:cen.eu:en16931:2017'
 const FORMATS: Record<Cgian441septiesC.FormatDeFacture['tag'], { id: EInvoiceFormat; label: string }> = {
   Cii: { id: 'cii', label: '« Cross Industry Invoice » CII (UN/CEFACT)' },
   Ubl: { id: 'ubl', label: '« Universal Business Language » (UBL)' },
-  MixteCii16bEtPdfA3: { id: 'mixed-cii16b-pdfa3', label: 'Format mixte : XML CII16b et PDF/A3' },
+  MixteCii16bEtPdfA3: { id: 'mixed-cii16b-pdfa3', label: 'Format mixte : XML CII16b et PDF/A3' },
   CiiProfilEn16931: { id: 'cii-en16931', label: 'Profil EN16931 en CII (norme XP Z12-012)' },
   CiiProfilExtendedCtcFr: { id: 'cii-extended-ctc-fr', label: 'Profil EXTENDED-CTC-FR en CII (norme XP Z12-012)' },
   UblProfilEn16931: { id: 'ubl-en16931', label: 'Profil EN16931 en UBL (norme XP Z12-012)' },
   UblProfilExtendedCtcFr: { id: 'ubl-extended-ctc-fr', label: 'Profil EXTENDED-CTC-FR en UBL (norme XP Z12-012)' },
-  MixteCiiEtPdfA3: { id: 'mixed-cii-pdfa3', label: 'Format mixte : XML CII au profil EN16931 ou EXTENDED-CTC-FR, et PDF/A3' },
+  MixteCiiEtPdfA3: { id: 'mixed-cii-pdfa3', label: 'Format mixte : XML CII au profil EN16931 ou EXTENDED-CTC-FR, et PDF/A3' },
 }
 
 /** The formats of CGI ann. IV art. 41 septies C Kledg writes: CII and UBL at the EN 16931 profile, and Factur-X (the mixed format, a PDF/A-3 carrying the CII). */

@@ -63,4 +63,4 @@ export function contractKindOf(kind: string): ContractKind {
 }
 
 /** Why a mandat social cannot be paid in this company. */
-export const OFFICER_FORMS = 'La paie d’un mandataire social couvre le président d’une SAS, SASU ou SELAS et les dirigeants d’une SA : indiquez une de ces formes juridiques dans les réglages de la société.'
+export const OFFICER_FORMS = 'La paie d’un mandataire social couvre le président d’une SAS, SASU ou SELAS et les dirigeants d’une SA : indiquez une de ces formes juridiques dans les réglages de la société.'

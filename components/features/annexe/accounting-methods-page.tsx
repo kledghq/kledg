@@ -73,9 +73,9 @@ function treatmentHelp(): string {
   const afterTax = method.application.tag === 'Retrospective' && cents(method.impactApresImpot) !== 100 ? ', après impôt' : ''
   const significant = PRESENTATION_LABELS[error.presentation.tag]
   return (
-    `Changement de méthode : ${IMPUTATION_LABELS[method.imputation.tag]}${afterTax}, sauf règle fiscale qui l'impose ${IMPUTATION_LABELS[taxRule.imputation.tag]} ; ${applicationOf(notComputable.application.tag === 'Prospective')} s'il ne peut être calculé objectivement (PCG art. 122-3). ` +
-    `Changement d'estimation : ${applicationOf(estimate.prospectif)}, ${estimate.incidenceDansLesComptesDeLExercice ? CURRENT_AND_FUTURE_YEARS : ''} (art. 122-5). ` +
-    `Correction d'erreur : ${COMPTABILISATION_LABELS[error.comptabilisation.tag]}${significant ? `, ${significant} si elle est significative` : ''}, ou ${COMPTABILISATION_LABELS[equityError.comptabilisation.tag]} si elle corrige une écriture imputée sur les capitaux propres (art. 122-6).`
+    `Changement de méthode : ${IMPUTATION_LABELS[method.imputation.tag]}${afterTax}, sauf règle fiscale qui l'impose ${IMPUTATION_LABELS[taxRule.imputation.tag]} ; ${applicationOf(notComputable.application.tag === 'Prospective')} s'il ne peut être calculé objectivement (PCG art. 122-3). ` +
+    `Changement d'estimation : ${applicationOf(estimate.prospectif)}, ${estimate.incidenceDansLesComptesDeLExercice ? CURRENT_AND_FUTURE_YEARS : ''} (art. 122-5). ` +
+    `Correction d'erreur : ${COMPTABILISATION_LABELS[error.comptabilisation.tag]}${significant ? `, ${significant} si elle est significative` : ''}, ou ${COMPTABILISATION_LABELS[equityError.comptabilisation.tag]} si elle corrige une écriture imputée sur les capitaux propres (art. 122-6).`
   )
 }
 

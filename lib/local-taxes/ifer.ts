@@ -203,7 +203,7 @@ export function iferYear(input: { year: number; installations: IferInstallationR
   if (installations.length === 0) return empty
   const yearEnd = `${year}-12-31`
   const law = iferLaws(installations, yearEnd)
-  if (!law) return { ...empty, notices: [`L’IFER de ${year} n’est pas calculée : la loi ne fournit les tarifs qu’à partir de 2017 (CGI, art. 1519 D à 1519 H). Reportez-vous à votre avis de CFE.`] }
+  if (!law) return { ...empty, notices: [`L’IFER de ${year} n’est pas calculée : la loi ne fournit les tarifs qu’à partir de 2017 (CGI, art. 1519 D à 1519 H). Reportez-vous à votre avis de CFE.`] }
   const lines = law.lines.map((l, index): IferLineView => {
     const i = installations[index]
     return { id: i.id, label: i.label || IFER_KIND_LABELS[i.kind], kind: i.kind, subject: l.subject, tariffYear: l.tariffYear, tariffCents: l.tariffCents, tariffUnit: unitOf(i.kind), reducedTariff: l.reducedTariff, amountCents: l.amountCents }

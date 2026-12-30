@@ -82,7 +82,7 @@ function b2bServiceInFrance(asOf: string): boolean | null {
 export function reverseChargeArticles(asOf: string = new Date().toISOString().slice(0, 10)): string {
   const articles = serviceReverseChargeArticles(asOf)
   if (!articles) throw new Error(`Kledg ne connaît pas le redevable de la TVA d’un service acheté hors de France le ${asOf}.`)
-  return articles.join(' ; ')
+  return articles.join(' ; ')
 }
 
 /** A rate in percent the French way, for the copy of the templates: 20, 5,5, 2,1, 1,05. */

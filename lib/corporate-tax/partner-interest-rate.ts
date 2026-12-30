@@ -95,7 +95,7 @@ const TMP_AVIS: ReadonlyArray<readonly [string, TmpModule]> = [
 ]
 
 // Doctrine, not a text of @kledg/law: the weighting by month the administration applies
-const BOFIP_LIMIT_RATE: TextSource = { label: 'BOI-BIC-CHG-50-50-30, § 60 à 110 (doctrine : pondération par mois)', url: 'https://bofip.impots.gouv.fr/bofip/5505-PGP.html' }
+const BOFIP_LIMIT_RATE: TextSource = { label: 'BOI-BIC-CHG-50-50-30, § 60 à 110 (doctrine : pondération par mois)', url: 'https://bofip.impots.gouv.fr/bofip/5505-PGP.html' }
 
 const MONTHS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
 

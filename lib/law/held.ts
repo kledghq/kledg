@@ -9,7 +9,7 @@ import { textInForce, type Versioned } from '@kledg/law/valeurs'
 
 export class LawNotHeldError extends Error {
   constructor(what: string, asOf: string) {
-    super(`Kledg ne connaît pas ${what} en vigueur le ${asOf} : @kledg/law n’en tient pas de version à cette date.`)
+    super(`Kledg ne connaît pas ${what} en vigueur le ${asOf} : @kledg/law n’en tient pas de version à cette date.`)
     this.name = 'LawNotHeldError'
   }
 }

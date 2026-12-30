@@ -422,7 +422,7 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
         taxCents: cents(fleetTax.taxe),
         sources: textSources(asOf, [['CIBS, art. L421-132-2', Cibs_l421_132_2], ['CIBS, art. L421-132-3', Cibs_l421_132_3], ['CIBS, art. L421-132-4', Cibs_l421_132_4], ['CIBS, art. L421-132-5', Cibs_l421_132_5], ['CIBS, art. L421-132-6', Cibs_l421_132_6]]),
       }
-      if (!law) notice(`Taxe incitative des flottes ${fleetYear} : @kledg/law ne tient pas de version des articles L421-132-2 et suivants du CIBS pour cette année.`)
+      if (!law) notice(`Taxe incitative des flottes ${fleetYear} : @kledg/law ne tient pas de version des articles L421-132-2 et suivants du CIBS pour cette année.`)
       else {
         cite([...threshold.sources, ...law.sources, ...lowEmissionSources])
         const declaration = f.vehicleDeclaration(fleetYear)

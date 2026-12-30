@@ -88,7 +88,7 @@ export function minimumWage(asOf: string, mayotte = false): MinimumWage | null {
   const r = Travail_l3242_1.salaireMinimumDuJour({ dateAppreciationIn: date(asOf), mayotteIn: mayotte })
   if (!r.applicable) return null
   const t = SMIC_TEXTS.find((x) => x.tag === r.texteDuSmic.tag)
-  if (!t) throw new Error(`Texte du SMIC inconnu de Kledg : ${r.texteDuSmic.tag}`)
+  if (!t) throw new Error(`Texte du SMIC inconnu de Kledg : ${r.texteDuSmic.tag}`)
   const sources = [sourceOf(t.label, t.module)]
   if (r.mensuelConnu) sources.push(textSource('Code du travail, art. L3242-1', Travail_l3242_1, asOf))
   return {

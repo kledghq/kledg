@@ -620,7 +620,7 @@ export function realEstateYear(year: number, premises: RealEstatePremises[], com
     })
     const declaredBefore = dwellings.every((p) => declaredOn(p) !== null && (declaredOn(p) as string) < jan1)
     const june30 = `${year}-06-30`
-    if (!textInForce(Cgi_1418, june30)) notice(`Kledg ne dit pas si la déclaration d’occupation des logements ${year} est due : @kledg/law ne tient pas de version de l’article 1418 du CGI à cette date.`)
+    if (!textInForce(Cgi_1418, june30)) notice(`Kledg ne dit pas si la déclaration d’occupation des logements ${year} est due : @kledg/law ne tient pas de version de l’article 1418 du CGI à cette date.`)
     else {
       const declaration = Cgi_1418.declaration({ dateAppreciationIn: date(june30), proprietaireDeLocauxDHabitationIn: true, declarationAnterieureIn: declaredBefore, changementDepuisDerniereDeclarationIn: pending.length > 0, miseAJourDelegueeIn: false })
       // The fine of CGI art. 1770 terdecies on the failures of `asOf`: per local not declared, and in all

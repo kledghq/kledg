@@ -439,7 +439,7 @@ interface Rule {
   sources: TextSource[]
 }
 
-const unknownRule = (what: string, day: string) => new ConflictError(`Kledg ne connaît pas la règle ${what} au ${day} : la paie de ce mois ne peut pas être calculée.`)
+const unknownRule = (what: string, day: string) => new ConflictError(`Kledg ne connaît pas la règle ${what} au ${day} : la paie de ce mois ne peut pas être calculée.`)
 
 /** The result of a rule, or a French error naming what @kledg/law does not hold on `day`. */
 function need<T>(result: T | null, what: string, day: string): T {

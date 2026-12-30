@@ -184,7 +184,7 @@ function convocationOf(form: 'SARL' | 'SA' | 'SCI', asOf: string): NonNullable<A
   const docDays = daysBetween(isoDate(docs.dernierJourDEnvoi), asOf)
   return {
     minDays,
-    how: `Lettre recommandée au moins ${daysWord(minDays)} jours avant l'assemblée, avec l'ordre du jour ; le texte des résolutions et les documents sont adressés ${docDays === minDays ? 'dans le même délai' : `${daysWord(docDays)} jours au moins avant l'assemblée`}.`,
+    how: `Lettre recommandée au moins ${daysWord(minDays)} jours avant l'assemblée, avec l'ordre du jour ; le texte des résolutions et les documents sont adressés ${docDays === minDays ? 'dans le même délai' : `${daysWord(docDays)} jours au moins avant l'assemblée`}.`,
     sources,
   }
 }

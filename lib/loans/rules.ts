@@ -134,7 +134,7 @@ function dispenseOf(kind: LoanKind, principalCents: number, concludedOn: string)
 /** Whether a contract of `kind` concluded on `asOf` is dispensed whoever the amount (ann. IV art. 23 L, 4°), with the reason shown. */
 export function exemptKind(kind: LoanKind, asOf: string): { exempt: boolean; reason: string | null } {
   if (!dispenseOf(kind, 0, asOf).dispenseParLaNature) return { exempt: false, reason: null }
-  return { exempt: true, reason: 'Prêt d’un établissement de crédit : dispensé de déclaration (CGI, annexe IV, art. 23 L, 4°).' }
+  return { exempt: true, reason: 'Prêt d’un établissement de crédit : dispensé de déclaration (CGI, annexe IV, art. 23 L, 4°).' }
 }
 
 /**

@@ -90,7 +90,7 @@ const CONDITION_LABELS: Record<SmeSubscriptionCondition, string> = {
   C1: 'Petite ou moyenne entreprise au sens de l’annexe I du règlement (UE) n° 651/2014 (C, 1°)',
   C2: 'Pas qualifiable d’entreprise en difficulté (C, 2°)',
   C3: 'Activité industrielle, commerciale, artisanale, agricole ou libérale, hors activités exclues (C, 3°)',
-  C4: 'Au moment de l’investissement initial : aucun marché, ou moins de dix ans depuis l’enregistrement ou sept ans depuis la première vente commerciale, ou investissement initial supérieur à 50 % du chiffre d’affaires annuel moyen (C, 4°)',
+  C4: 'Au moment de l’investissement initial : aucun marché, ou moins de dix ans depuis l’enregistrement ou sept ans depuis la première vente commerciale, ou investissement initial supérieur à 50 % du chiffre d’affaires annuel moyen (C, 4°)',
   C5: 'Actifs non constitués de façon prépondérante de métaux précieux, œuvres d’art, objets de collection, antiquités, chevaux de course ou de concours, vins ou alcools (C, 5°)',
   C6: 'Siège de direction effective dans l’Union européenne ou l’Espace économique européen (C, 6°)',
   C7: 'Titres non admis aux négociations sur un marché réglementé ou un système multilatéral de négociation, sauf système multilatéral de PME (C, 7°)',

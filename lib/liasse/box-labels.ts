@@ -16,11 +16,11 @@ import { FORM_BOX_LABEL_PARTS } from './box-label-parts'
 /** A table whose box labels are held: 2050-SD to 2053-SD. */
 export type LabelledTable = keyof typeof FORM_BOX_LABEL_PARTS
 
-/** The label of `box` on the table `table` of `millesime` (or the nearest held); null when none is held. The parts of a line are joined by " – ". */
+/** The label of `box` on the table `table` of `millesime` (or the nearest held); null when none is held. The parts of a line are joined by " - ". */
 export function formBoxLabel(table: LabelledTable, box: string, millesime: number): string | null {
   const parts = FORM_BOX_LABEL_PARTS[table]
   const held = nearestHeldMillesime(millesime, (m) => m in parts)
-  return held ? (parts[held.millesime]?.[box]?.join(' – ') ?? null) : null
+  return held ? (parts[held.millesime]?.[box]?.join(' - ') ?? null) : null
 }
 
 /** "2052 FL, Chiffres d'affaires nets" for an exercice closed on `closingDate`; "2052 FL" when the law gives no label. */

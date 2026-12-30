@@ -47,7 +47,7 @@ function remunerationFigures(asOf: string) {
   const day = date(asOf)
   const ceiling = socialSecurityCeiling(asOf)
   if (!ceiling) throw new Error(`PASS: aucune règle de @kledg/law au ${asOf}`)
-  if (!textInForce(Travail_l6331_48, asOf)) throw new Error(`C. trav. L6331-48 : aucune règle de @kledg/law au ${asOf}`)
+  if (!textInForce(Travail_l6331_48, asOf)) throw new Error(`C. trav. L6331-48 : aucune règle de @kledg/law au ${asOf}`)
   const training = Travail_l6331_48.contributionFormation({ dateAppreciationIn: day, categorieIn: Travail_l6331_48.Categorie.Artisan(UNIT), conjointCollaborateurIn: false, plafondIn: money(0) })
   held(Cgi_200_a, 'CGI art. 200 A')
   held(Cgi_158, 'CGI art. 158, 3, 2°')
