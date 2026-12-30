@@ -21,7 +21,7 @@
 
 import * as Ccom_l441_9 from '@kledg/law/Ccom_l441_9'
 import { date } from '@kledg/law/valeurs'
-import { held } from '@/lib/law/held'
+import { heldScope } from '@/lib/law/held'
 import type { OutboundInvoice, OutboundVat, VatCategory } from './document'
 
 export interface ValidationIssue {
@@ -42,11 +42,11 @@ function vatOf(baseCents: number, rateBp: number): number {
 }
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
-const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
 /** The payment mentions an invoice to a professional bears on its issue day (C. com. L441-9, I, Ccom_l441_9.mentionsDeReglement of @kledg/law). */
 function paymentMentions(issueDate: string) {
-  return held(() => Ccom_l441_9.mentionsDeReglement({ dateAppreciationIn: date(issueDate), activiteProfessionnelleIn: true, bonDeCommandeEtabliIn: false, personneMoraleIn: true, reiterationIn: false }), 'l’article L. 441-9 du Code de commerce', issueDate)
+  return heldScope(Ccom_l441_9, 'l’article L. 441-9 du Code de commerce', issueDate, () => Ccom_l441_9.mentionsDeReglement({ dateAppreciationIn: date(issueDate), activiteProfessionnelleIn: true, bonDeCommandeEtabliIn: false, personneMoraleIn: true, reiterationIn: false }))
 }
 
 export function validateOutbound(doc: OutboundInvoice): ValidationIssue[] {
@@ -56,7 +56,7 @@ export function validateOutbound(doc: OutboundInvoice): ValidationIssue[] {
 
   if (!doc.specificationId) error('BR-01', 'Identifiant de spécification (BT-24) absent.')
   if (!doc.number.trim()) error('BR-02', 'La facture n’a pas de numéro : comptabilisez-la pour lui donner son numéro.')
-  if (!ISO_DAY.test(doc.issueDate)) error('BR-03', 'Date de facture absente.')
+  if (!ISO_DATE.test(doc.issueDate)) error('BR-03', 'Date de facture absente.')
   if (!['380', '381', '386'].includes(doc.typeCode)) error('BR-04', 'Type de facture inconnu.')
   if (doc.currency !== 'EUR') error('BR-05', 'Kledg émet les factures en euros.')
   if (!doc.seller.name.trim()) error('BR-06', 'Nom de la société absent.')
@@ -98,7 +98,7 @@ export function validateOutbound(doc: OutboundInvoice): ValidationIssue[] {
   if (frenchBusiness && !doc.buyer.siren) error('FR-SIREN-CLIENT', 'Le SIREN du client (1°) est requis : renseignez-le sur sa fiche.')
   if (!/^[BSM][1-9]$/.test(doc.billingFramework)) error('FR-CADRE', 'La nature des opérations (8° bis, cadre de facturation BT-23) est absente.')
   const professional = doc.buyer.siren !== null || doc.buyer.vatNumber !== null
-  if (professional && t.dueCents > 0 && ISO_DAY.test(doc.issueDate)) {
+  if (professional && t.dueCents > 0 && ISO_DATE.test(doc.issueDate)) {
     const mentions = paymentMentions(doc.issueDate)
     for (const [subject, what, due] of [
       ['PMT', 'l’indemnité forfaitaire pour frais de recouvrement', mentions.indemniteForfaitaire],
