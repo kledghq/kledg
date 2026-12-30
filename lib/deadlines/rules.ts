@@ -169,9 +169,12 @@ const cvaeInstalmentsOf = (year: number) => onJan1(Cgi_1679_septies, year, (d) =
 /** The CFE acompte of `year` on a CFE of the year before of `previousYearCfeCents` (CGI art. 1679 quinquies, `Cgi_1679_quinquies.acompteCfe`). */
 const cfeInstalmentOf = (year: number, previousYearCfeCents: number) => onJan1(Cgi_1679_quinquies, year, (d) => Cgi_1679_quinquies.acompteCfe({ dateAppreciationIn: d, cotisationAnneePrecedenteIn: money(previousYearCfeCents) }))
 const thresholdOf = (law: { seuil: ReturnType<typeof money> } | null) => (law ? { applicable: true, thresholdCents: cents(law.seuil) } : { applicable: false })
-const CVAE_DECLARATION_CENTS = lawAmount((year) => thresholdOf(onJan1(Cgi_1586_ter, year, (d) => Cgi_1586_ter.assujettissement({ dateAppreciationIn: d, chiffreAffairesIn: money(0) }))), 'CGI art. 1586 ter')
-const CVAE_INSTALMENT_CENTS = lawAmount((year) => thresholdOf(cvaeInstalmentsOf(year)), 'CGI art. 1679 septies')
-const CFE_INSTALMENT_CENTS = lawAmount((year) => thresholdOf(cfeInstalmentOf(year, 0)), 'CGI art. 1679 quinquies')
+/** The seuil of Cgi_1586_ter.assujettissement, Cgi_1679_septies.acomptesCvae and Cgi_1679_quinquies.acompteCfe. */
+const LOCAL_TAX_SEUILS = {
+  cvaeDeclarationCents: lawAmount((year) => thresholdOf(onJan1(Cgi_1586_ter, year, (d) => Cgi_1586_ter.assujettissement({ dateAppreciationIn: d, chiffreAffairesIn: money(0) }))), 'CGI art. 1586 ter'),
+  cvaeInstalmentCents: lawAmount((year) => thresholdOf(cvaeInstalmentsOf(year)), 'CGI art. 1679 septies'),
+  cfeInstalmentCents: lawAmount((year) => thresholdOf(cfeInstalmentOf(year, 0)), 'CGI art. 1679 quinquies'),
+}
 /** A rank of a working day of May the latest year held gives (the last one for the CVAE, once abolished). */
 function lawRank(read: (year: number) => number | null, what: string): number {
   for (let year = summaryYear; year >= summaryYear - 10; year--) {
@@ -253,7 +256,8 @@ const optionalCents = (o: Parameters<typeof optional<bigint>>[0]) => {
   const v = optional(o)
   return v === null ? null : cents(v)
 }
-const CA3_VAT_THRESHOLD_CENTS = optionalCents(ca3PeriodicityOn('2026-01-01', 'CGI art. 287 (2026)').seuilTaxeAnnuelle)
+/** The periodicity of CGI art. 287, 2 on the last day of the annual VAT threshold (a fixed day of the summary). */
+const CA3_PERIODICITY_2026 = ca3PeriodicityOn('2026-01-01', 'CGI art. 287 (2026)')
 const CA3_TURNOVER_THRESHOLDS = (() => {
   const law = ca3PeriodicityOn('2027-01-01', 'CGI art. 287 (2027)')
   const previousYearCents = optionalCents(law.seuilAnneePrecedente)
@@ -500,7 +504,8 @@ function isInstalmentDays(previousClosing: string, closing: string): string {
   const days = law.echeances.map(isoDate).map((d) => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`)
   return `${days.slice(0, -1).join(', ')} et ${days[days.length - 1]}`
 }
-const IS_DAYS_DECEMBER = isInstalmentDays('2024-12-31', '2025-12-31')
+/** The échéances of Cgian3_360_bis.echeancesAcomptes for two sample closings (product), 31 December and 31 March. */
+const IS_INSTALMENTS = { december: isInstalmentDays('2024-12-31', '2025-12-31'), march: isInstalmentDays('2025-03-31', '2026-03-31') }
 const balanceDay = (closing: string) => dayMonth(balanceDue(closing))
 const IS_BALANCE = { march: balanceDay('2026-03-31'), december: balanceDay('2026-12-31') }
 /** The day the BPF of the current year is sent before (Travail_r6352_23.echeanceBilan of @kledg/law, Code du travail art. R6352-23). */
@@ -508,7 +513,6 @@ const BPF_BEFORE = (() => {
   if (!textInForce(Travail_r6352_23, `${summaryYear}-01-01`)) throw new Error('No version of Code du travail, art. R6352-23 held by @kledg/law')
   return dayMonth(isoDate(Travail_r6352_23.echeanceBilan({ dateAppreciationIn: date(`${summaryYear}-01-01`), anneeDepotIn: integer(summaryYear, 'year') }).avantLe))
 })()
-const IS_DAYS_MARCH = isInstalmentDays('2025-03-31', '2026-03-31')
 
 /** The DAS2 threshold for the payments of `year` (Cgi_240.seuilDoctrinal of @kledg/law: doctrine, BOI-BIC-DECLA-30-70-20, § 140). */
 function das2Threshold(year: number): number {
@@ -594,8 +598,10 @@ const uniqueSources = (list: DeadlineSource[]) => list.filter((s, i, all) => all
 /** The articles of the documents de gestion prévisionnelle (C. com. L232-2, R232-2, R232-3, R232-6, R232-7), for a company subject. */
 const PROVISIONAL_SOURCES = textSources('2025-12-31', [['C. com., art. L232-2', Ccom_l232_2], ['C. com., art. R232-2', Ccom_r232_2], ['C. com., art. R232-3', Ccom_r232_3], ['C. com., art. R232-6', Ccom_r232_6], ['C. com., art. R232-7', Ccom_r232_7]])
 /** The registration rules the summaries quote, on the day of the summaries (CGI art. 726, 635, 639, 674, 719, 1595, 1584, 638, 1705, 1712; 286, 287, 4): a rule without a version that day throws. */
-const SHARE_TRANSFER = heldOf(shareTransferDutyOf({ asOf: SUMMARY_DAY, shares: { kind: 'shares' }, priceCents: 0, byAct: false }), 'CGI art. 726')
-const SHARE_TRANSFER_PARTS = heldOf(shareTransferDutyOf({ asOf: SUMMARY_DAY, shares: { kind: 'parts', transferred: 1, total: 1 }, priceCents: 0, byAct: false }), 'CGI art. 726')
+const TRANSFER_DUTY = {
+  shares: heldOf(shareTransferDutyOf({ asOf: SUMMARY_DAY, shares: { kind: 'shares' }, priceCents: 0, byAct: false }), 'CGI art. 726'),
+  parts: heldOf(shareTransferDutyOf({ asOf: SUMMARY_DAY, shares: { kind: 'parts', transferred: 1, total: 1 }, priceCents: 0, byAct: false }), 'CGI art. 726'),
+}
 const DUTY_PAYER = heldOf(registrationDutyPayerOf(SUMMARY_DAY, 'private'), 'CGI art. 1705')
 const ACT_IN_KIND = heldOf(corporateActRegistrationOf({ asOf: SUMMARY_DAY, act: 'capital-increase-in-kind', byAct: true }), 'CGI art. 635')
 const ACT_CASH = heldOf(corporateActRegistrationOf({ asOf: SUMMARY_DAY, act: 'capital-increase-cash', byAct: true }), 'CGI art. 635')
@@ -755,8 +761,8 @@ const TH_RULE = (() => {
   heldText(Cgi_1415, jan1, 'CGI art. 1415')
   return { sources: textSources(jan1, [['CGI, art. 1407', Cgi_1407], ['CGI, art. 1415', Cgi_1415]]) }
 })()
-/** The days between the roll and the last day to pay (CGI art. 1730, 2, a), on a roll of 31 October. */
-const ROLL_DAYS = isoDaysBetween(`${SUMMARY_YEAR}-10-31`, held(rollPaymentLaw('propertyTax', SUMMARY_YEAR, `${SUMMARY_YEAR}-10-31`), 'CGI art. 1730').lastDayWithoutSurcharge)
+/** The last day to pay without the surcharge of CGI art. 1730, 2, a, on a roll of 31 October (Cgi_1730.majoration). */
+const ROLL = { day: `${SUMMARY_YEAR}-10-31`, payment: held(rollPaymentLaw('propertyTax', SUMMARY_YEAR, `${SUMMARY_YEAR}-10-31`), 'CGI art. 1730') }
 /** The tax on vacant dwellings is held for 2023 to 2026 only: its rates and sources from the last year held. */
 function vacancyTerms(): { first: number; next: number; sources: TextSource[] } {
   for (let year = SUMMARY_YEAR; year >= 2023; year--) {
@@ -833,7 +839,7 @@ export const RULES = {
     category: 'tva',
     form: 'CA3',
     summary:
-      `Au réel normal, la TVA est déclarée et payée sur CA3 le mois suivant la période, à une date comprise entre le ${VAT_FILING_DAY_MIN} et le ${VAT_FILING_DAY_MAX} selon la forme juridique, le département et le numéro SIREN. Kledg calcule ce jour pour une société dont l'adresse et le SIREN sont renseignés ; sinon il retient le plus tôt possible (le ${defaultVatFilingDay('SARL')} pour une société, le ${defaultVatFilingDay('SA')} pour une SA, le ${defaultVatFilingDay('EI')} pour un entrepreneur individuel). Une période qui comprend de la TVA à l'importation se déclare le 24. Jusqu'en 2026, la déclaration est mensuelle, trimestrielle quand la TVA annuelle est inférieure à ${euros(CA3_VAT_THRESHOLD_CENTS ?? 0)}. À partir du 1er janvier 2027, elle est trimestrielle quand le chiffre d'affaires majoré des acquisitions taxables ne dépasse pas ${euros(CA3_TURNOVER_THRESHOLDS?.previousYearCents ?? 0)} l'année précédente et ${euros(CA3_TURNOVER_THRESHOLDS?.currentYearCents ?? 0)} l'année en cours, mensuelle au-delà ou sur option. Une échéance qui tombe un samedi, un dimanche ou un jour férié est reportée au premier jour ouvrable suivant.`,
+      `Au réel normal, la TVA est déclarée et payée sur CA3 le mois suivant la période, à une date comprise entre le ${VAT_FILING_DAY_MIN} et le ${VAT_FILING_DAY_MAX} selon la forme juridique, le département et le numéro SIREN. Kledg calcule ce jour pour une société dont l'adresse et le SIREN sont renseignés ; sinon il retient le plus tôt possible (le ${defaultVatFilingDay('SARL')} pour une société, le ${defaultVatFilingDay('SA')} pour une SA, le ${defaultVatFilingDay('EI')} pour un entrepreneur individuel). Une période qui comprend de la TVA à l'importation se déclare le 24. Jusqu'en 2026, la déclaration est mensuelle, trimestrielle quand la TVA annuelle est inférieure à ${euros(optionalCents(CA3_PERIODICITY_2026.seuilTaxeAnnuelle) ?? 0)}. À partir du 1er janvier 2027, elle est trimestrielle quand le chiffre d'affaires majoré des acquisitions taxables ne dépasse pas ${euros(CA3_TURNOVER_THRESHOLDS?.previousYearCents ?? 0)} l'année précédente et ${euros(CA3_TURNOVER_THRESHOLDS?.currentYearCents ?? 0)} l'année en cours, mensuelle au-delà ou sur option. Une échéance qui tombe un samedi, un dimanche ou un jour férié est reportée au premier jour ouvrable suivant.`,
     sources: [CGI_287, CGI_287_2027, CIBS_A161_29, CIBS_A161_30, BOI_TVA_DATES],
   },
   'tva-ca12': {
@@ -865,7 +871,7 @@ export const RULES = {
     category: 'is',
     form: '2571',
     summary:
-      `L'impôt sur les sociétés se paie par quatre acomptes, au plus tard les ${IS_DAYS_DECEMBER}. L'ordre suit la date de clôture (tableau du BOFiP) : par exemple ${IS_DAYS_DECEMBER.replace(' et ', ' puis ')} pour une clôture entre le 20 novembre et le 19 février, ${IS_DAYS_MARCH.replace(' et ', ' puis ')} pour une clôture entre le 20 février et le 19 mai. Un exercice plus court compte autant d'acomptes que d'échéances trimestrielles qu'il contient. Pas d'acompte quand l'impôt de référence ne dépasse pas ${euros(IS_INSTALMENT_EXEMPT_CENTS)}, ni pendant le premier exercice d'une société nouvelle ou nouvellement soumise à l'impôt sur les sociétés, de plein droit ou sur option (après l'impôt sur le revenu).`,
+      `L'impôt sur les sociétés se paie par quatre acomptes, au plus tard les ${IS_INSTALMENTS.december}. L'ordre suit la date de clôture (tableau du BOFiP) : par exemple ${IS_INSTALMENTS.december.replace(' et ', ' puis ')} pour une clôture entre le 20 novembre et le 19 février, ${IS_INSTALMENTS.march.replace(' et ', ' puis ')} pour une clôture entre le 20 février et le 19 mai. Un exercice plus court compte autant d'acomptes que d'échéances trimestrielles qu'il contient. Pas d'acompte quand l'impôt de référence ne dépasse pas ${euros(IS_INSTALMENT_EXEMPT_CENTS)}, ni pendant le premier exercice d'une société nouvelle ou nouvellement soumise à l'impôt sur les sociétés, de plein droit ou sur option (après l'impôt sur le revenu).`,
     sources: [CGI_1668, BOI_IS_ACOMPTES],
   },
   'is-solde': {
@@ -928,7 +934,7 @@ export const RULES = {
     category: 'cvae',
     form: '1330-CVAE',
     summary:
-      `La déclaration de valeur ajoutée et des effectifs 1330-CVAE est obligatoire au-delà de ${euros(CVAE_DECLARATION_CENTS)} de chiffre d'affaires hors taxes, même si la CVAE n'est due qu'au-delà de ${euros(CVAE_ZERO_RATE_BELOW_CENTS)}. Elle est déposée le ${rankWord(CVAE_1330_MAY_RANK)} jour ouvré qui suit le 1er mai, avec 15 jours de plus en cas de télédéclaration. La CVAE est supprimée à partir de ${CVAE_DAYS.lastYear + 1} (loi de finances pour 2025)\u00a0: la dernière 1330-CVAE est celle de ${CVAE_DAYS.lastYear}, déposée en ${CVAE_DAYS.lastYear + 1}.`,
+      `La déclaration de valeur ajoutée et des effectifs 1330-CVAE est obligatoire au-delà de ${euros(LOCAL_TAX_SEUILS.cvaeDeclarationCents)} de chiffre d'affaires hors taxes, même si la CVAE n'est due qu'au-delà de ${euros(CVAE_ZERO_RATE_BELOW_CENTS)}. Elle est déposée le ${rankWord(CVAE_1330_MAY_RANK)} jour ouvré qui suit le 1er mai, avec 15 jours de plus en cas de télédéclaration. La CVAE est supprimée à partir de ${CVAE_DAYS.lastYear + 1} (loi de finances pour 2025)\u00a0: la dernière 1330-CVAE est celle de ${CVAE_DAYS.lastYear}, déposée en ${CVAE_DAYS.lastYear + 1}.`,
     sources: [CVAE_PAGE, CVAE_2026, BOI_CVAE_DECLA, LF_2025_ART_62],
   },
   'cvae-acompte': {
@@ -936,7 +942,7 @@ export const RULES = {
     category: 'cvae',
     form: '1329-AC',
     summary:
-      `Quand la CVAE de l'année précédente dépasse ${euros(CVAE_INSTALMENT_CENTS)}, deux acomptes de ${CVAE_INSTALMENT_SHARE} de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les ${CVAE_DAYS.first} et ${CVAE_DAYS.second} avec le relevé 1329-AC, chacun avec la taxe additionnelle pour frais de chambres de commerce et d'industrie (${chamberRate(2026)} de l'acompte en 2026, ${chamberRate(2027)} en 2027, sauf exonération). Pas de paiement quand le total d'un relevé ne dépasse pas ${euros(CVAE_RELEVE_EXEMPT_CENTS)}. Plus d'acompte à partir de ${CVAE_DAYS.lastYear + 1}, année de la suppression de la CVAE.`,
+      `Quand la CVAE de l'année précédente dépasse ${euros(LOCAL_TAX_SEUILS.cvaeInstalmentCents)}, deux acomptes de ${CVAE_INSTALMENT_SHARE} de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les ${CVAE_DAYS.first} et ${CVAE_DAYS.second} avec le relevé 1329-AC, chacun avec la taxe additionnelle pour frais de chambres de commerce et d'industrie (${chamberRate(2026)} de l'acompte en 2026, ${chamberRate(2027)} en 2027, sauf exonération). Pas de paiement quand le total d'un relevé ne dépasse pas ${euros(CVAE_RELEVE_EXEMPT_CENTS)}. Plus d'acompte à partir de ${CVAE_DAYS.lastYear + 1}, année de la suppression de la CVAE.`,
     sources: [CGI_1679_SEPTIES, CGI_1600, FORM_1329_AC, LF_2025_ART_62],
   },
   'cvae-solde': {
@@ -952,7 +958,7 @@ export const RULES = {
     category: 'cfe',
     form: 'CFE',
     summary:
-      `Un acompte de ${CFE_INSTALMENT.share} de la CFE de l'année précédente est payé au plus tard le ${CFE_INSTALMENT.dueOn} quand cette cotisation atteignait ${euros(CFE_INSTALMENT_CENTS)}. Une date qui tombe un samedi, un dimanche ou un jour férié est reportée au jour ouvrable suivant.`,
+      `Un acompte de ${CFE_INSTALMENT.share} de la CFE de l'année précédente est payé au plus tard le ${CFE_INSTALMENT.dueOn} quand cette cotisation atteignait ${euros(LOCAL_TAX_SEUILS.cfeInstalmentCents)}. Une date qui tombe un samedi, un dimanche ou un jour férié est reportée au jour ouvrable suivant.`,
     sources: [CGI_1679_QUINQUIES],
   },
   cfe: {
@@ -1213,9 +1219,9 @@ export const RULES = {
   'enregistrement-cession-titres': {
     id: 'enregistrement-cession-titres',
     category: 'juridique',
-    form: `Déclaration ${SHARE_TRANSFER.filing.form ?? ''}`.trim(),
-    summary: `Une cession d'actions est soumise à un droit d'enregistrement de ${percent(SHARE_TRANSFER.ratePercent)} du prix (${percent(SHARE_TRANSFER_PARTS.ratePercent)} pour des parts sociales, après un abattement), d'au moins ${euros(SHARE_TRANSFER.amountDueCents)}, à la charge du cessionnaire sauf stipulation contraire. Sans acte, la cession se déclare dans le mois sur le formulaire ${SHARE_TRANSFER.filing.form ?? ''}\u00a0; constatée par un acte, celui-ci s'enregistre dans le même délai, les parties payant les droits d'un acte sous signature privée. Kledg calcule le droit et l'échéance de chaque cession inscrite au registre des mouvements de titres et ne dépose rien.`,
-    sources: uniqueSources([...SHARE_TRANSFER.sources, ...DUTY_PAYER.sources]),
+    form: `Déclaration ${TRANSFER_DUTY.shares.filing.form ?? ''}`.trim(),
+    summary: `Une cession d'actions est soumise à un droit d'enregistrement de ${percent(TRANSFER_DUTY.shares.ratePercent)} du prix (${percent(TRANSFER_DUTY.parts.ratePercent)} pour des parts sociales, après un abattement), d'au moins ${euros(TRANSFER_DUTY.shares.amountDueCents)}, à la charge du cessionnaire sauf stipulation contraire. Sans acte, la cession se déclare dans le mois sur le formulaire ${TRANSFER_DUTY.shares.filing.form ?? ''}\u00a0; constatée par un acte, celui-ci s'enregistre dans le même délai, les parties payant les droits d'un acte sous signature privée. Kledg calcule le droit et l'échéance de chaque cession inscrite au registre des mouvements de titres et ne dépose rien.`,
+    sources: uniqueSources([...TRANSFER_DUTY.shares.sources, ...DUTY_PAYER.sources]),
   },
   'enregistrement-acte': {
     id: 'enregistrement-acte',
@@ -1333,14 +1339,14 @@ export const RULES = {
     id: 'taxe-fonciere',
     category: 'immobilier',
     form: 'Taxe foncière',
-    summary: `La taxe foncière de l'année est établie d'après la situation au 1er janvier, au nom du propriétaire, de l'usufruitier, du preneur d'un bail réel ou du fiduciaire (CGI art. 1400 et 1415) ; elle se comptabilise au compte ${TF_RULE.chargeAccount.number} par le crédit du compte ${TF_RULE.creditAccount.number}. Elle se paie au plus tard ${ROLL_DAYS} jours après la mise en recouvrement du rôle imprimée sur l'avis, et pas avant le 15 octobre pour le rôle du 31 août ; au-delà, une majoration de ${ROLL_SURCHARGE.ratePercent} % s'ajoute (CGI art. 1730). Kledg l'affiche pour chaque local dont la société est propriétaire au 1er janvier, à la date de l'avis saisi sur la page Locaux, ou au 15 octobre en attendant.`,
+    summary: `La taxe foncière de l'année est établie d'après la situation au 1er janvier, au nom du propriétaire, de l'usufruitier, du preneur d'un bail réel ou du fiduciaire (CGI art. 1400 et 1415) ; elle se comptabilise au compte ${TF_RULE.chargeAccount.number} par le crédit du compte ${TF_RULE.creditAccount.number}. Elle se paie au plus tard ${isoDaysBetween(ROLL.day, ROLL.payment.lastDayWithoutSurcharge)} jours après la mise en recouvrement du rôle imprimée sur l'avis, et pas avant le 15 octobre pour le rôle du 31 août ; au-delà, une majoration de ${ROLL_SURCHARGE.ratePercent} % s'ajoute (CGI art. 1730). Kledg l'affiche pour chaque local dont la société est propriétaire au 1er janvier, à la date de l'avis saisi sur la page Locaux, ou au 15 octobre en attendant.`,
     sources: plain([...TF_RULE.sources, ...ROLL_SURCHARGE.sources]),
   },
   'taxe-habitation-rs': {
     id: 'taxe-habitation-rs',
     category: 'immobilier',
     form: "Taxe d'habitation",
-    summary: `Un logement meublé dont la société dispose au 1er janvier et qui n'est la résidence principale de personne (logement du dirigeant, des invités) relève de la taxe d'habitation sur les résidences secondaires (CGI art. 1407 et 1415). L'avis se paie au plus tard ${ROLL_DAYS} jours après la mise en recouvrement du rôle, en général le 15 décembre, sous peine d'une majoration de ${ROLL_SURCHARGE.ratePercent} % (CGI art. 1730). Kledg l'affiche pour les locaux marqués comme tels sur la page Locaux.`,
+    summary: `Un logement meublé dont la société dispose au 1er janvier et qui n'est la résidence principale de personne (logement du dirigeant, des invités) relève de la taxe d'habitation sur les résidences secondaires (CGI art. 1407 et 1415). L'avis se paie au plus tard ${isoDaysBetween(ROLL.day, ROLL.payment.lastDayWithoutSurcharge)} jours après la mise en recouvrement du rôle, en général le 15 décembre, sous peine d'une majoration de ${ROLL_SURCHARGE.ratePercent} % (CGI art. 1730). Kledg l'affiche pour les locaux marqués comme tels sur la page Locaux.`,
     sources: plain([...TH_RULE.sources, ...ROLL_SURCHARGE.sources]),
   },
   'taxe-logements-vacants': {

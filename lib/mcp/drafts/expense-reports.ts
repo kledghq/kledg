@@ -34,13 +34,11 @@ import { fromCents, toCents } from '@/lib/utils/money'
 import { kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { draftTool, type RegisterDraftTool } from './define'
 import * as Cgian2_206 from '@kledg/law/Cgian2_206'
-import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
-import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
 import * as Cibs_l221_38 from '@kledg/law/Cibs_l221_38'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, cents, date, int, money, textInForce, type CDate, type Versioned } from '@kledg/law/valeurs'
 import { formatBp, formatEuros, lawToday } from '@/lib/utils/law-format'
-import { mainlandVatRatesText } from '@/lib/mcp/law-copy'
+import { giftCeilingText, mainlandVatRatesText, simplifiedInvoiceCeilingText } from '@/lib/mcp/law-copy'
 import { mealThresholdsFor } from '@/lib/expense-reports/exploitant-meals'
 
 /** Figures of the descriptions, from @kledg/law on the day the server starts. */
@@ -59,10 +57,8 @@ function dieselDeductibleCents(day: string): number {
 /** The cases of CGI ann. II art. 206, IV, 2 that exclude passenger transport and staff lodging today (Cgian2_206.admissionNulle). */
 const TRANSPORT_CASE = int(Cgian2_206.admissionNulle({ dateAppreciationIn: held(Cgian2_206, LAW_DAY, 'CGI ann. II art. 206'), depenseIn: Cgian2_206.Depense.TransportDePersonnes(false), serviceAfferentIn: false }).cas)
 const LODGING_CASE = int(Cgian2_206.admissionNulle({ dateAppreciationIn: held(Cgian2_206, LAW_DAY, 'CGI ann. II art. 206'), depenseIn: Cgian2_206.Depense.LogementGratuitDirigeantsOuPersonnel(false), serviceAfferentIn: false }).cas)
-const TICKET_CEILING = formatEuros(cents(Cgian2_242_nonies_a.mentionsAllegees({ dateAppreciationIn: held(Cgian2_242_nonies_a, LAW_DAY, 'CGI ann. II art. 242 nonies A'), montantHorsTaxeIn: money(0), facture289I5In: false, emetteurEnFranchiseIn: false, livraison258A258BIn: false, livraisonExoneree262Ter298SexiesIn: false, operation289_0Ii1In: false }).seuil))
 /** The meal thresholds the posting applies to a meal of this year (lib/expense-reports/exploitant-meals.ts). */
 const MEALS = mealThresholdsFor(Number(LAW_DAY.slice(0, 4)))
-const GIFT_CEILING = formatEuros(cents(Cgian4_28_00_a.cadeauTresFaibleValeur({ dateAppreciationIn: held(Cgian4_28_00_a, LAW_DAY, 'CGI ann. IV art. 28-00 A'), valeurToutesTaxesComprisesIn: money(0) }).plafond))
 // The deductible share of 10 000 cents of VAT on diesel for an excluded car reads as basis points
 const FUEL_SHARE = formatBp(dieselDeductibleCents(LAW_DAY))
 
@@ -92,7 +88,7 @@ const input = {
         amountPaid: z.number().min(0).max(1e9).describe('Amount paid, VAT included, in euros.'),
         vatRate: z.number().min(0).max(100).default(0).describe(`VAT rate in percent shown on the receipt: ${mainlandVatRatesText(true, LAW_DAY)}.`),
         vatAmount: z.number().min(0).max(1e9).optional().describe('VAT shown on the receipt, in euros; omitted: computed from the amount and the rate.'),
-        receipt: z.enum(['NONE', 'RECEIPT', 'INVOICE']).default('RECEIPT').describe(`INVOICE: invoice made out to the company; RECEIPT: ticket or simplified invoice (${TICKET_CEILING} HT at most for the VAT); NONE.`),
+        receipt: z.enum(['NONE', 'RECEIPT', 'INVOICE']).default('RECEIPT').describe(`INVOICE: invoice made out to the company; RECEIPT: ticket or simplified invoice (${simplifiedInvoiceCeilingText(LAW_DAY)} HT at most for the VAT); NONE.`),
         receiptAttachmentId: z.string().max(64).optional().describe('Id of a receipt already in Kledg (a Qonto attachment of the company).'),
         receiptReference: z.string().max(200).optional(),
         mealTaker: z
@@ -103,7 +99,7 @@ const input = {
           .string()
           .max(200)
           .optional()
-          .describe(`GIFTS only: who received the gift (person or company). Kledg adds up the gifts of the calendar year to that beneficiary, with the company’s validated reports, against the ${GIFT_CEILING} TTC ceiling of CGI ann. IV art. 28-00 A; omitted, the line is checked alone.`),
+          .describe(`GIFTS only: who received the gift (person or company). Kledg adds up the gifts of the calendar year to that beneficiary, with the company’s validated reports, against the ${giftCeilingText(LAW_DAY)} TTC ceiling of CGI ann. IV art. 28-00 A; omitted, the line is checked alone.`),
       }),
     )
     .max(200)
@@ -244,7 +240,7 @@ const createDraftExpenseReportTool = draftTool({
   name: 'create_draft_expense_report',
   title: 'Préparer une note de frais',
   summary:
-    `Records an expense report (note de frais) in Kledg as a draft (brouillon) from receipts: expenses with the amount paid and the VAT shown, and mileage trips paid by the official scale of their year (no VAT). For the connected user, or for another claimant (id or auxiliary number from list_expense_claimants) when the user validates reports. Kledg computes the recoverable VAT of each line (none on passenger transport or staff lodging, CGI ann. II art. 206, IV, 2, ${TRANSPORT_CASE}° and ${LODGING_CASE}°; ${FUEL_SHARE} on fuel; only with an invoice in the company name, or a ticket of ${TICKET_CEILING} HT at most). For a company taxed at the impôt sur le revenu, a meal alone (MEALS) of the exploitant or an associé is split when posted: only the frais supplémentaires are deductible (above the home meal value, up to the yearly limit: ${formatEuros(MEALS.homeMealCents)} and ${formatEuros(MEALS.limitCents)} TTC in ${MEALS.appliedYear}, BOI-BNC-BASE-40-60-60), the rest goes to 62568 and is added back on the return; the dryRun preview shows it per line (meal), and status ask means mealTaker is needed. dryRun: true shows the totals and the VAT recovered per line without recording (its mileage amounts do not count the claimant's earlier trips of the year; the recorded report does).`,
+    `Records an expense report (note de frais) in Kledg as a draft (brouillon) from receipts: expenses with the amount paid and the VAT shown, and mileage trips paid by the official scale of their year (no VAT). For the connected user, or for another claimant (id or auxiliary number from list_expense_claimants) when the user validates reports. Kledg computes the recoverable VAT of each line (none on passenger transport or staff lodging, CGI ann. II art. 206, IV, 2, ${TRANSPORT_CASE}° and ${LODGING_CASE}°; ${FUEL_SHARE} on fuel; only with an invoice in the company name, or a ticket of ${simplifiedInvoiceCeilingText(LAW_DAY)} HT at most). For a company taxed at the impôt sur le revenu, a meal alone (MEALS) of the exploitant or an associé is split when posted: only the frais supplémentaires are deductible (above the home meal value, up to the yearly limit: ${formatEuros(MEALS.homeMealCents)} and ${formatEuros(MEALS.limitCents)} TTC in ${MEALS.appliedYear}, BOI-BNC-BASE-40-60-60), the rest goes to 62568 and is added back on the return; the dryRun preview shows it per line (meal), and status ask means mealTaker is needed. dryRun: true shows the totals and the VAT recovered per line without recording (its mileage amounts do not count the claimant's earlier trips of the year; the recorded report does).`,
   never: 'submits, validates, posts or reimburses the report: the person submits it and a validator validates and posts it in Kledg.',
   amounts: 'euros',
   units: 'VAT rates in percent, distances in km.',

@@ -104,9 +104,31 @@ import type { CvaePeriod } from './period'
  * paiement de l'acompte si celui-ci est inférieur ou égal à 750 €" (forms
  * 1329-AC-SD 2024 to 2026, line 19). For those years the relevé of
  * @kledg/law (`releveDAcompte` of the Cvae1329ac modules) says so; for the others Kledg only
- * flags an instalment under this amount as not checked.
+ * flags an instalment under the seuilDispense of the nearest relevé it holds as not checked
+ * (no text sets a dispense for them); null when it holds none.
  */
-const CVAE_INSTALMENT_DISPENSE_CENTS = 75_000
+function instalmentDispenseCents(year: number): number | null {
+  const near = nearestHeldMillesime(year, (m) => holdsMillesime(Cvae1329ac_releve, m))
+  if (!near) return null
+  const zero = money(0)
+  const r = Cvae1329ac_releve.releveDAcompte({
+    millesimeIn: millesimeIn(Cvae1329ac_releve, near.millesime, '1329-AC-SD'),
+    acompteDeSeptembreIn: false,
+    chiffreDAffairesA1In: zero,
+    periodeDifferenteDeDouzeMoisIn: false,
+    chiffreDAffairesReelA2In: zero,
+    membreDUnGroupeIn: false,
+    chiffreDAffairesGroupeA3In: zero,
+    valeurAjouteeIn: zero,
+    caseD0In: false,
+    exonerationsIn: zero,
+    reductionSupplementaireIn: zero,
+    augmentationIn: zero,
+    diminutionIn: zero,
+    caseM0In: false,
+  })
+  return cents(r.seuilDispense)
+}
 
 /** 1 January of `year`: the yearly rules of the CVAE take the version in force that day. */
 const yearStart = (year: number) => `${year}-01-01`
@@ -854,13 +876,14 @@ export function cvaeAcomptes(year: number, previousCvaeCents: number | null, ref
   const secondTax = taxOn(secondEach)
   const secondTotal = secondEach + (secondTax ?? 0)
   const ownComplementary = complementaryOn(year, secondEach * 2)
+  const dispenseCents = instalmentDispenseCents(year)
   return {
     due: true,
     eachCents,
     additionalTaxCents,
     totalCents,
     dispensed: false,
-    dispenseNotChecked: totalCents <= CVAE_INSTALMENT_DISPENSE_CENTS,
+    dispenseNotChecked: dispenseCents !== null && totalCents <= dispenseCents,
     complementaryCents: ownComplementary ? dueToEuro(ownComplementary.contributionCents, year) : null,
     complementaryDueOn: ownComplementary ? ownComplementary.instalmentDueDate : null,
     form1329Ac: null,
@@ -872,7 +895,7 @@ export function cvaeAcomptes(year: number, previousCvaeCents: number | null, ref
       additionalTaxCents: secondTax,
       totalCents: secondTotal,
       dispensed: false,
-      dispenseNotChecked: secondTotal <= CVAE_INSTALMENT_DISPENSE_CENTS,
+      dispenseNotChecked: dispenseCents !== null && secondTotal <= dispenseCents,
       form1329Ac: null,
     },
   }

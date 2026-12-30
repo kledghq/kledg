@@ -30,18 +30,24 @@
  * territory is refused (isFrenchVatRate, amounts.ts).
  */
 
+import * as Cgi_278 from '@kledg/law/Cgi_278'
 import * as Cibs_l211_7 from '@kledg/law/Cibs_l211_7'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, optional, UNIT, type CDate, type Decimal } from '@kledg/law/valeurs'
 import { bpCut } from '@/lib/law/numbers'
+import { firstVersionDay } from '@/lib/law/held'
 
 /** Where an operation takes place, as CGI art. 294 and CIBS art. L211-7 name the places. */
 type VatPlace = 'metropole' | 'corsica' | 'monaco' | 'guadeloupe' | 'martinique' | 'reunion' | 'guyane' | 'mayotte' | 'saint_barthelemy' | 'saint_martin' | 'saint_pierre_et_miquelon' | 'other_overseas_collectivity'
 
 export type VatTerritory = 'mainland' | 'corsica' | 'overseas'
 
-/** First day the rates are held for by @kledg/law (20 % and 10 % replaced 19,6 % and 7 % that day). */
-export const VAT_RATES_HELD_FROM = '2014-01-01'
+/** First day the rates are held for by @kledg/law: the first version of CGI art. 278 (20 % and 10 % replaced 19,6 % and 7 % on 2014-01-01). */
+export const VAT_RATES_HELD_FROM: string = (() => {
+  const first = firstVersionDay(Cgi_278)
+  if (first === null) throw new Error('No version of CGI art. 278 held by @kledg/law')
+  return first
+})()
 
 const TERRITORIES: readonly VatTerritory[] = ['mainland', 'corsica', 'overseas']
 

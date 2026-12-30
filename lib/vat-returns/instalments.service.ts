@@ -87,8 +87,16 @@ export async function loadVatInstalmentFacts(companyId: string): Promise<Record<
   return out
 }
 
-/** The months of the 3514 of the réel simplifié (CGI art. 287, 3): July and December. */
-const NOTICE_MONTHS = [7, 12] as const
+/**
+ * The months of the 3514 of the réel simplifié of `year` (CGI art. 287, 3: July and December), the moisAcompte of
+ * Cgi_287.acomptesRegimeSimplifie on 1 January, asked for a tax of the previous exercice above the dispense; none
+ * when the law holds no simplified regime that year.
+ */
+function noticeMonths(year: number): number[] {
+  const asOf = date(`${year}-01-01`)
+  if (Cgi_287.texteApplicableRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent }).texte.tag === 'AucunTexte') return []
+  return Cgi_287.acomptesRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent, taxeDueExercicePrecedentIn: money(100_000_000) }).acomptes.map((a) => Number(a.moisAcompte))
+}
 
 /**
  * The instalments of `year` the books show paid before the month of each
@@ -97,8 +105,9 @@ const NOTICE_MONTHS = [7, 12] as const
  * entries dated from 1 January, opening and closing entries left out.
  */
 export async function instalmentsPaidBefore(companyId: string, year: number): Promise<Partial<Record<number, number>>> {
+  const months = noticeMonths(year)
   const sums = await Promise.all(
-    NOTICE_MONTHS.map((month) =>
+    months.map((month) =>
       prisma.entryLine.aggregate({
         where: {
           account: { companyId, code: { startsWith: VAT_RETURN_ACCOUNTS.acomptes } },
@@ -108,7 +117,7 @@ export async function instalmentsPaidBefore(companyId: string, year: number): Pr
       }),
     ),
   )
-  return Object.fromEntries(NOTICE_MONTHS.map((month, i) => [month, Math.max((cents(sums[i]._sum.debit) ?? 0) - (cents(sums[i]._sum.credit) ?? 0), 0)]))
+  return Object.fromEntries(months.map((month, i) => [month, Math.max((cents(sums[i]._sum.debit) ?? 0) - (cents(sums[i]._sum.credit) ?? 0), 0)]))
 }
 
 /** The instalments of `year` with what was typed for them. */
