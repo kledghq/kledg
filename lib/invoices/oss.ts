@@ -88,7 +88,9 @@ export function natureOfLines(lines: ReadonlyArray<{ nature: string }>): Operati
 
 /** The member states of the law of VAT on `asOf` for an operation of `nature` (isVatMemberState), France included, by ISO code. Throws LawNotHeldError before 2016-09-01. */
 export function vatMemberStatesOn(asOf: string, nature: OperationNature): string[] {
-  return PAYS_CODES.filter((code) => isVatMemberState(code, asOf, nature)).sort()
+  const states = PAYS_CODES.filter((code) => isVatMemberState(code, asOf, nature))
+  // PRODUCT: Northern Ireland is listed on its own only once the United Kingdom is not (from 2021-01-01, when the prefix XI starts); before, it is the GB of the list
+  return states.filter((code) => code !== 'XI' || !states.includes('GB')).sort()
 }
 
 /** The label of a member state in a country picker: its ISO code, Northern Ireland named as its VAT prefix XI is not an ISO country. */

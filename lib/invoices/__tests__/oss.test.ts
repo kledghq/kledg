@@ -27,8 +27,10 @@ describe('member states of the law of VAT', () => {
     expect(isVatMemberState('GB', '2020-12-31', 'GOODS')).toBe(true)
     expect(isVatMemberState('GB', '2021-01-01', 'SERVICES')).toBe(false)
     expect(isVatMemberState('GB', '2021-01-01', 'GOODS')).toBe(false)
-    // The United Kingdom, and Northern Ireland (XI) within it
-    expect(vatMemberStatesOn('2020-06-01', 'SERVICES')).toHaveLength(29)
+    // The United Kingdom, Northern Ireland (XI) within it and not listed apart
+    expect(vatMemberStatesOn('2020-06-01', 'SERVICES')).toHaveLength(28)
+    expect(vatMemberStatesOn('2020-12-31', 'GOODS')).not.toContain('XI')
+    expect(vatMemberStatesOn('2021-01-01', 'GOODS')).toContain('XI')
   })
 
   it('reads EL as Greece', () => {
