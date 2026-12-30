@@ -11,15 +11,15 @@ calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).
 The goal is no local module. A module that imports `@kledg/law` may still hold local
 constants: they are listed under it, and counted below.
 
-**174 of 214 rule modules covered (81 %).** 59 constants named like legal values remain in modules that call `@kledg/law`.
+**169 of 207 rule modules covered (81 %).** 58 constants named like legal values remain in modules that call `@kledg/law`.
 
 | Status | Modules |
 |---|---|
-| Calls @kledg/law | 130 |
+| Calls @kledg/law | 125 |
 | Not suited | 8 |
 | No rule | 36 |
-| Local, parity-tested (should call @kledg/law) | 21 |
-| Local | 19 |
+| Local, parity-tested (should call @kledg/law) | 20 |
+| Local | 18 |
 
 ## Local
 
@@ -32,7 +32,6 @@ constants: they are listed under it, and counted below.
 - `lib/loans/schemas.ts`
 - `lib/mcp/drafts/e-invoicing.ts`
 - `lib/mcp/drafts/small-returns.ts`
-- `lib/mcp/group-tools.ts`
 - `lib/other-taxes/schemas.ts`
 - `lib/payroll/dsn/deadline-facts.service.ts`: `MAX_MONTHS`
 - `lib/payroll/payslip-layout.ts`
@@ -56,7 +55,6 @@ constants: they are listed under it, and counted below.
 - `lib/late-obligations/assess.ts`: `PROJECTION_DAYS`
 - `lib/late-payments/documents.ts`
 - `lib/late-payments/law-missing.ts`
-- `lib/loans/rules.ts`
 - `lib/payroll/annual/annual.service.ts`: `DEADLINE_YEARS`
 - `lib/payroll/dsn/codes.ts`: `MONTHLY_REPLACEMENT_DAYS_BEFORE_DUE`
 - `lib/payroll/dsn/write-dsn.ts`
@@ -109,30 +107,27 @@ constants: they are listed under it, and counted below.
 - `lib/expense-reports/exploitant-meals.ts`
 - `lib/expense-reports/vat-recovery.ts`: `VAT_TOLERANCE_CENTS`
 - `lib/fees-return/load-fees-return.service.ts`: `MAX_SHAREHOLDERS`
-- `lib/fixed-assets/depreciation-plan.ts`: `ART22_SCAN_DAYS`, `DECLINING_ANNUITY_FIRST_KNOWN_DAY`
+- `lib/fixed-assets/depreciation-plan.ts`: `ART22_SCAN_DAYS`
 - `lib/fixed-assets/disposal.ts`
 - `lib/fixed-assets/manage-depreciation-records.service.ts`: `ALLOWANCE_DEBITS_FR`
-- `lib/fixed-assets/record-disposal.service.ts`
 - `lib/general-expenses/rules.ts`
 - `lib/group/export-space.ts`
 - `lib/group/tax-integration.ts`
 - `lib/import/fec/parser.ts`: `TOLERATED_SENSE`
 - `lib/import/fec/plan.ts`
 - `lib/investment-grants/schedule.ts`
-- `lib/invoices/amounts.ts`
 - `lib/invoices/create-in-qonto.service.ts`
 - `lib/invoices/form-2494.ts`
-- `lib/invoices/non-resident-withholding.ts`: `NON_RESIDENT_THRESHOLD_WORDING`
 - `lib/invoices/posting-plan.ts`
 - `lib/invoices/reverse-charge.ts`
 - `lib/invoices/vat-citations.ts`: `LAST_CGI_DAY`
 - `lib/invoices/vat-rates.ts`: `VAT_RATES_HELD_FROM`, `NO_VAT_BP`
-- `lib/late-obligations/law.ts`
 - `lib/late-payments/legal-interest-rate.ts`
 - `lib/late-payments/payment-delays.ts`
 - `lib/late-payments/rules.ts`
 - `lib/liasse/form-2058c.ts`
 - `lib/liasse/form-2065.ts`
+- `lib/loans/rules.ts`
 - `lib/local-taxes/cfe-check.ts`
 - `lib/local-taxes/cfe-declaration.service.tsx`
 - `lib/local-taxes/cvae.ts`: `CVAE_INSTALMENT_DISPENSE_CENTS`
@@ -144,11 +139,10 @@ constants: they are listed under it, and counted below.
 - `lib/mcp/expense-report-tools.ts`: `TICKET_CEILING`
 - `lib/mcp/full-control/settings.ts`
 - `lib/mcp/tools.ts`
-- `lib/other-taxes/law.ts`
 - `lib/other-taxes/rules.ts`
 - `lib/other-taxes/tgap-law.ts`
 - `lib/other-taxes/tgap.ts`
-- `lib/payroll-tax/rules.ts`: `HIGHER_RATES_MONTHS`
+- `lib/payroll-tax/rules.ts`: `HIGHER_RATES_MONTHS`, `UNREAD_RECEIPTS_CENTS`
 - `lib/payroll-tax/sources.ts`
 - `lib/payroll/annual/obligations.ts`: `CSA_DSN_MONTH`
 - `lib/payroll/annual/rules.ts`: `SAMPLE_DAY`, `OETH_THRESHOLD`, `OETH_RATE_BP`, `PEEC_THRESHOLD`, `PEEC_CONTRIBUTION_BP`
@@ -183,7 +177,6 @@ constants: they are listed under it, and counted below.
 - `lib/rules-library/template.ts`: `PCG_LIST_DAY`
 - `lib/simple/categories.ts`
 - `lib/tax-audit/audit-rules.ts`: `PROBE_DUTIES_CENTS`
-- `lib/tax-audit/distribution-inquiry.ts`
 - `lib/tax-audit/export-audit-pack.service.ts`
 - `lib/tax-audit/law-missing.ts`
 - `lib/training-report/compute.ts`
