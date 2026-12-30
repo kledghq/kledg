@@ -12,19 +12,13 @@ The goal is no local module. A module that imports `@kledg/law` may still hold l
 constants: they are listed under it, and counted below unless `kledg-rules.json`
 classifies them (product, technical, labels, no-text: their status follows them).
 
-**201 of 203 rule modules covered (99 %).** 0 constants named like legal values remain in modules that call `@kledg/law` (30 more classified as kept).
+**202 of 202 rule modules covered (100 %).** 1 constants named like legal values remain in modules that call `@kledg/law` (30 more classified as kept).
 
 | Status | Modules |
 |---|---|
-| Calls @kledg/law | 123 |
+| Calls @kledg/law | 124 |
 | Not suited | 12 |
 | No rule | 66 |
-| Local, parity-tested (should call @kledg/law) | 2 |
-
-## Local, parity-tested (should call @kledg/law)
-
-- `lib/e-invoicing/load-e-invoicing.service.ts`
-- `lib/payroll/annual/annual.service.ts`: `DEADLINE_YEARS`
 
 ## Calls @kledg/law
 
@@ -102,6 +96,7 @@ classifies them (product, technical, labels, no-text: their status follows them)
 - `lib/other-taxes/tgap.ts`
 - `lib/payroll-tax/rules.ts`: `HIGHER_RATES_MONTHS` (product: Kledg holds one territory a year, so the higher rates apply to twelve months or none)
 - `lib/payroll-tax/sources.ts`
+- `lib/payroll/annual/annual.service.ts`: `DEADLINE_YEARS`
 - `lib/payroll/annual/obligations.ts`
 - `lib/payroll/annual/rules.ts`: `SAMPLE_DAY` (product: sample day of the calendar summaries)
 - `lib/payroll/collective-agreement.ts`

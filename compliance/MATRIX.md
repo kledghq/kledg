@@ -19,7 +19,7 @@ Articles: files of the text held here. The other columns count the articles Kled
 | [Code général des impôts](https://github.com/kledghq/law/blob/main/codes/code_general_des_impots/README.md) | 2417 | 287 | 242 | 0 | 0 |
 | [Code de commerce](https://github.com/kledghq/law/blob/main/codes/code_de_commerce/README.md) | 7304 | 129 | 120 | 0 | 0 |
 | [Code des impositions sur les biens et services](https://github.com/kledghq/law/blob/main/codes/code_des_impositions_sur_les_biens_et_services/README.md) | 2859 | 116 | 168 | 0 | 0 |
-| [Code du travail](https://github.com/kledghq/law/blob/main/codes/code_du_travail/README.md) | 11610 | 85 | 74 | 0 | 0 |
+| [Code du travail](https://github.com/kledghq/law/blob/main/codes/code_du_travail/README.md) | 11610 | 85 | 75 | 0 | 0 |
 | [Code de la sécurité sociale](https://github.com/kledghq/law/blob/main/codes/code_de_la_securite_sociale/README.md) | 7508 | 62 | 67 | 0 | 0 |
 | [Règlement ANC n° 2014-03 du 5 juin 2014 relatif au plan comptable général](https://github.com/kledghq/law/blob/main/normes/anc/reglement_2014_03/README.md) | 565 | 55 | 79 | 0 | 0 |
 | [Livre des procédures fiscales](https://github.com/kledghq/law/blob/main/codes/livre_des_procedures_fiscales/README.md) | 926 | 26 | 24 | 0 | 0 |
@@ -29,7 +29,7 @@ Articles: files of the text held here. The other columns count the articles Kled
 | [Code monétaire et financier](https://github.com/kledghq/law/blob/main/codes/code_monetaire_et_financier/README.md) | 5333 | 12 | 5 | 0 | 0 |
 | [Code civil](https://github.com/kledghq/law/blob/main/codes/code_civil/README.md) | 2900 | 4 | 3 | 0 | 0 |
 | [Code général des collectivités territoriales](https://github.com/kledghq/law/blob/main/codes/code_general_des_collectivites_territoriales/README.md) | 6654 | 2 | 2 | 0 | 0 |
-| [Textes non codifies](https://github.com/kledghq/law/blob/main/codes/textes_non_codifies) | 3336 | 2 | 108 | 0 | 0 |
+| [Textes non codifies](https://github.com/kledghq/law/blob/main/codes/textes_non_codifies) | 3336 | 2 | 109 | 0 | 0 |
 | [Code pénal](https://github.com/kledghq/law/blob/main/codes/code_penal/README.md) | 1302 | 1 | 1 | 0 | 0 |
 | [Code de l'entrée et du séjour des étrangers et du droit d'asile](https://github.com/kledghq/law/blob/main/codes/code_de_l_entree_et_du_sejour_des_etrangers_et_du_droit_d_asile/README.md) | 2508 | 0 | 3 | 0 | 0 |
 | [Code de l'environnement](https://github.com/kledghq/law/blob/main/codes/code_de_l_environnement/README.md) | 7287 | 0 | 2 | 0 | 0 |
@@ -116,9 +116,9 @@ does not cite.
 
 | Status | Articles |
 |---|---:|
-| In Catala | 658 |
+| In Catala | 659 |
 | Not suited | 37 |
-| To review | 143 |
+| To review | 142 |
 
 ## Articles
 
@@ -446,7 +446,7 @@ does not cite.
 | Code du travail | [D3231-5](https://github.com/kledghq/law/blob/main/codes/code_du_travail/partie_reglementaire/partie_3/livre_2/titre_3/chapitre_1/section_2/sous_section_1/article_d3231_5.catala_fr) | In Catala |  | `lib/payroll/collective-agreement.ts`, `lib/payroll/compute-payslip.ts` |  |
 | Code du travail | [D3231-6](https://github.com/kledghq/law/blob/main/codes/code_du_travail/partie_reglementaire/partie_3/livre_2/titre_3/chapitre_1/section_2/sous_section_1/article_d3231_6.catala_fr) | In Catala |  | `lib/payroll/compute-payslip.ts` |  |
 | Code du travail | [D3313-9](https://github.com/kledghq/law/blob/main/codes/code_du_travail/partie_reglementaire/partie_3/livre_3/titre_1/chapitre_3/section_2/article_d3313_9.md) | To review |  | `lib/payroll/compute-payslip.ts` |  |
-| Code du travail | [D3324-4](https://github.com/kledghq/law/blob/main/codes/code_du_travail/partie_reglementaire/partie_3/livre_3/titre_2/chapitre_4/section_1/article_d3324_4.md) | To review |  | `lib/payroll/annual/annual.service.ts` |  |
+| Code du travail | [D3324-4](https://github.com/kledghq/law/blob/main/codes/code_du_travail/partie_reglementaire/partie_3/livre_3/titre_2/chapitre_4/section_1/article_d3324_4.catala_fr) | In Catala |  | `lib/payroll/annual/annual.service.ts` |  |
 | Code du travail | [D4163-2](https://github.com/kledghq/law/blob/main/codes/code_du_travail/partie_reglementaire/partie_4/livre_1/titre_6/chapitre_3/section_1/article_d4163_2.catala_fr) | In Catala |  | `lib/payroll/annual/facts.ts`, `lib/payroll/annual/obligations.ts`, `lib/payroll/annual/rules.ts` |  |
 | Code du travail | [D5212-2](https://github.com/kledghq/law/blob/main/codes/code_du_travail/partie_reglementaire/partie_5/livre_2/titre_1/chapitre_2/section_1/article_d5212_2.catala_fr) | In Catala |  | `lib/payroll/annual/obligations.ts`, `lib/payroll/annual/rules.ts` |  |
 | Code du travail | [D5212-3](https://github.com/kledghq/law/blob/main/codes/code_du_travail/partie_reglementaire/partie_5/livre_2/titre_1/chapitre_2/section_1/article_d5212_3.catala_fr) | In Catala |  | `lib/local-taxes/cfe-declaration.service.tsx`, `lib/mcp/drafts/payroll.ts`, `lib/payroll/annual/facts.ts` and 1 more |  |
