@@ -21,6 +21,11 @@ import { computeSig } from '@/lib/reports/financial-indicators/sig'
 import { estimateCorporateTax, taxResultOf } from '@/lib/corporate-tax/load-corporate-tax.service'
 import { loadPayrollTax } from '@/lib/payroll-tax/load-payroll-tax.service'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
+import { sumAccountTotalsByMonth } from '@/lib/reports/ledger/aggregate'
+import type { PreviousMentions } from '@/lib/company-changes/rules'
+import { heldScope, LawNotHeldError } from '@/lib/law/held'
+import * as Travail_d3324_4 from '@kledg/law/Travail_d3324_4'
+import { cents, date, money } from '@kledg/law/valeurs'
 import { AnnualPayrollQuerySchema, parseAnnualFacts, SaveAnnualFactsBodySchema, type AnnualPayrollQuery, type PayrollAnnualFacts, type SaveAnnualFactsBody } from './facts'
 import { annualPayrollObligations, type AnnualPayrollDeadline, type AnnualPayrollInput, type AnnualPayrollResult, type ExerciseFacts } from './obligations'
 
@@ -57,9 +62,106 @@ async function payOf(companyId: string, from: string, to: string, salariesBooked
 }
 
 const balanceOf = (accounts: readonly AccountTotals[], test: (code: string) => boolean) => accounts.filter((a) => test(a.code)).reduce((sum, a) => sum + a.creditCents - a.debitCents, 0)
-/** Capitaux propres of C. trav. art. D3324-4: capital, premiums, reserves, report à nouveau and provisions réglementées, not the result of the year nor the subsidies. */
-// LAW-MISSING: C. trav. art. D3324-4 (the capitaux propres of the special participation reserve) is not in Catala; Travail_l3324_1.reserveSpeciale takes them as input
-const equityOf = (accounts: readonly AccountTotals[]) => balanceOf(accounts, (c) => (c.startsWith('10') && !c.startsWith('109')) || c.startsWith('11') || c.startsWith('14'))
+/** Sociétés de personnes (SNC, SCS, société civile) and the entreprise individuelle of C. trav. art. D3324-4, al. 2: the current accounts of the associés or of the exploitant are added. */
+const PARTNERSHIP_FORMS = new Set(['SNC', 'SCS', 'SCI', 'EI'])
+
+/** What the capitaux propres of C. trav. art. D3324-4 are read from: the closing balances, the capital changes of the year, the quarter-end balances of 455. */
+export interface EquityFacts {
+  startDate: string
+  endDate: string
+  /** Balances of the accounts of the year, without its closing entries. */
+  accounts: readonly AccountTotals[]
+  legalType: string | null
+  /** The capital increases and reductions effective in the year (CompanyChange), with the capital before them and the premium of an increase. */
+  capitalChanges: ReadonlyArray<{ effectiveOn: string; capitalBeforeCents: number; premiumCents: number }>
+  /** Balances of the current accounts of the associés (455), credit positive, at the end of each civil quarter wholly in the year. */
+  currentAccountsCents: readonly number[]
+}
+
+/**
+ * Capitaux propres retenus of the special participation reserve, from
+ * Travail_d3324_4.capitauxPropres (C. trav. art. D3324-4), on the closing
+ * balances: capital 101 (and 108 for an entreprise individuelle),
+ * premiums 104, reserves 106, report à nouveau 11, provisions
+ * réglementées 14; the result of the year and the subsidies are not in
+ * them. Reserves also hold the écarts de réévaluation (105) and the écart
+ * d'équivalence (107), as before the text was called: the text names
+ * neither, the owner decides (GAPS.md). Kledg holds no figure of the
+ * provisions that bore the tax, the net assets abroad nor the debts due
+ * beyond a year: 0.
+ */
+export function participationEquity(f: EquityFacts): number {
+  const of = (...prefixes: string[]) => balanceOf(f.accounts, (c) => prefixes.some((p) => c.startsWith(p)))
+  const soleProprietor = f.legalType === 'EI'
+  const capital = of('101', ...(soleProprietor ? ['108'] : []))
+  const premiums = of('104')
+  // The premiums before a change: those of the closing less the premiums of the increases effective from that day in the year
+  const changes = f.capitalChanges.filter((c) => c.effectiveOn > f.startDate && c.effectiveOn <= f.endDate)
+  const variations = changes.map((c) => ({
+    dateDEffet: date(c.effectiveOn),
+    capitalAvant: money(c.capitalBeforeCents, 'capitalBeforeCents'),
+    primesAvant: money(premiums - changes.filter((d) => d.effectiveOn >= c.effectiveOn).reduce((sum, d) => sum + d.premiumCents, 0), 'primesAvant'),
+  }))
+  const law = heldScope(
+    Travail_d3324_4,
+    'le code du travail, art. D3324-4',
+    f.endDate,
+    () =>
+      Travail_d3324_4.capitauxPropres({
+        dateAppreciationIn: date(f.endDate),
+        debutDeLExerciceIn: date(f.startDate),
+        capitalIn: money(capital, 'capital'),
+        primesLieesAuCapitalSocialIn: money(premiums, 'premiums'),
+        reservesIn: money(of('105', '106', '107'), 'reserves'),
+        reportANouveauIn: money(of('11'), 'reportANouveau'),
+        provisionsAyantSupporteLImpotIn: money(0),
+        provisionsReglementeesIn: money(of('14'), 'provisionsReglementees'),
+        variationsDuCapitalIn: variations,
+        societeDePersonnesOuEntrepriseIndividuelleIn: f.legalType !== null && PARTNERSHIP_FORMS.has(f.legalType),
+        soldesDesComptesCourantsIn: f.currentAccountsCents.map((c) => money(c, 'currentAccounts')),
+        actifNetALEtrangerIn: money(0),
+        dettesAPlusDUnAnIn: money(0),
+      }),
+  )
+  if (!law.applicable) throw new LawNotHeldError('le code du travail, art. D3324-4', f.endDate)
+  return cents(law.capitauxPropresRetenus)
+}
+
+/** The last day of each civil quarter wholly in [start, end], as `yyyy-mm` of its last month. */
+export function quarterEndMonths(start: string, end: string): string[] {
+  const out: string[] = []
+  for (let y = Number(start.slice(0, 4)); y <= Number(end.slice(0, 4)); y++) {
+    for (const m of [3, 6, 9, 12]) {
+      const first = `${y}-${String(m - 2).padStart(2, '0')}-01`
+      const last = calendarDayOf(new Date(Date.UTC(y, m, 0))) as string
+      if (first >= start && last <= end) out.push(`${y}-${String(m).padStart(2, '0')}`)
+    }
+  }
+  return out
+}
+
+async function equityFacts(companyId: string, fy: Fy, accounts: readonly AccountTotals[]): Promise<EquityFacts> {
+  const [startDate, endDate] = [day(fy.startDate), day(fy.endDate)]
+  const [company, changes] = await Promise.all([
+    prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } }),
+    prisma.companyChange.findMany({ where: { companyId, kind: { in: ['capital-increase', 'capital-reduction'] }, effectiveOn: { gt: fy.startDate, lte: fy.endDate } }, select: { kind: true, effectiveOn: true, details: true, previous: true } }),
+  ])
+  const legalType = company?.legalType ?? null
+  // A change whose capital before it was not recorded is left out: the capital of the closing counts for the whole year
+  const capitalChanges = changes.flatMap((c) => {
+    const before = (c.previous as PreviousMentions | null)?.capitalCents
+    if (typeof before !== 'number') return []
+    const premium = c.kind === 'capital-increase' ? Number((c.details as { premiumCents?: unknown } | null)?.premiumCents ?? 0) : 0
+    return [{ effectiveOn: day(c.effectiveOn), capitalBeforeCents: before, premiumCents: Number.isFinite(premium) ? premium : 0 }]
+  })
+  let currentAccountsCents: number[] = []
+  const currentAccountIds = new Set(accounts.filter((a) => a.code.startsWith('455') && a.accountId).map((a) => a.accountId as string))
+  if (legalType !== null && PARTNERSHIP_FORMS.has(legalType) && currentAccountIds.size > 0) {
+    const monthly = (await sumAccountTotalsByMonth({ companyId, fiscalYearId: fy.id, excludeClosingEntries: true })).filter((r) => currentAccountIds.has(r.accountId))
+    currentAccountsCents = quarterEndMonths(startDate, endDate).map((q) => monthly.filter((r) => r.month <= q).reduce((sum, r) => sum + r.creditCents - r.debitCents, 0))
+  }
+  return { startDate, endDate, accounts, legalType, capitalChanges, currentAccountsCents }
+}
 
 type Fy = { id: string; startDate: Date; endDate: Date }
 
@@ -67,7 +169,7 @@ async function participationFinancials(companyId: string, fy: Fy): Promise<Exerc
   const [accounts, result, tax] = await Promise.all([loadStatementAccounts(companyId, fy), taxResultOf(companyId, fy.id), estimateCorporateTax(companyId, fy.id)])
   if (!result) return null
   const salaries = await payOf(companyId, day(fy.startDate), day(fy.endDate), -balanceOf(accounts, (c) => c.startsWith('641')))
-  return { netProfitCents: result.resultCents - (tax?.totalCents ?? 0), equityCents: equityOf(accounts), salariesCents: salaries ?? 0, valueAddedCents: computeSig(accounts).valeurAjouteeCents }
+  return { netProfitCents: result.resultCents - (tax?.totalCents ?? 0), equityCents: participationEquity(await equityFacts(companyId, fy, accounts)), salariesCents: salaries ?? 0, valueAddedCents: computeSig(accounts).valeurAjouteeCents }
 }
 
 async function lastThreeExercises(companyId: string, fy: Fy): Promise<ExerciseFacts['lastThree']> {
