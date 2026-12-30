@@ -2,7 +2,7 @@
  * Dividend rules (lib/dividends/rules.ts, law-missing.ts) and their
  * deadlines in the calendar, the figures as @kledg/law 0.16.0 gives them:
  * - withholding on a payment: prélèvement forfaitaire non libératoire of
- *   12,8 % (dividendWithholding, CGI art. 117 quater, I) unless exempted
+ *   12,8 % (Cgi_1671_c.versement, Cgi_117_quater.prelevementRevenusDistribues, Cgi_242_quater.demandeDeDispense, CGI art. 117 quater, I) unless exempted
  *   (revenu fiscal de référence under 50 000 € or 75 000 €, request by
  *   30 November of the year before, art. 242 quater), prélèvements sociaux
  *   withheld by the paying company (investmentIncomeSocialLevies: 17,2 %
@@ -20,10 +20,11 @@ import { describe, expect, it } from 'vitest'
 import { computeDeadlines, type DeadlineInput } from '@/lib/deadlines/engine'
 import { DEFAULT_DEADLINE_SETTINGS } from '@/lib/deadlines/settings'
 import { form2777EntryLines, paymentEntryLines } from '../entry-lines'
+import { eligibleToDividendAllowance } from '../law'
 import { withholdingAccounts } from '../law-missing'
 import { form2777DueDateOf, form2777Months, form2777Of, ifuDueDateOf, ifuOf, nonResidentRateBp, paymentDeadlineOf, remainingByBeneficiary, withholdingOn, type DividendBeneficiary, type RecordedPayment } from '../rules'
 import { DistributionBodySchema, parseBeneficiaries } from '../schemas'
-import { LawNotHeldError } from '@/lib/corporate-tax/rules'
+import { LawNotHeldError } from '@/lib/law/held'
 
 const noExemption = { withholdingExempt: false, referenceIncomeCents: null, jointTaxation: false, exemptionRequestedOn: null, nonCooperativeState: false }
 const alice: DividendBeneficiary = { id: 'a', shareholderId: 'sh-a', name: 'Alice Martin', kind: 'natural', resident: true, ...noExemption, rateOverrideBp: null, treatyFormsHeld: false, grossCents: 1_000_000 }
@@ -163,7 +164,7 @@ describe('2777-SD', () => {
     expect(june).toMatchObject({ month: '2026-06', dueDate: '2026-07-15', millesime: 2026, notice: null, totalCents: 314_000, paymentIds: ['p1', 'p2'] })
     // In the books, to the cent: 12,8 % of 4 000,50 € is 512,06 €
     expect(june?.withheld).toEqual({ incomeTaxCents: 128_006, socialCents: 186_009, nonResidentCents: 0 })
-    expect(june?.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CGI, art. 1671 C', 'Formulaire 2777-SD (cerfa n° 10024*35), 01-2026']))
+    expect(june?.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CGI, art. 1671 C', 'Formulaire 2777-SD (cerfa n° 10024*35), millésime 2026']))
     expect(form2777Of('2026-07', payments, KINDS)).toBeNull()
     expect(form2777Months(payments, KINDS).map((f) => f.month)).toEqual(['2026-06'])
     // Its payment on the due day: 4422 and 4423 debited with what was withheld, the bank credited with the form, the rounding to 758
@@ -322,5 +323,21 @@ describe('deadlines of the calendar', () => {
     ])
     expect(list[1].note).toContain('Reste à payer')
     expect(list[1].ruleId).toBe('dividendes-paiement')
+  })
+})
+
+describe('the 40 % allowance (CGI art. 158, 3, 2°, Cgi_158.beneficiaireDeLAbattement)', () => {
+  it('opens it to a natural person domiciled in France, not to a legal person', () => {
+    expect(eligibleToDividendAllowance({ kind: 'natural', resident: true }, '2026-06-30')).toBe(true)
+    expect(eligibleToDividendAllowance({ kind: 'legal', resident: true }, '2026-06-30')).toBe(false)
+  })
+
+  it('refuses it to a non-resident natural person, discharged of income tax by the retenue of art. 119 bis, 2 (CGI art. 158, 3, 1° and 199 quater A; GAPS 292)', () => {
+    expect(eligibleToDividendAllowance({ kind: 'natural', resident: false }, '2026-06-30')).toBe(false)
+    expect(eligibleToDividendAllowance({ kind: 'legal', resident: false }, '2026-06-30')).toBe(false)
+  })
+
+  it('throws LawNotHeldError before the first version of art. 158 held', () => {
+    expect(() => eligibleToDividendAllowance({ kind: 'natural', resident: true }, '2018-06-30')).toThrow(LawNotHeldError)
   })
 })

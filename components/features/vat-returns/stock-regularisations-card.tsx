@@ -43,7 +43,7 @@ function amountOf(e: StockRegularisationResult): React.ReactNode {
  * The events on goods other than fixed assets and on services whose VAT was
  * deducted (stock that vanished, used for an untaxed operation, coming to
  * serve taxed operations, left at cessation): the user records each one,
- * @kledg/law (vatRegularisationNonFixedAssets, through
+ * @kledg/law (Cibs_l211_45.consommationFinale, Cibs_l221_17.disparition, Cibs_l224_8.complementOuMinoration, through
  * lib/vat-returns/compute.ts) gives the VAT to pay back or to deduct, its
  * deadline and its line, and Kledg prepares the draft entry that books it.
  */

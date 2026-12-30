@@ -21,7 +21,8 @@
  * is a separate entry of the next year, voted by the shareholders.
  */
 
-import { accountNumber } from '@kledg/law'
+import * as Pcg_1111_1 from '@kledg/law/Pcg_1111_1'
+import { accountClassIn, classAccounts } from '../pcg-labels'
 import { sealFiscalYearInTx } from '@/lib/accounting/integrity/ledger-integrity.service'
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
@@ -159,9 +160,9 @@ export async function closeFiscalYear(
           if (!differences) throw new ClosingRefused([openingUncheckedMessage(next.year, nextStart)])
           if (differences.length > 0) throw new ClosingRefused([openingDifferencesMessage(fiscalYear.year, next.year, differences)])
         } else if (opening.length > 0) {
-          // The opening balance sheet is the closing one (L123-19, openingMatchesClosing of @kledg/law): the computed lines against the balances after closing
+          // The opening balance sheet is the closing one (L123-19, Ccom_l123_19.bilanDOuverture of @kledg/law): the computed lines against the balances after closing
           const nextStart = calendarDayOf(next.startDate)!
-          const closingSheet = applyLines(balances, closing.lines).filter((b) => accountNumber(b.code).kind === 'balanceSheet')
+          const closingSheet = applyLines(balances, closing.lines).filter((b) => classAccounts(Pcg_1111_1.classeDeCompte(accountClassIn(b.code))) === 'Bilan')
           const openingByAccount = new Map<string, number>()
           for (const line of opening) openingByAccount.set(line.code, (openingByAccount.get(line.code) ?? 0) + line.debitCents - line.creditCents)
           const differences = openingDifferences(nextStart, closingSheet, openingByAccount)

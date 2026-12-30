@@ -30,21 +30,30 @@ import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { companyLock, invoiceTarget } from './fingerprint'
 import { cancelInvoiceWriteOff, previewInvoiceWriteOff, writeOffInvoice, type WriteOffPreview } from '@/lib/invoices/write-off-invoice.service'
 import { WRITE_OFF_EVENTS } from '@/lib/invoices/write-off'
-import { badDebtAccount, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor, vatRecoveryOnUnpaidSale } from '@kledg/law'
-import { inForce, lawToday } from '@/lib/utils/law-format'
+import * as Cgi_272 from '@kledg/law/Cgi_272'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Pcg_1214_40 from '@kledg/law/Pcg_1214_40'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import * as Pcg_1221_65 from '@kledg/law/Pcg_1221_65'
+import * as Pcg_1221_67 from '@kledg/law/Pcg_1221_67'
+import { date, money, optional, UNIT } from '@kledg/law/valeurs'
+import { pcgCitation } from '@/lib/accounting/pcg-labels'
+import { lawToday } from '@/lib/utils/law-format'
 
 /** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-40, 1214-41, 1214-44, 1221-65). */
-const DEPOSIT_SALE = salesInvoiceAccounts().advancesReceived.number
-const DEPOSIT_PURCHASE = purchaseInvoiceAccounts('goodsOrServices').advancesPaid.number
+const DEPOSIT_SALE = String(Pcg_1214_41.factureDeVente({}).compteDesAvancesRecues)
+const DEPOSIT_PURCHASE = String(Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)
 const COLLECTED_VAT = (() => {
-  const accounts = vatAccountsFor('collected')
-  return (accounts.subdivision ?? accounts.account).number
+  const accounts = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.Collectee(UNIT) })
+  return String(optional(accounts.subdivision) ?? accounts.compte)
 })()
-const badDebt = (currentYear: boolean) => badDebtAccount({ habitual: true, currentYear })
-const BAD_DEBT_CURRENT = badDebt(true).account?.number ?? ''
-const BAD_DEBT_EARLIER = badDebt(false).account?.number ?? ''
-const BAD_DEBT_ARTICLE = badDebt(true).sources[0]?.label ?? ''
-const BAD_DEBT_EXCEPTIONAL = badDebtAccount({ habitual: false, currentYear: true, exceptional: true }).account?.number ?? ''
+const badDebt = (currentYear: boolean) => optional(Pcg_1221_65.perteSurCreance({ caractereHabituelIn: true, creanceDeLExerciceIn: currentYear }).subdivision)?.toString() ?? ''
+const BAD_DEBT_CURRENT = badDebt(true)
+const BAD_DEBT_EARLIER = badDebt(false)
+const BAD_DEBT_ARTICLE = pcgCitation('1221-65', 177).label
+// A loss that is not habitual and exceptional by its nature: PCG art. 1221-65 then 1221-67
+const BAD_DEBT_EXCEPTIONAL = optional(Pcg_1221_67.compteDeLaPerte({ caractereHabituelIn: false, exceptionnelleIn: true, creanceDeLExerciceIn: true }).compte)?.toString() ?? ''
 
 const input = {
   direction: z.enum(['SALE', 'PURCHASE']).describe('SALE: invoice issued to a customer (journal VE); PURCHASE: invoice received from a supplier (journal AC).'),
@@ -70,7 +79,7 @@ const input = {
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format attendu\u00a0: AAAA-MM-JJ')
     .optional()
     .describe('Day the goods were delivered or the service performed, when it differs from the invoice date: a mention of a sales invoice (CGI ann. II art. 242 nonies A, I, 10°); on a reverse charged purchase it dates the VAT the company owes.'),
-  // LAW-MISSING: invoice type codes 380 / 381 / 386 of the UNTDID 1001 code list (EN 16931, CGI art. 289 bis): no norm module in @kledg/law 0.7.0
+  // SPEC: invoice type codes 380 / 381 / 386 of the UNTDID 1001 code list (EN 16931, CGI art. 289 bis): no norm module in @kledg/law 0.7.0
   creditNote: z.boolean().default(false).describe('true for a credit note (avoir, type 381).'),
   creditedInvoiceId: z.string().min(1).max(64).optional().describe('Credit notes only: the invoice it corrects, from list_invoices, same direction (CGI art. 289, I, 5: a credit note refers to the invoice it modifies; written in the e-invoice as BT-25).'),
   deposit: z.boolean().default(false).describe(`true for a deposit invoice (facture d’acompte, type 386): booked on ${DEPOSIT_SALE} (sale) or ${DEPOSIT_PURCHASE} (purchase), ${depositVatText()}. Not with creditNote.`),
@@ -103,7 +112,7 @@ async function resolveTiers(companyId: string, ref: string) {
   return tiers
 }
 
-// LAW-MISSING: invoice type codes of the UNTDID 1001 code list (EN 16931, e-invoicing of CGI art. 289 bis): no norm module in @kledg/law 0.7.0
+// SPEC: invoice type codes of the UNTDID 1001 code list (EN 16931, e-invoicing of CGI art. 289 bis): no norm module in @kledg/law 0.7.0
 /** UNTDID 1001 type of the invoice of `args`: 381 credit note, 386 deposit invoice, else 380. */
 function typeCodeOf(args: Pick<Args, 'creditNote' | 'deposit'>): '380' | '381' | '386' {
   if (args.creditNote && args.deposit) throw new ValidationError('Une facture est un avoir ou une facture d’acompte, pas les deux.')
@@ -295,9 +304,14 @@ function writeOffInEuros(plan: WriteOffPreview) {
   }
 }
 
-// LAW-MISSING: sub-account 44574 of VAT collected waiting for the payment (services), a Kledg subdivision of 4457 (PCG art. 1131-1): vatAccountsFor names none
-/** A late payment alone: whether vatRecoveryOnUnpaidSale of @kledg/law gives the VAT back, even with the invoice corrected. */
-const LATE_PAYMENT_TEXT = inForce(vatRecoveryOnUnpaidSale({ asOf: lawToday(), event: 'unpaid', invoiceCorrected: true, vatCents: 0 }), 'régularisation de la TVA des créances impayées').recoverable
+// PRODUCT: sub-account 44574 of VAT collected waiting for the payment (services), a Kledg subdivision of 4457 (PCG art. 1131-1): Pcg_1214_44.compteDeTaxe names none
+/** A late payment alone: whether @kledg/law gives the VAT back, even with the invoice corrected (Ordonnance_2025_1247_49.recuperationTaxeImpaye: CGI art. 272, 1 until 2026, CIBS art. L214-14 from 2027). */
+const LATE_PAYMENT_TEXT = (() => {
+  const dateAppreciationIn = date(lawToday())
+  const r = Ordonnance_2025_1247_49.recuperationTaxeImpaye({ dateAppreciationIn, evenementIn: Cgi_272.Evenement.SimpleImpaye(UNIT), factureRectifieeIn: true, accordDesPartiesIn: false, constatDuJugeIn: false, taxeIn: money(0) })
+  if (r.code.tag === 'AucunCode') throw new Error(`régularisation de la TVA des créances impayées: aucune règle de @kledg/law au ${lawToday()}`)
+  return r.recuperable
+})()
   ? ''
   : 'A late payment alone gives no VAT back.'
 

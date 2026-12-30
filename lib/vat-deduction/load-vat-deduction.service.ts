@@ -30,6 +30,7 @@ import {
   regularisationReference,
 } from './rules'
 import { VAT_DEDUCTION_SOURCES, type VatDeductionSource } from './sources'
+import { citeAll } from '@/lib/law/text-source'
 import { fixedAssetVatYearReference, yearlyVatRegularisation, type FixedAssetVatRegime } from './fixed-asset-regularisation'
 
 export const VatDeductionQuerySchema = z.object({
@@ -291,7 +292,7 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
   }
 
   const dueRows = assetRows.filter((r) => r.due)
-  // Last day of the yearly regularisation (CGI ann. II art. 207, II, @kledg/law annualVatRegularisation)
+  // Last day of the yearly regularisation (CGI ann. II art. 207, II, @kledg/law Cgian2_207.regularisationAnnuelle)
   const deadline = dueRows.map((r) => r.deadline).find((d): d is string => d !== null) ?? null
   if (dueRows.length > 0) {
     hints.push(
@@ -348,6 +349,6 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
     },
     accountSettings: accountSettings.filter((s) => s.vatTreatment !== null).map((s) => ({ accountCode: s.accountCode, vatTreatment: s.vatTreatment })),
     hints,
-    sources: [S.ann2art205, S.ann2art206, S.ann2art207, S.cibsL223_25, S.ann2art209, S.cgi261, S.cgi293E, S.bofipDed10, S.bofipTaxation, S.bofipRounding, S.bofipRegularisation, S.bofipTraining, S.ca3Notice, S.ca12Notice],
+    sources: citeAll(`${year}-12-31`, [S.ann2art205, S.ann2art206, S.ann2art207, S.cibsL223_25, S.ann2art209, S.cgi261, S.cgi293E, S.bofipDed10, S.bofipTaxation, S.bofipRounding, S.bofipRegularisation, S.bofipTraining, S.ca3Notice, S.ca12Notice]),
   }
 }

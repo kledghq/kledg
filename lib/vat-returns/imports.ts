@@ -12,7 +12,7 @@
  * when the user records them (importVatAuthorisationConditions: established
  * in the Union, clearance approval with single domiciliation, imports of the
  * last twelve months, records, no serious infringement, solvency,
- * authorised economic operator): `importVatOptionEligibility` of
+ * authorised economic operator): `eligibiliteOption` of CGI art. 1695 in
  * @kledg/law says whether they allowed the option or the authorisation,
  * and the check warns when they did not.
  *
@@ -22,23 +22,32 @@
  * from it, and importsWithoutBaseCheck lists them to check against the
  * customs declaration.
  *
- * Pure: `importVatCollection`, `importVatOptionPeriod` and
- * `importVatOptionEligibility` of @kledg/law, named imports.
+ * Pure: `perceptionImportation`, `periodeOption` and `eligibiliteOption` of
+ * CGI art. 1695 in @kledg/law.
  */
 
-import { ca12ImportLine, importVatCollection, importVatOptionEligibility, importVatOptionPeriod, type ImportVatOptionInput, type LawSource } from '@kledg/law'
+import * as Ca12_2026_importations from '@kledg/law/Ca12_2026_importations'
+import * as Cgi_1695 from '@kledg/law/Cgi_1695'
+import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { VatCheck } from './checks'
-import { VAT_FORMS_MILLESIME } from './forms'
+import { FORM_SOURCES } from './forms'
 import type { VatForm } from './periods'
+import type { TextSource } from '@/lib/law/text-source'
+
+/** The article 1695 in force on `day` as a source, null before the first version held. */
+function cgi1695(day: string, label: string): TextSource | null {
+  const text = textInForce(Cgi_1695, day)
+  return text ? { label, url: text.text?.url ?? '' } : null
+}
 
 export interface ImportVatCollection {
   /** The import VAT of the period goes on the VAT return (self-assessed). */
   onVatReturn: boolean
   /** The period the option or authorisation recorded covers, null without one (or from 2022, where the law provides none). */
   option: { from: string; to: string } | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
@@ -50,13 +59,15 @@ export interface ImportVatCollection {
  * `end`.
  */
 export function importVatCollectionOf(input: { start: string; end: string; authorisationOn: string | null }): ImportVatCollection | null {
-  const period = input.authorisationOn ? importVatOptionPeriod({ asOf: input.authorisationOn, requestOrDecision: input.authorisationOn }) : null
-  const option = period?.applicable ? { from: period.from, to: period.to } : null
+  const periodSource = input.authorisationOn ? cgi1695(input.authorisationOn, 'CGI, art. 1695') : null
+  const period = input.authorisationOn && periodSource ? Cgi_1695.periodeOption({ dateAppreciationIn: date(input.authorisationOn), dateDemandeOuDecisionIn: date(input.authorisationOn) }) : null
+  const option = period?.prevue ? { from: isoDate(period.debut), to: isoDate(period.fin) } : null
   const covered = option !== null && option.from <= input.start && input.end <= option.to
-  const law = importVatCollection({ asOf: input.end, importerTaxable: true, importerIdentified: true, optionOrAuthorisation: covered })
-  if (!law.applicable) return null
-  const sources = [...law.sources, ...(period?.applicable ? period.sources : [])]
-  return { onVatReturn: law.onVatReturn, option, sources }
+  const source = cgi1695(input.end, 'CGI, art. 1695, I')
+  if (!source) return null
+  const law = Cgi_1695.perceptionImportation({ dateAppreciationIn: date(input.end), redevableAssujettiIn: true, redevableIdentifieIn: true, optionOuAutorisationIn: covered })
+  const sources = [source, ...(option && periodSource ? [periodSource] : [])]
+  return { onVatReturn: law.porteeSurLaDeclaration, option, sources }
 }
 
 /**
@@ -71,24 +82,47 @@ export function reconstitutedImportBaseCents(vatCents: number, rateBp: number): 
 }
 
 /** The conditions of CGI art. 1695, II the company met on the day of its request or decision (DeadlineSettings.importVatAuthorisationConditions). */
-export type ImportVatConditions = Omit<ImportVatOptionInput, 'asOf'>
+export interface ImportVatConditions {
+  establishedInEu: boolean
+  /** 2015: single-domiciliation clearance approval of the importer; for a non-EU importer (2015, 2016), of its customs representative. */
+  singleDomiciliationApproval?: boolean
+  /** 2017 to 2021: imports in the Union over the twelve months before the request. */
+  importsLastTwelveMonths?: number
+  recordsSystem?: boolean
+  noSeriousInfringement?: boolean
+  solvent?: boolean
+  /** Authorised economic operator: the importer, or the customs representative of a non-EU importer. */
+  authorisedEconomicOperator?: boolean
+}
 
 export interface ImportVatEligibility {
   eligible: boolean
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
  * Whether the conditions recorded allowed the option (2015, 2016) or the
  * authorisation (2017 to 2021) of CGI art. 1695, II on the day of the
- * request or decision (`importVatOptionEligibility` of @kledg/law). Null
+ * request or decision (`eligibiliteOption` of @kledg/law). Null
  * without a day or conditions, or on a day the law holds no version for.
  */
 export function importVatEligibilityOf(authorisationOn: string | null, conditions: ImportVatConditions | null): ImportVatEligibility | null {
   if (!authorisationOn || !conditions) return null
-  const law = importVatOptionEligibility({ asOf: authorisationOn, ...conditions })
-  if (!law.applicable) return null
-  return { eligible: law.eligible, sources: law.sources }
+  const source = cgi1695(authorisationOn, 'CGI, art. 1695, II')
+  if (!source) return null
+  const imports = conditions.importsLastTwelveMonths ?? 0
+  if (!Number.isSafeInteger(imports) || imports < 0) throw new RangeError(`importsLastTwelveMonths must be a whole number, got ${imports}`)
+  const law = Cgi_1695.eligibiliteOption({
+    dateAppreciationIn: date(authorisationOn),
+    etabliDansLUnionIn: conditions.establishedInEu,
+    agrementDomiciliationUniqueIn: conditions.singleDomiciliationApproval ?? false,
+    nombreImportationsDouzeMoisIn: BigInt(imports),
+    systemeDeGestionIn: conditions.recordsSystem ?? false,
+    absenceDInfractionsIn: conditions.noSeriousInfringement ?? false,
+    solvabiliteIn: conditions.solvent ?? false,
+    operateurEconomiqueAgreeIn: conditions.authorisedEconomicOperator ?? false,
+  })
+  return { eligible: law.eligible, sources: [source] }
 }
 
 export function importVatCheck(input: { start: string; end: string; authorisationOn: string | null; importVatCents: number; conditions?: ImportVatConditions | null }): VatCheck | null {
@@ -140,26 +174,26 @@ export function importsWithoutBaseCheck(entries: ReadonlyArray<{ number: string;
 
 /**
  * The check of a CA12 whose period holds self-assessed import VAT
- * (`importVatCents` > 0): the CA12 has no line for it (ca12ImportLine of
- * @kledg/law, notice 3517-S-NOT-SD: the importer files « une déclaration
+ * (`importVatCents` > 0): the CA12 has no line for it
+ * (`declarationDesImportations` of Ca12_2026_importations, notice 3517-S-NOT-SD: the importer files « une déclaration
  * de TVA selon le régime réel normal », the CA3, base on line A4, VAT due
  * on lines I1 to I6, deducted on line 24), and from 2022 a company under
  * the simplified regime that imports files monthly or quarterly CA3
  * returns (CGI art. 287, 3 ter). Kledg leaves the imports on the rate lines
  * of the CA12, so the return still matches the books: the check is
  * blocking until the company files CA3 returns. Null on a CA3, without
- * import VAT, or when @kledg/law holds no CA12 of the millésime.
+ * import VAT, or when the CA12 of the millésime has a line for imports.
  */
 export function ca12ImportsCheck(input: { form: VatForm; importVatCents: number }): VatCheck | null {
   if (input.form !== 'CA12' || input.importVatCents <= 0) return null
-  const law = ca12ImportLine(VAT_FORMS_MILLESIME)
-  if (!law.available || law.line !== null) return null
-  const form = law.form === '3310-CA3-SD' ? 'la CA3 (formulaire 3310-CA3-SD)' : law.form
+  const law = Ca12_2026_importations.declarationDesImportations({})
+  if (law.ligneDeLaCa12 || law.formulaire.tag !== 'DeclarationDuRegimeReelNormal') return null
+  const form = 'la CA3 (formulaire 3310-CA3-SD)'
   return {
     id: 'import-ca12',
     severity: 'blocking',
     title: 'Importations sur une CA12\u00a0: elles se déclarent sur une CA3',
-    detail: `Les écritures de la période portent ${formatCentsFr(input.importVatCents)} de TVA à l’importation autoliquidée (sous-compte 44575, 44527 avant). La CA12 n’a aucune ligne pour cette TVA\u00a0: la notice de la 3517-S-SD renvoie les importateurs vers ${form}, base ligne A4, TVA due lignes I1 à I6, TVA déductible ligne 24 (${law.sources.map((s) => s.label).join(', ')}). Une société au régime simplifié qui importe dépose des CA3 mensuelles ou trimestrielles (CGI, art. 287, 3 ter)\u00a0: changez le régime de TVA de la société. En attendant, Kledg laisse ces importations sur les lignes de taux de la CA12 pour que la déclaration corresponde aux écritures.`,
+    detail: `Les écritures de la période portent ${formatCentsFr(input.importVatCents)} de TVA à l’importation autoliquidée (sous-compte 44575, 44527 avant). La CA12 n’a aucune ligne pour cette TVA\u00a0: la notice de la 3517-S-SD renvoie les importateurs vers ${form}, base ligne A4, TVA due lignes I1 à I6, TVA déductible ligne 24 (${FORM_SOURCES.ca12.map((s) => s.label).join(', ')}). Une société au régime simplifié qui importe dépose des CA3 mensuelles ou trimestrielles (CGI, art. 287, 3 ter)\u00a0: changez le régime de TVA de la société. En attendant, Kledg laisse ces importations sur les lignes de taux de la CA12 pour que la déclaration corresponde aux écritures.`,
     link: { label: 'Régime de TVA', page: 'informations' },
   }
 }

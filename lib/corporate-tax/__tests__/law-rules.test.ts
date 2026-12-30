@@ -14,11 +14,14 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { corporateTaxAtCeiling, patronageReductionImputation } from '@kledg/law'
+import * as Cgi_219 from '@kledg/law/Cgi_219'
+import * as Cgi_220_e from '@kledg/law/Cgi_220_e'
+import { cents, date, int, money } from '@kledg/law/valeurs'
 import { acompteFormLines, acomptesNotDue, bodyExemptFromAcomptes, mayStopAcomptes, referenceTax, rentalContributionAcompte, scheduleAcomptes, socialContributionAcompte } from '../acomptes'
 import { goodwillAdjustments, isDeductibleGoodwill, manualAdjustments, type ManualLine } from '../adjustments'
 import { computeCorporateTax, type ComputeInput } from '../compute'
-import { deficitCap, durationOf, LawNotHeldError, lastAcompteFloor, reducedRateCeiling, reducedRateNaturalPersonsShare, taxAtRates } from '../rules'
+import { deficitCap, durationOf, lastAcompteFloor, reducedRateCeiling, reducedRateNaturalPersonsShare, taxAtRates } from '../rules'
+import { LawNotHeldError } from '@/lib/law/held'
 
 const EUR = 100
 const YEAR = durationOf('2026-01-01', '2026-12-31')
@@ -247,8 +250,9 @@ describe('titres de participation and mécénat (manual lines)', () => {
     // IS of 3 000 € (20 000 € at 15 %): 9 000 € of the reduction are not paid back.
     const c = computeCorporateTax(input({ accountingResultCents: -10_000 * EUR, adjustments: r.adjustments, credits: r.credits }))
     expect(c).toMatchObject({ corporateTaxCents: 3_000 * EUR, creditsCents: 3_000 * EUR, creditsLostCents: 9_000 * EUR, totalCents: 0 })
-    // The imputation is @kledg/law patronageReductionImputation (CGI art. 220 E): the excess is carried for five exercices
-    expect(patronageReductionImputation({ asOf: '2026-12-31', taxCents: 3_000 * EUR, reductionCents: 12_000 * EUR })).toMatchObject({ reductionImputedCents: 3_000 * EUR, carriedForwardCents: 9_000 * EUR, lostCents: 0, exercicesOfUse: 5 })
+    // The imputation is Cgi_220_e.imputation (CGI art. 220 E): the excess is carried for five exercices
+    const patronage = Cgi_220_e.imputation({ dateAppreciationIn: date('2026-12-31'), impotIn: money(3_000 * EUR), reductionDeLExerciceIn: money(12_000 * EUR), excedentsAnterieursIn: [] })
+    expect({ imputed: cents(patronage.reductionImputee), carried: cents(patronage.reporte), lost: cents(patronage.perdu), exercices: int(patronage.exercicesDUtilisation) }).toEqual({ imputed: 3_000 * EUR, carried: 9_000 * EUR, lost: 0, exercices: 5 })
     // A refundable credit is set off in full beside it
     const both = computeCorporateTax(input({ accountingResultCents: -10_000 * EUR, adjustments: r.adjustments, credits: [...r.credits, { id: 'cir', label: 'Crédit d’impôt recherche', amountCents: 1_000 * EUR }] }))
     expect(both).toMatchObject({ creditsCents: 4_000 * EUR, creditsLostCents: 9_000 * EUR })
@@ -262,7 +266,7 @@ describe('titres de participation and mécénat (manual lines)', () => {
     expect(manualAdjustments([], context)).toMatchObject({ rentalContributionPaidCents: null, socialContributionForeignCreditsCents: 0, longTermGainTaxCents: 0 })
   })
 
-  it('places the mécénat reduction on the 2069-RCI-SD of the millésime of the return (@kledg/law form2069RciLines)', () => {
+  it('places the mécénat reduction on the 2069-RCI-SD of the millésime of the return (@kledg/law Rci2069_2026_credits.recapitulatif, Rci2069_2026_mecenat.listeDesBeneficiaires, Rci2069_2026_credits.classeDeLaLigne)', () => {
     // Closing 2025-12-31, return of 2026; gifts of 30 000 000 € and turnover of 9 000 000 000 € (above 2^31 cents)
     const r = manualAdjustments([line('patronage', 30_000_000)], { ...context, closing: '2025-12-31', turnoverCents: 9_000_000_000 * EUR })
     // 60 % up to 2 000 000 €, 40 % above: 1 200 000 € + 11 200 000 €
@@ -312,11 +316,11 @@ describe('taxAtRates for the remuneration simulator', () => {
     expect(tax.taxCents).toBe(825_000)
   })
 
-  it('splits at the ceiling of the scenario, from @kledg/law corporateTaxAtCeiling', () => {
+  it('splits at the ceiling of the scenario, from Cgi_219.impotAuPlafond', () => {
     // 30 000 € ceiling: 4 500 € at 15 %, 20 000,49 € → 20 000 € at 25 % (5 000 €)
     expect(taxAtRates(CLOSING, 5_000_049, true, 3_000_000)).toEqual({ reducedBaseCents: 3_000_000, normalBaseCents: 2_000_000, reducedTaxCents: 450_000, normalTaxCents: 500_000, taxCents: 950_000 })
     expect(taxAtRates(CLOSING, 5_000_049, false, 3_000_000)).toMatchObject({ reducedBaseCents: 0, taxCents: 1_250_000 })
-    expect(corporateTaxAtCeiling({ asOf: CLOSING, taxableProfitCents: 5_000_049, reducedRate: true, reducedRateCeilingCents: 3_000_000 })).toMatchObject({ applicable: true, taxCents: 950_000 })
+    expect(cents(Cgi_219.impotAuPlafond({ dateAppreciationIn: date(CLOSING), beneficeImposableIn: money(5_000_049), tauxReduitApplicableIn: true, plafondTauxReduitIn: money(3_000_000) }).impot)).toBe(950_000)
   })
 })
 

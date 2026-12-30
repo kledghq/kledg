@@ -22,14 +22,18 @@
  * rate. On a day the law holds no rates for, nothing is trusted.
  */
 
-import { vatRates } from '@kledg/law'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, UNIT } from '@kledg/law/valeurs'
 import { toCents } from '@/lib/utils/money'
 import { toIsoDateUtc, todayUtc } from '@/lib/utils/date'
+import { bpCut } from '@/lib/law/numbers'
 
 /** Highest French rate on `asOf` (taux normal, CGI art. 278), in percent, from @kledg/law: a VAT read above it is not trusted. Null when the law holds no rates for the day. */
 export function maxBankVatRatePercent(asOf: string): number | null {
-  const law = vatRates({ asOf, territory: 'mainland' })
-  return law.applicable ? law.normalBp / 100 : null
+  const d = date(asOf)
+  const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
+  const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
+  return rate === null ? null : bpCut(rate) / 100
 }
 
 /** The day of a transaction, as a calendar day; today when the source carries none (a receipt read now). */

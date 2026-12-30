@@ -20,6 +20,13 @@ function invoice(overrides: Partial<EuStatementInvoice> & Pick<EuStatementInvoic
 }
 
 describe('euStatementsOf (CGI art. 289 B)', () => {
+  it('dates the statement of a company under the franchise of CGI art. 293 B (delaiDeDepot), which may file the services one on paper', () => {
+    const service = invoice({ id: 'fr1', customer: { name: 'Janssens BV', vatNumber: 'BE0123456789', country: 'BE' }, lines: [{ nature: 'SERVICES', vatRateBp: 0, vatExemption: null, baseCents: 10_000 }] })
+    const { statements } = euStatementsOf([service], { vatIdentified: true, franchise293B: true })
+    expect(statements.map((s) => [s.statement, s.month, s.dueDate, s.paperAllowed])).toEqual([['services', '2026-03', '2026-04-13', true]])
+    expect(statements[0].sources.map((s) => s.label)).toEqual(['CGI, art. 289 B', 'CGI, annexe III, art. 96 N'])
+  })
+
   it('lists intra-EU supplies of goods per customer and VAT number, for the month the VAT became chargeable in the other state', () => {
     const { statements, issues } = euStatementsOf(
       [
@@ -78,6 +85,19 @@ describe('euStatementsOf (CGI art. 289 B)', () => {
     )
     expect(statements).toEqual([])
     expect(issues).toEqual([{ invoiceId: 'novat', number: 'NOVAT', customer: 'García', reason: 'goods-without-vat-number' }])
+  })
+
+  it('lists the goods to a customer of Northern Ireland (XI) from 2021-01-01, not its services (Protocol on Ireland and Northern Ireland art. 8 and 13)', () => {
+    const customer = { name: 'Belfast Ltd', vatNumber: 'XI123456789', country: 'GB' }
+    const { statements } = euStatementsOf(
+      [
+        invoice({ id: 'g', customer }),
+        invoice({ id: 's', customer, lines: [{ nature: 'SERVICES', vatRateBp: 0, vatExemption: null, baseCents: 50_000 }] }),
+      ],
+      COMPANY,
+    )
+    expect(statements.map((s) => [s.statement, s.month])).toEqual([['goods', '2026-03']])
+    expect(statements[0].customers).toEqual([{ vatNumber: 'XI123456789', name: 'Belfast Ltd', amountCents: 100_000, invoices: ['G'] }])
   })
 
   it('gives the fines of CGI art. 1788 A, 1 and 2 for a statement filed late or with omissions', () => {

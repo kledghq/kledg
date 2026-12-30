@@ -363,7 +363,7 @@ export function LoansPage({ companyId }: { companyId: string }) {
               </CardTitle>
               <CardDescription>
                 {view.status === 'required' ? 'Déclaration 2062 à déposer.' : view.status === 'to-check' ? 'À vérifier : les écritures montrent un prêt que le registre ne dit pas.' : 'Rien à déclarer d’après le registre et les écritures.'}{' '}
-                Seuil&nbsp;: contrats de plus de {formatEuros(view.thresholdCents)} au total dans l’année, hors prêts bancaires.{' '}
+                {view.thresholdCents !== null ? <>Seuil&nbsp;: contrats de plus de {formatEuros(view.thresholdCents)} au total dans l’année, hors prêts bancaires.{' '}</> : null}
                 {view.due ? (
                   <>
                     À déposer au plus tard le <DateDisplay value={view.due.date} />, avec la déclaration de résultat de l’exercice clos le <DateDisplay value={view.due.exerciceEnd} />.

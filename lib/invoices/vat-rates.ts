@@ -1,6 +1,6 @@
 /**
- * French VAT rates by territory and by day, from `vatRates` of @kledg/law
- * (named import: the forms use it too).
+ * French VAT rates by territory and by day, from the rate modules of
+ * @kledg/law (module subpaths: the forms use them too).
  *
  * Three territories apply French VAT at their own rates:
  * - mainland France: 20 %, 10 %, 5,5 %, and 2,1 % for the operations the
@@ -12,14 +12,14 @@
  *   not applicable (CGI art. 294, 1): no rate, no territory here.
  *
  * Sources, until 2026-12-31: CGI art. 278
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000026950057),
- * 279 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053562872),
- * 278-0 bis (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053562844),
- * 296 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000028419532),
- * 296 bis (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006309578),
- * 297 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048827176).
+ * (`Cgi_278`),
+ * 279 (`Cgi_279`),
+ * 278-0 bis (`Cgi_278_0_bis`),
+ * 296 (`Cgi_296`),
+ * 296 bis (`Cgi_296_bis`),
+ * 297 (`Cgi_297`).
  * From 2027-01-01: CIBS art. L213-151
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054526012),
+ * (`Cibs_l213_151`),
  * which names the five levels (normal, intermédiaire, réduit, très réduit,
  * nul) for each territory.
  *
@@ -30,7 +30,13 @@
  * territory is refused (isFrenchVatRate, amounts.ts).
  */
 
-import { vatRates, vatTerritory, type VatPlace } from '@kledg/law'
+import * as Cibs_l211_7 from '@kledg/law/Cibs_l211_7'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, optional, UNIT, type CDate, type Decimal } from '@kledg/law/valeurs'
+import { bpCut } from '@/lib/law/numbers'
+
+/** Where an operation takes place, as CGI art. 294 and CIBS art. L211-7 name the places. */
+type VatPlace = 'metropole' | 'corsica' | 'monaco' | 'guadeloupe' | 'martinique' | 'reunion' | 'guyane' | 'mayotte' | 'saint_barthelemy' | 'saint_martin' | 'saint_pierre_et_miquelon' | 'other_overseas_collectivity'
 
 export type VatTerritory = 'mainland' | 'corsica' | 'overseas'
 
@@ -47,18 +53,38 @@ const TERRITORIES: readonly VatTerritory[] = ['mainland', 'corsica', 'overseas']
  */
 const NO_VAT_BP = 0
 
+/** A Catala rate in basis points (0.2 is 2000). */
+const bp = (d: Decimal): number => bpCut(d)
+
+const TERRITOIRE: Record<VatTerritory, Ordonnance_2025_1247_49.TerritoireDesTaux> = {
+  mainland: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT),
+  corsica: Ordonnance_2025_1247_49.TerritoireDesTaux.Corse(UNIT),
+  overseas: Ordonnance_2025_1247_49.TerritoireDesTaux.GuadeloupeMartiniqueReunion(UNIT),
+}
+
+/**
+ * The rate levels in force in a territory on a day, basis points, or null
+ * before the first version held: the general levels and the particular
+ * rates of Corsica and overseas (Ordonnance_2025_1247_49.niveauxDeTaux).
+ */
+function rateLevels(territory: VatTerritory, d: CDate): number[] | null {
+  const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: TERRITOIRE[territory] })
+  if (r.code.tag === 'AucunCode') return null
+  const levels = [r.normal, optional(r.intermediaire), r.reduit, optional(r.tresReduit), optional(r.nul)].filter((x): x is Decimal => x !== null)
+  return levels.concat(r.particuliers).map(bp)
+}
+
 /**
  * Rates in force in a territory on a day (basis points, highest first):
- * the levels of @kledg/law `vatRates` (before 2027 the 2,1 % of CGI art. 281
- * quater and 281 sexies in mainland France and Corsica, the 2,1 % reduced
- * rate overseas), and 0 for the lines without VAT; null before the first
+ * the levels of the law (before 2027 the 2,1 % of CGI art. 281 quater and
+ * 281 sexies in mainland France and Corsica, the 2,1 % reduced rate
+ * overseas), and 0 for the lines without VAT; null before the first
  * version held.
  */
 export function vatRatesOfTerritory(territory: VatTerritory, day: string): readonly number[] | null {
-  const rule = vatRates({ asOf: day, territory })
-  if (!rule.applicable) return null
-  const rates = [rule.normalBp, rule.intermediateBp, rule.reducedBp, ...(rule.superReducedBp === undefined ? [] : [rule.superReducedBp]), ...(rule.zeroBp === undefined ? [] : [rule.zeroBp]), ...(rule.particularBp ?? []), NO_VAT_BP]
-  return [...new Set(rates)].sort((x, y) => y - x)
+  const levels = rateLevels(territory, date(day))
+  if (!levels) return null
+  return [...new Set([...levels, NO_VAT_BP])].sort((x, y) => y - x)
 }
 
 /** Every French rate in force on a day, all territories together, highest first; null before the first version held. */
@@ -80,7 +106,7 @@ export function isFrenchVatRateOn(rateBp: number, day: string): boolean {
 /** Saint-Barthélemy (97133) and Saint-Martin (97150): collectivités of art. 74 of the Constitution sharing the 971 prefix (GAPS 147). */
 const PLACE_IN_971: Record<string, VatPlace> = { '97133': 'saint_barthelemy', '97150': 'saint_martin' }
 
-/** Where a French postal code lies, as vatTerritory of @kledg/law sorts places (the mapping is Kledg's). */
+/** Where a French postal code lies, as CGI art. 294 and CIBS art. L211-7 sort places (the mapping is Kledg's). */
 function placeOfPostalCode(code: string): VatPlace {
   if (code.startsWith('20')) return 'corsica'
   if (PLACE_IN_971[code]) return PLACE_IN_971[code]
@@ -90,14 +116,26 @@ function placeOfPostalCode(code: string): VatPlace {
   return 'metropole'
 }
 
+const COLLECTIVITE = {
+  metropole: 'Metropole', corsica: 'Corse', monaco: 'Monaco', guadeloupe: 'Guadeloupe', martinique: 'Martinique', reunion: 'LaReunion', guyane: 'Guyane', mayotte: 'Mayotte',
+  saint_barthelemy: 'SaintBarthelemy', saint_martin: 'SaintMartin', saint_pierre_et_miquelon: 'SaintPierreEtMiquelon', other_overseas_collectivity: 'AutreCollectiviteDOutreMer',
+} as const
+
+/** Whether French VAT applies at a place on a day; null before the first wording held. */
+function vatAppliesAt(place: VatPlace, d: CDate): boolean | null {
+  const ctor = COLLECTIVITE[place]
+  const r = Ordonnance_2025_1247_49.territoireDeTaxation({ dateAppreciationIn: d, collectiviteIn: Cibs_l211_7.Collectivite[ctor](UNIT) })
+  return r.code.tag === 'AucunCode' ? null : r.taxeApplicable
+}
+
 const TERRITORY_OF_PLACE: Partial<Record<VatPlace, VatTerritory>> = { metropole: 'mainland', monaco: 'mainland', corsica: 'corsica', guadeloupe: 'overseas', martinique: 'overseas', reunion: 'overseas' }
 
 /**
  * VAT territory of a company on `day` (today by default) from the postal
  * code of its seat: 20xxx is Corsica, 971 Guadeloupe, 972 Martinique and 974
  * La Réunion the overseas departments with their own rates, Monaco (980) the
- * mainland's. Whether French VAT applies there is vatTerritory's of
- * @kledg/law (CGI art. 294 until 2026, CIBS art. L211-7 from 2027): null
+ * mainland's. Whether French VAT applies there is CGI art. 294 until 2026,
+ * CIBS art. L211-7 from 2027 (vatAppliesAt): null
  * where it does not (Guyane, Mayotte, Saint-Barthélemy 97133, Saint-Martin
  * 97150, the other overseas collectivities), for a seat abroad, a code that
  * is not a French one, or a day before the first wording the law holds.
@@ -107,8 +145,7 @@ export function vatTerritoryOf(postalCode: string | null | undefined, country: s
   const code = (postalCode ?? '').replace(/\s/g, '')
   if (!/^\d{5}$/.test(code)) return null
   const place = placeOfPostalCode(code)
-  const law = vatTerritory({ asOf: day, place })
-  if (!law.applicable || !law.vatApplies) return null
+  if (!vatAppliesAt(place, date(day))) return null
   return TERRITORY_OF_PLACE[place] ?? null
 }
 

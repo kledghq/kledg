@@ -120,7 +120,7 @@ export async function loadAnnexeRecords(companyId: string, fiscalYear: { id: str
     const parsed = ManualLineSchema.safeParse(l)
     return parsed.success ? [parsed.data] : []
   }) : []
-  const salariesBooked = salariesBookedIn(accounts)
+  const salariesBooked = salariesBookedIn(accounts, fiscalYear.endDate)
   return {
     loans: loans.map((l) => {
       const kind: LoanKind = (LOAN_KINDS as readonly string[]).includes(l.kind) ? (l.kind as LoanKind) : 'other-loan'

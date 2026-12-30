@@ -100,7 +100,7 @@ export async function recordCompanyChange(companyId: string, input: ChangeBody, 
       })
     }
     const warnings = [...decision.warnings]
-    // Registration of the act and its duty (corporateActRegistration of @kledg/law, CGI art. 635, 810, 814 C)
+    // Registration of the act and its duty (Cgi_635.enregistrement, Cgi_638_a.declarationDOperation, Cgi_810.apport of @kledg/law, CGI art. 635, 810, 814 C)
     const registration = corporateActOf({ kind: body.kind, decidedOn: body.decidedOn, details: body })
     if (registration) warnings.push(registration.message)
     let applied = false

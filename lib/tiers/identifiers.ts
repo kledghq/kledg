@@ -4,7 +4,7 @@
  * only @kledg/law, by name.
  *
  * - SIREN: 9 digits, SIRET: SIREN + 5 digits of the establishment (NIC),
- *   the form of C. com. art. R123-221 (@kledg/law sireneNumberForm, read on
+ *   the form of C. com. art. R123-221 (Ccom_r123_221.formeDuNumero of @kledg/law, read on
  *   the day of the check). INSEE gives both a Luhn check digit; La Poste
  *   (SIREN 356 000 000) is the documented exception, whose establishments
  *   have SIRET numbers whose digits sum to a multiple of 5 instead.
@@ -14,7 +14,8 @@
  *   their shape (two letters, 2 to 12 characters).
  */
 
-import { sireneNumberForm, sireneNumberLengths } from '@kledg/law'
+import * as Ccom_r123_221 from '@kledg/law/Ccom_r123_221'
+import { date, int, integer, textInForce } from '@kledg/law/valeurs'
 
 const LA_POSTE_SIREN = '356000000'
 
@@ -40,20 +41,45 @@ function luhnValid(digits: string): boolean {
   return sum % 10 === 0
 }
 
-/** The digits of C. com. art. R123-221 on `asOf` (@kledg/law sireneNumberLengths): 9 for a SIREN, 14 for a SIRET since 2023. */
-const lengths = (asOf: string = today()) => sireneNumberLengths({ asOf })
+/** The digits of C. com. art. R123-221 on `asOf` (Ccom_r123_221.parametresNumero of @kledg/law): 9 for a SIREN, 14 for a SIRET since 2023; null before its first version. */
+function lengths(asOf: string = today()): { sirenDigits: number; siretDigitsMin: number; siretDigitsMax: number } | null {
+  if (!textInForce(Ccom_r123_221, asOf)) return null
+  const p = Ccom_r123_221.parametresNumero({ dateAppreciationIn: date(asOf) })
+  const siren = int(p.chiffresSiren)
+  return { sirenDigits: siren, siretDigitsMin: siren + int(p.chiffresComplementMinimum), siretDigitsMax: siren + int(p.chiffresComplementMaximum) }
+}
 
 /** The SIREN a SIRET starts with: its first `sirenDigits` digits. */
 const sirenOf = (siret: string): string => {
   const law = lengths()
-  return law.applicable ? siret.slice(0, law.sirenDigits) : siret
+  return law ? siret.slice(0, law.sirenDigits) : siret
 }
 
-/** Whether a SIREN, and a SIRET when given, have the form of C. com. art. R123-221 today (@kledg/law sireneNumberForm). */
+/**
+ * Whether a SIRET is the number of an establishment of a SIREN: its nine digits followed by a complement (C. com.
+ * art. R123-221, Ccom_r123_221.numeroDeLEtablissement of @kledg/law, read on `asOf`, default today). Digits only.
+ */
+export function isEstablishmentOf(siren: string, siret: string, asOf: string = today()): boolean {
+  // Numbers of digits only, short enough to be read as whole numbers (a SIRET has 14 digits)
+  if (!/^\d{1,15}$/.test(siren) || !/^\d{1,15}$/.test(siret)) return false
+  const r = Ccom_r123_221.numeroDeLEtablissement({ dateAppreciationIn: date(asOf), numeroUniteLegaleIn: integer(Number(siren)), numeroEtablissementIn: integer(Number(siret)), chiffresDuNumeroEtablissementIn: integer(siret.length) })
+  return r.applicable && r.deLUniteLegale
+}
+
+/** Whether a SIREN, and a SIRET when given, have the form of C. com. art. R123-221 today (Ccom_r123_221.formeDuNumero of @kledg/law). */
 function hasLegalForm(siren: string, siret?: string): boolean {
-  const law = sireneNumberForm({ asOf: today(), siren, ...(siret === undefined ? {} : { siret }) })
-  if (!law.applicable) return false
-  return siret === undefined ? law.sirenConforming : law.sirenConforming && law.siretConforming === true
+  const asOf = today()
+  if (!textInForce(Ccom_r123_221, asOf)) return false
+  // The establishment number: what the SIRET adds to the SIREN; a SIRET that does not start with the SIREN has none
+  const complement = siret === undefined ? '' : isEstablishmentOf(siren, siret, asOf) ? siret.slice(siren.length) : null
+  const law = Ccom_r123_221.formeDuNumero({
+    dateAppreciationIn: date(asOf),
+    seulementDesChiffresIn: /^\d+$/.test(siren),
+    nombreDeChiffresIn: integer(siren.length),
+    complementSeulementDesChiffresIn: complement !== null && /^\d*$/.test(complement),
+    chiffresDuComplementIn: integer(complement?.length ?? 0),
+  })
+  return siret === undefined ? law.sirenConforme : law.sirenConforme && complement !== null && law.siretConforme
 }
 
 /** Whether a SIREN has the form of C. com. art. R123-221 today (nine digits), key not checked. */
@@ -64,17 +90,17 @@ export const hasSiretForm = (siret: string): boolean => /^\d+$/.test(siret) && h
 
 /**
  * What a form says when a SIREN or a SIRET does not have the form of C. com.
- * art. R123-221 on `asOf` (default today): the digits sireneNumberLengths of
+ * art. R123-221 on `asOf` (default today): the digits Ccom_r123_221.parametresNumero of
  * @kledg/law gives (9, and 14 for a SIRET since 2023; 11 to 14 before).
  */
 export function sireneFormMessages(asOf: string = today()): { siren: string; siret: string } {
   const law = lengths(asOf)
-  if (!law.applicable) return { siren: "Le SIREN n'a pas la forme attendue.", siret: "Le SIRET n'a pas la forme attendue." }
+  if (!law) return { siren: "Le SIREN n'a pas la forme attendue.", siret: "Le SIRET n'a pas la forme attendue." }
   const siret = law.siretDigitsMin === law.siretDigitsMax ? `exactement ${law.siretDigitsMax}` : `de ${law.siretDigitsMin} à ${law.siretDigitsMax}`
   return { siren: `Le SIREN compte exactement ${law.sirenDigits} chiffres.`, siret: `Le SIRET compte ${siret} chiffres.` }
 }
 
-// LAW-MISSING: the Luhn key of SIREN and SIRET numbers and the La Poste exception, INSEE SIRENE (not in C. com. art. R123-221, which sireneNumberForm reads)
+// The Luhn key of SIREN and SIRET numbers and the La Poste exception are INSEE practice (the SIRENE register): no official text states them, C. com. art. R123-221 (Ccom_r123_221.formeDuNumero) gives only the digits
 /** Whether a SIREN has the legal form (9 digits) with a valid Luhn key (La Poste accepted). */
 export function isValidSiren(value: string): boolean {
   if (!hasLegalForm(value)) return false
@@ -141,15 +167,15 @@ export function checkIdentifiers(input: IdentifierInput): { values: NormalizedId
   let siren = normalizeIdentifier(input.siren)
   const vatNumber = normalizeVatNumber(input.vatNumber)
   const law = lengths()
-  const sirenDigits = law.applicable ? `${law.sirenDigits} chiffres` : 'le nombre de chiffres attendu'
-  const siretDigits = !law.applicable ? 'le nombre de chiffres attendu' : law.siretDigitsMin === law.siretDigitsMax ? `${law.siretDigitsMax} chiffres` : `de ${law.siretDigitsMin} à ${law.siretDigitsMax} chiffres`
+  const sirenDigits = law ? `${law.sirenDigits} chiffres` : 'le nombre de chiffres attendu'
+  const siretDigits = !law ? 'le nombre de chiffres attendu' : law.siretDigitsMin === law.siretDigitsMax ? `${law.siretDigitsMax} chiffres` : `de ${law.siretDigitsMin} à ${law.siretDigitsMax} chiffres`
   if (siren !== null && !isValidSiren(siren)) {
     errors.push(`Le SIREN doit compter ${sirenDigits} et sa clé de contrôle doit être exacte\u00a0: vérifiez-le sur l’avis de situation Sirene.`)
   }
   if (siret !== null && !isValidSiret(siret)) {
     errors.push(`Le SIRET doit compter ${siretDigits} et sa clé de contrôle doit être exacte.`)
   }
-  if (siret !== null && siren !== null && isValidSiret(siret) && !siret.startsWith(siren)) {
+  if (siret !== null && siren !== null && isValidSiret(siret) && !isEstablishmentOf(siren, siret)) {
     errors.push('Le SIRET doit commencer par le SIREN du tiers.')
   }
   if (siren === null && siret !== null && isValidSiret(siret)) siren = sirenOf(siret)

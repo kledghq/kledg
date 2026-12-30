@@ -28,7 +28,9 @@ import type { AcomptePaid } from '@/lib/corporate-tax/acomptes'
 import { releveRows } from '@/lib/corporate-tax/releve-rows'
 import type { CorporateTaxEntryResult } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
 import { formatBp, formatEuros as formatLawEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
-import { corporateTaxAccounts, rentalIncomeContribution } from '@kledg/law'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import * as Cgi_234_quindecies from '@kledg/law/Cgi_234_quindecies'
+import { date, money, percentOf } from '@kledg/law/valeurs'
 import { article39WaiverWindow, corporateTaxRates, deficitFigures, previousDeficitsBox, naturalPersonsShareBp, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures, partnerLimitRateFigures } from './is-law-figures'
 import { formHeading } from '@/lib/forms/millesime'
 import { InternationalCard } from './international-card'
@@ -99,7 +101,8 @@ function article39WaiverText(): string {
 }
 
 /** The IS charge and the State account it is credited to (PCG art. 1214-44), through @kledg/law. */
-const IS_ACCOUNTS = corporateTaxAccounts()
+const IS_RULE = Pcg_1214_44.impotSurLesBenefices({})
+const IS_ACCOUNTS = { state: String(IS_RULE.compteDeLEtat), charge: String(IS_RULE.compteDeCharge) }
 
 const LAW_NOT_HELD = 'règle non disponible pour cette date dans @kledg/law'
 
@@ -246,7 +249,7 @@ function QuestionsCard({ companyId, view, canWrite, onSaved }: { companyId: stri
   const rates = rateLabels(fy.endDate)
   const personsBp = naturalPersonsShareBp(fy.endDate)
   const personsShare = personsBp === null ? null : formatBp(personsBp)
-  // The total box of the deficits table of the previous return (@kledg/law deficitTableBoxes)
+  // The total box of the deficits table of the previous return (casesDesDeficits of the 2033-D and 2058-B modules)
   const previousBox = view.regime ? previousDeficitsBox(view.regime, fy.startDate) : null
   const sources = {
     capital: view.answers.capitalPaidUp.from === 'books' ? 'Déduit des comptes : capital souscrit non appelé ou appelé non versé.' : null,
@@ -464,7 +467,7 @@ function PartnerInterestCard({ companyId, view, canWrite, onSaved }: { companyId
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {/* LAW-MISSING: the account of the interest on current accounts (6615), PCG list art. 1121-1: no article assigns it */}
+        {/* PRODUCT: the account of the interest on current accounts (6615), PCG list art. 1121-1: no article assigns it */}
         <p className="text-sm">
           Intérêts comptabilisés au compte 6615&nbsp;: <Amount value={euros(interest.interestPaidCents)} />
         </p>
@@ -516,7 +519,7 @@ function PartnerInterestCard({ companyId, view, canWrite, onSaved }: { companyId
 function RelatedInterestCard({ companyId, view }: { companyId: string; view: CorporateTaxView }) {
   const limits = view.partnerInterest?.limits
   if (!limits || (limits.relatedLoans.length === 0 && limits.unansweredLenders.length === 0)) return null
-  // The line of the add-back, as liasseAdjustmentLine of @kledg/law gives it (the adjustment of the worksheet)
+  // The line of the add-back, as the F2033_<millésime>_2033_b and F2050_<millésime>_2058_a modules of @kledg/law give it (the adjustment of the worksheet)
   const adjustment = view.partnerInterest?.adjustments.find((a) => a.id === 'related-interest')
   const line = adjustment ? (view.regime === 'simplified' ? `2033-B-SD, ligne ${adjustment.form.simplified}${adjustment.memo?.simplified ? `, dont case ${adjustment.memo.simplified}` : ''}` : `2058-A-SD, ligne ${adjustment.form.normal}`) : null
   return (
@@ -801,13 +804,13 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
       <CardContent className="space-y-4">
         <dl className="grid gap-2 text-sm sm:grid-cols-3">
           <div>
-            <dt className="text-muted-foreground text-xs">{balance.paidFrom === 'books' ? `Acomptes versés, d’après le compte ${IS_ACCOUNTS.state.number}` : 'Acomptes versés'}</dt>
+            <dt className="text-muted-foreground text-xs">{balance.paidFrom === 'books' ? `Acomptes versés, d’après le compte ${IS_ACCOUNTS.state}` : 'Acomptes versés'}</dt>
             <dd className="num">
               <Amount value={euros(balance.paidCents)} />
             </dd>
           </div>
           <div>
-            <dt className="text-muted-foreground text-xs">Acomptes d’après le compte {IS_ACCOUNTS.state.number}</dt>
+            <dt className="text-muted-foreground text-xs">Acomptes d’après le compte {IS_ACCOUNTS.state}</dt>
             <dd className="num">
               <Amount value={euros(balance.acomptesBookedCents)} />
             </dd>
@@ -961,7 +964,7 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
   const instalments = instalmentFigures(dueOn)
   const form = instalmentFormFigures(dueOn.slice(0, 4))
   const contribution = socialContributionInstalmentFigures(dueOn)
-  const rental = schedule.rentalContribution ? rentalIncomeContribution({ asOf: dueOn, baseCents: schedule.rentalContribution.rentsCents }) : null
+  const rental = schedule.rentalContribution ? Cgi_234_quindecies.contribution({ dateAppreciationIn: date(dueOn), baseIn: money(schedule.rentalContribution.rentsCents) }) : null
   return (
     <Card>
       <CardHeader>
@@ -1041,8 +1044,8 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
         ) : null}
         {schedule.rentalContribution ? (
           <p className="text-muted-foreground mt-2 text-xs">
-            {/* The rate from rentalIncomeContribution (CGI art. 234 quindecies) on the rents; the 100 € threshold from the 2571-SD notice (isInstalment2571Rates: CGI art. 1681 quater A is not in @kledg/law) */}
-            Contribution sur les revenus locatifs (ligne B01)&nbsp;: {rental?.applicable ? formatPercent(rental.ratePercent) : form ? formatBp(form.b01Bp) : '?'} de <Amount value={euros(schedule.rentalContribution.rentsCents)} /> de loyers, soit <Amount value={euros(schedule.rentalContribution.grossCents)} />
+            {/* The rate from Cgi_234_quindecies.contribution (CGI art. 234 quindecies) on the rents; the 100 € threshold from the 2571-SD notice (isInstalment2571Rates: CGI art. 1681 quater A is not in @kledg/law) */}
+            Contribution sur les revenus locatifs (ligne B01)&nbsp;: {rental?.applicable ? formatPercent(percentOf(rental.taux)) : form ? formatBp(form.b01Bp) : '?'} de <Amount value={euros(schedule.rentalContribution.rentsCents)} /> de loyers, soit <Amount value={euros(schedule.rentalContribution.grossCents)} />
             {schedule.rentalContribution.payableCents > 0 ? <>, un acompte unique à verser avec le dernier acompte.</> : <>&nbsp;: pas d’acompte, le montant ne dépasse pas {form?.b01FreeUpToCents != null ? formatLawEuros(form.b01FreeUpToCents) : 'le seuil du relevé'}.</>}
           </p>
         ) : null}
@@ -1064,7 +1067,7 @@ function ChargeCard({ companyId, view, canWrite, onDone }: { companyId: string; 
           <h2>Charge d’impôt de l’exercice</h2>
         </CardTitle>
         <CardDescription>
-          Au dernier jour de l’exercice, l’impôt et la contribution sociale (<Amount value={euros(c.corporateTaxCents + c.socialContribution.cents)} />) au débit du {IS_ACCOUNTS.charge.number} et au crédit du {IS_ACCOUNTS.state.number}. Kledg la prépare en brouillon&nbsp;; les crédits d’impôt se comptabilisent à part.
+          Au dernier jour de l’exercice, l’impôt et la contribution sociale (<Amount value={euros(c.corporateTaxCents + c.socialContribution.cents)} />) au débit du {IS_ACCOUNTS.charge} et au crédit du {IS_ACCOUNTS.state}. Kledg la prépare en brouillon&nbsp;; les crédits d’impôt se comptabilisent à part.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-3">
@@ -1221,7 +1224,7 @@ function PageSkeleton() {
  * impots.gouv.fr.
  */
 
-/** The case of a claim on the 2573-SD (@kledg/law form2573Lines), in French. */
+/** The case of a claim on the 2573-SD (@kledg/law Remb2573_2026_demande.demande, Remb2573_2026_demande.cession, Remb2573_2026_demande.transferts), in French. */
 const CLAIM_CASE: Record<NonNullable<CorporateTaxView['refundClaims'][number]['form']>['case'], string> = {
   notRefundable: 'non remboursable à ce jour',
   nonReportableRefundable: 'créance non reportable, remboursable',

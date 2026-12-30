@@ -1,7 +1,7 @@
 /**
  * The guard of every entry write (entry-guards.ts), through the rules of
- * @kledg/law it calls: entryRecordingDate (PCG art. 1031-4, closed year and
- * closed periods) and entryCanChange (PCG art. 1031-3, no deletion of a
+ * @kledg/law it calls: Pcg_1031_4.dateDEnregistrement (PCG art. 1031-4, closed year and
+ * closed periods) and Pcg_1031_3.caractereDefinitif (PCG art. 1031-3, no deletion of a
  * validated entry, so none in a closed year).
  */
 

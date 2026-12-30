@@ -41,7 +41,7 @@ export const PaymentTermsBodySchema = z.object({
   /**
    * Late payment penalty rate of the conditions of sale (C. com. L441-10, II), basis points a year; null: the legal
    * rate (ECB + 10 points). Left as saved when absent. Below three times the legal interest rate it is not valid and the
-   * default rate applies (latePaymentPenaltyRate of @kledg/law).
+   * default rate applies (Ccom_l441_10.tauxPenalitesRetard of @kledg/law).
    */
   latePenaltyRateBp: z.number().int('Le taux est exprimé en points de base entiers').min(0, 'Le taux ne peut pas être négatif').max(10_000, 'Le taux ne peut dépasser 100 %').nullable().optional(),
 })

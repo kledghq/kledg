@@ -100,7 +100,7 @@ type Matcher = Awaited<ReturnType<typeof import('@/lib/transactions/rule-service
 
 /** Sales account of a payment with no rule (706 Prestations de services, a subdivision of 70, PCG art. 1214-41) and its collected VAT (44571, vatAccountsFor). */
 const DEFAULT_SALES = listedAccount('706')
-const COLLECTED_VAT = vatAccount('collected')
+const COLLECTED_VAT = vatAccount('Collectee')
 
 interface PaymentLine {
   id: string
@@ -186,7 +186,7 @@ export async function bookStripeTaxPayments(companyId: string, stripe: StripeCli
         const paymentIntent = stripeIdOf(charge.payment_intent)
         const session = paymentIntent ? await stripe.checkoutSessionOfPaymentIntent(paymentIntent) : null
         const paymentCents = Math.abs(toCents(transaction.amount) ?? 0)
-        tax = session ? checkoutTaxOf(session, paymentCents) : { kind: 'none', session: null }
+        tax = session ? checkoutTaxOf(session, paymentCents, toIsoDateUtc(transaction.date)) : { kind: 'none', session: null }
       } catch (error) {
         if (error instanceof BankAuthorizationError) {
           result.stopped = error.message
@@ -320,7 +320,7 @@ async function readPayoutTaxes(companyId: string, stripe: StripeClient, result: 
       ],
       AND: [POSTABLE_TRANSACTION_WHERE, EURO_ACCOUNT_TRANSACTION_WHERE, { OR: [{ stripeTax: { equals: Prisma.AnyNull } }, { stripeTax: { path: ['complete'], equals: false } }] }],
     },
-    select: { id: true, side: true, providerData: true, stripeTax: true },
+    select: { id: true, date: true, side: true, providerData: true, stripeTax: true },
     orderBy: { date: 'asc' },
   })
   for (const line of lines) {
@@ -336,7 +336,7 @@ async function readPayoutTaxes(companyId: string, stripe: StripeClient, result: 
         if (prefix === 'ch_') {
           const paymentIntent = stripeIdOf((await stripe.getCharge(item.source)).payment_intent)
           const session = paymentIntent ? await stripe.checkoutSessionOfPaymentIntent(paymentIntent) : null
-          tax.items[item.source] = session ? checkoutTaxOf(session, item.cents) : { kind: 'none', session: null }
+          tax.items[item.source] = session ? checkoutTaxOf(session, item.cents, toIsoDateUtc(line.date)) : { kind: 'none', session: null }
         } else {
           const chargeId = stripeIdOf((await stripe.getRefund(item.source)).charge)
           const paid = chargeId && !ofInvoices.has(chargeId) ? await paidTaxOf(companyId, chargeId) : null

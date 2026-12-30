@@ -213,7 +213,7 @@ describe('simple mode catalogue', () => {
 describe('questions, one test per branch', () => {
   const at = (id: string, amountCents: number, answers: Record<string, string> = {}) => resolvePosting(findCategory(id)!, answers, amountCents)
 
-  describe('durable equipment (BOI-BIC-CHG-20-30-10: 500 € HT, @kledg/law lowValueAsset)', () => {
+  describe('durable equipment (BOI-BIC-CHG-20-30-10: 500 € HT, @kledg/law Pcg_212_6.bienDeFaibleValeur)', () => {
     it('expenses small equipment by default: 600,00 € TTC is 500,00 € HT', () => {
       expect(defaultAnswerOf(findCategory('materiel-informatique')!, 60_000, null, '2026-06-15')).toBe('consumable')
       expect(at('materiel-informatique', 60_000)).toMatchObject({ status: 'ready', posting: { account: '6063' }, answers: { durable: 'consumable' } })

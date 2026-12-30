@@ -17,7 +17,7 @@ import { isFranchiseRegime } from '@/lib/companies/vat-regime-on'
 import { parseDeadlineSettings } from '@/lib/deadlines/settings'
 import { calendarDayOf } from '@/lib/utils/date'
 import { toCents } from '@/lib/utils/money'
-import { eInvoiceDataOn, eInvoiceFormats, eInvoicingCategory, eReportingSchedule, lifecycleStatuses, referenceFiscalYear, reformMentions, type CategoryFigures, type LawSource, type ReformMention, type ReformMentionId, type ReportingSchedule } from './law-missing'
+import { eInvoiceDataOn, eInvoiceFormats, eInvoicingCategory, eReportingSchedule, lifecycleStatuses, referenceFiscalYear, reformMentions, type CategoryFigures, type ReformMention, type ReformMentionId, type ReportingSchedule } from './law-missing'
 import { pickReferenceYear, readiness, type Readiness } from './readiness'
 import { customerKind } from './scope'
 import { reportingRegime } from './e-reporting'
@@ -27,6 +27,7 @@ import { legalMentions, legalMentionsInputOf, type MentionField } from '@/lib/le
 /** The identity mentions the other checks do not cover (SIREN, VAT number and seat have their own). */
 const IDENTITY_FIELDS: ReadonlySet<MentionField> = new Set(['legalType', 'shareCapital', 'rcsCity'])
 import { EInvoicingSettingsSchema, parseEInvoicingSettings, type EInvoicingSettings } from './settings'
+import type { TextSource } from '@/lib/law/text-source'
 
 const day = (d: Date) => calendarDayOf(d) as string
 
@@ -82,16 +83,16 @@ export interface EInvoicingView extends Readiness {
   proposedCategory: Readiness['category'] | null
   /** Schedule in force when the transmissions start; null before the texts (2026-07-29). */
   reporting: { regime: ReturnType<typeof reportingRegime>; schedule: ReportingSchedule | null }
-  /** The four mentions of the reform (reformMentions of @kledg/law), with when each is due. */
+  /** The four mentions of the reform (Cgian2_242_nonies_a.mentionsAjoutees, Decret_2022_1299_3.datesDApplication, Loi_2022_1157_26.calendrierDeLaReforme of @kledg/law), with when each is due. */
   mentions: Array<ReformMention & { when: string }>
-  /** The formats of the text on the day, each with whether Kledg writes it (eInvoiceFormats of @kledg/law). */
+  /** The formats of the text on the day, each with whether Kledg writes it (Cgian4_41_septies_c.formatsDeFacture of @kledg/law). */
   formats: ReturnType<typeof eInvoiceFormats>['formats']
-  /** Every status, the mandatory ones of the text for this company (eInvoiceStatuses of @kledg/law). */
+  /** Every status, the mandatory ones of the text for this company (Cgian4_41_septies_g.statutsDeTraitement, Cgian4_41_septies_g.auteurDuStatut of @kledg/law). */
   statuses: ReturnType<typeof lifecycleStatuses>['statuses']
-  /** The data an e-invoice carries and from when (eInvoiceData of @kledg/law); null before the text. */
+  /** The data an e-invoice carries and from when (Cgian4_41_septies_d.listeDesDonnees of @kledg/law); null before the text. */
   invoiceData: ReturnType<typeof eInvoiceDataOn>
   platformConnected: false
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export async function loadEInvoicing(companyId: string, options: { now?: Date } = {}): Promise<EInvoicingView> {

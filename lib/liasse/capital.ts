@@ -25,17 +25,28 @@
  */
 
 import { formatCentsFr } from '@/lib/utils/money'
-import { form2033FCapital, form2033FListingThreshold, form2059FCapital, form2059FListingThreshold, form2059GSubsidiaries, form2033GListingThreshold, form2059GListingThreshold } from '@kledg/law'
+import * as F2033_2033_f from '@kledg/law/F2033_2033_f'
+import * as F2033_2033_g from '@kledg/law/F2033_2033_g'
+import * as F2050_2059_f from '@kledg/law/F2050_2059_f'
+import * as F2050_2059_g from '@kledg/law/F2050_2059_g'
+import { millesimeIn } from '@/lib/law/millesime'
+import { decimal, integer, percentOf } from '@kledg/law/valeurs'
 import { formatPercent } from '@/lib/utils/law-format'
-import { cell, check, count, field, lawForm, manual, percent, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection } from './cells'
+import { cell, check, count, field, manual, percent, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection } from './cells'
+
+/** A holding in hundredths of a percent (10 % = 1000), as the scopes take it. */
+const holding = (hundredths: number) => {
+  if (!Number.isSafeInteger(hundredths) || hundredths < 0) throw new RangeError(`a holding must be a whole number of hundredths of a percent, got ${hundredths}`)
+  return decimal(`${hundredths}/10000`)
+}
 
 /**
  * For each holding (hundredths of a percent), whether the 2059-G-SD lists it:
- * held at 10 % at least (form2059GSubsidiaries of @kledg/law; the 2033-G-SD
+ * held at 10 % at least (`filialesEtParticipations` of the 2059-G module; the 2033-G-SD
  * has the same threshold).
  */
 export function listedHoldings(hundredths: readonly number[], millesime: number): boolean[] {
-  return lawForm(form2059GSubsidiaries({ millesime, holdingsHundredths: [...hundredths] }), '2059-G-SD').listed
+  return [...F2050_2059_g.filialesEtParticipations({ millesimeIn: millesimeIn(F2050_2059_g, millesime, '2059-G-SD'), detentionsIn: hundredths.map(holding) }).aDeclarer]
 }
 
 export interface AddressText {
@@ -149,12 +160,14 @@ export function buildCapitalForm(input: CapitalInput, millesime: number): Liasse
       : manual(codes.totalShares, `Total des lignes ${codes.legalShares} + ${codes.naturalShares}`, "Le nombre de parts ou d'actions manque pour au moins un associé."),
   ]
 
-  // Who holds enough of the capital to be listed, and the share from which they are: form2033FCapital or form2059FCapital,
-  // form2033FListingThreshold or form2059FListingThreshold of @kledg/law
+  // Who holds enough of the capital to be listed, and the share from which they are: `compositionDuCapital` of the 2033-F or 2059-F module
   const simplified = input.form.number === '2033-F-SD'
-  const capitalInput = { millesime, legalHolders: legal.length, legalShares: 0, naturalHolders: natural.length, naturalShares: 0, holdingsHundredths: holders.map((h) => h.percentHundredths) }
-  const listedHolders = lawForm(simplified ? form2033FCapital(capitalInput) : form2059FCapital(capitalInput), input.form.number).listed
-  const threshold = formatPercent(lawForm((simplified ? form2033FListingThreshold : form2059FListingThreshold)({ millesime }), input.form.number).thresholdPercent)
+  const detentionsIn = holders.map((h) => holding(h.percentHundredths))
+  const composition = simplified
+    ? F2033_2033_f.compositionDuCapital({ millesimeIn: millesimeIn(F2033_2033_f, millesime, input.form.number), ligne901In: integer(legal.length), ligne902In: integer(0), ligne903In: integer(natural.length), ligne904In: integer(0), detentionsIn })
+    : F2050_2059_f.compositionDuCapital({ millesimeIn: millesimeIn(F2050_2059_f, millesime, input.form.number), ligneP1In: integer(legal.length), ligneP3In: integer(0), ligneP2In: integer(natural.length), ligneP4In: integer(0), detentionsIn })
+  const listedHolders = composition.aLister
+  const threshold = formatPercent(percentOf(composition.seuilDetention))
   const declaredIds = new Set(holders.filter((_, i) => listedHolders[i]).map((h) => h.id))
   const declared = (h: HolderIdentity) => declaredIds.has(h.id)
   const sharesCell = (h: HolderIdentity) =>
@@ -256,8 +269,11 @@ export interface SubsidiariesInput {
 
 /** Filiales et participations (2033-G-SD, 2059-G-SD). */
 export function buildSubsidiariesForm(input: SubsidiariesInput, millesime: number): LiasseForm {
-  // The share from which a company is listed, for the copy below: form2033GListingThreshold or form2059GListingThreshold of @kledg/law
-  const threshold = formatPercent(lawForm((input.form.number === '2033-G-SD' ? form2033GListingThreshold : form2059GListingThreshold)({ millesime }), input.form.number).thresholdPercent)
+  // The share from which a company is listed, for the copy below: `filialesEtParticipations` of the 2033-G or 2059-G module
+  const seuil = input.form.number === '2033-G-SD'
+    ? F2033_2033_g.filialesEtParticipations({ millesimeIn: millesimeIn(F2033_2033_g, millesime, input.form.number), detentionsIn: [] }).seuilDetention
+    : F2050_2059_g.filialesEtParticipations({ millesimeIn: millesimeIn(F2050_2059_g, millesime, input.form.number), detentionsIn: [] }).seuilDetention
+  const threshold = formatPercent(percentOf(seuil))
   const listedFlags = listedHoldings(input.subsidiaries.map((s) => s.ownershipHundredths), millesime)
   const listed = input.subsidiaries.filter((_, i) => listedFlags[i])
   const countCell: LiasseCell =

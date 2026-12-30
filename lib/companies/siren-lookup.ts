@@ -10,7 +10,8 @@
  * information instead.
  */
 
-import { sireneNumberForm } from '@kledg/law'
+import * as Ccom_r123_221 from '@kledg/law/Ccom_r123_221'
+import { date, integer, textInForce } from '@kledg/law/valeurs'
 import { legalTypeFromNatureJuridique, type LegalType } from './legal-forms'
 
 /** What the wizard prefills, every field editable. */
@@ -67,12 +68,14 @@ export interface ApiSearchResponse {
   total_results?: number
 }
 
-/** The SIREN typed (spaces allowed) when it has the form of C. com. art. R123-221 today (nine digits, @kledg/law sireneNumberForm). */
+/** The SIREN typed (spaces allowed) when it has the form of C. com. art. R123-221 today (nine digits, Ccom_r123_221.formeDuNumero of @kledg/law). */
 export function normalizeSiren(value: string): string | null {
   const digits = value.replace(/\s+/g, '')
   if (digits === '') return null
-  const law = sireneNumberForm({ asOf: new Date().toISOString().slice(0, 10), siren: digits })
-  return law.applicable && law.sirenConforming ? digits : null
+  const asOf = new Date().toISOString().slice(0, 10)
+  if (!textInForce(Ccom_r123_221, asOf)) return null
+  const law = Ccom_r123_221.formeDuNumero({ dateAppreciationIn: date(asOf), seulementDesChiffresIn: /^\d+$/.test(digits), nombreDeChiffresIn: integer(digits.length), complementSeulementDesChiffresIn: true, chiffresDuComplementIn: integer(0) })
+  return law.sirenConforme ? digits : null
 }
 
 /**

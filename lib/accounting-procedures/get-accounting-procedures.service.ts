@@ -96,5 +96,5 @@ export async function getAccountingProcedures(companyId: string, now?: Date): Pr
     storagePlace: invoiceStoragePlace(today).message,
     invoiceSeals: { sealed, unsealed },
   }
-  return { required: proceduresDocument({ computerised: true }).required, data, document: buildProcedures(data), retention }
+  return { required: proceduresDocument({ asOf: today, computerised: true }).required, data, document: buildProcedures(data), retention }
 }

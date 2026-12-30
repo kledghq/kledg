@@ -20,12 +20,18 @@ import { Field, HelpTip } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate, frenchVatRatesBp, parseQuantity } from '@/lib/invoices/amounts'
 import { REVERSE_CHARGE_KINDS, REVERSE_CHARGE_LABELS, reverseChargeDefaultRateBp } from '@/lib/invoices/reverse-charge'
-import { isForeignVatCountry } from '@/lib/invoices/foreign-vat'
-import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
+import { foreignVatCountriesOn } from '@/lib/invoices/foreign-vat'
+import { memberStateLabel } from '@/lib/invoices/oss'
 import { localDateToIso } from '@/lib/utils/date'
 import { formatLawDay } from '@/lib/utils/law-format'
-import { maxPaymentDueDate, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor, vatDueRule, vatRates } from '@kledg/law'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Pcg_1214_40 from '@kledg/law/Pcg_1214_40'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import { date, optional, UNIT, isoDate, textInForce } from '@kledg/law/valeurs'
+import * as Ccom_l441_10 from '@kledg/law/Ccom_l441_10'
 import { InvoiceTotals } from './invoice-totals'
+import { bpCut } from '@/lib/law/numbers'
 
 export type InvoiceDirection = 'SALE' | 'PURCHASE'
 
@@ -52,8 +58,6 @@ const NO_REVERSE_CHARGE = 'NONE'
 
 /** Select value of a purchase at French VAT (or none). */
 const NO_FOREIGN_VAT = 'NONE'
-/** The member states whose VAT a purchase may bear: all of the Union but France (lib/invoices/foreign-vat.ts). */
-const FOREIGN_VAT_COUNTRIES = [...EU_MEMBER_STATES].filter(isForeignVatCountry).sort()
 /** "1900" shown as "19", "550" as "5,5". */
 const bpToPercentText = (bp: string) => (bp === '' || Number.isNaN(Number(bp)) ? '' : String(Number(bp) / 100).replace('.', ','))
 /** "19" or "5,5" in basis points ("1900", "550"); empty or not a number: "". */
@@ -81,7 +85,7 @@ const formSchema = z.object({
   billingStreet: z.string().trim().max(200).optional(),
   billingPostalCode: z.string().trim().max(20).optional(),
   billingCity: z.string().trim().max(100).optional(),
-  // LAW-MISSING: invoice type codes (380 invoice, 381 credit note, 386 deposit invoice), UNTDID 1001 code list of EN 16931
+  // SPEC: invoice type codes (380 invoice, 381 credit note, 386 deposit invoice), UNTDID 1001 code list of EN 16931
   // (electronic invoicing, CGI art. 289 bis): @kledg/law holds no e-invoicing code list.
   typeCode: z.enum(['380', '381', '386']),
   /** A credit note: the invoice it corrects (CGI art. 289, I, 5); empty: not chosen. */
@@ -151,34 +155,38 @@ function numberIsTyped(sale: boolean, numbering: InvoiceFormValues['numbering'],
   return info?.settings.mode !== 'AUTO'
 }
 
-/** The normal VAT rate of mainland France on `day` (vatRates of @kledg/law), empty when no rule is held: the user picks one. */
+/** The normal VAT rate of mainland France on `day` (@kledg/law Ordonnance_2025_1247_49.niveauxDeTaux: CGI art. 278, CIBS art. L213-151 from 2027), empty when no rule is held: the user picks one. */
 function normalRateOn(day: string): string {
-  const rates = vatRates({ asOf: day, territory: 'mainland' })
-  return rates.applicable ? String(rates.normalBp) : ''
+  const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: date(day), territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
+  const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
+  return rate ? String(bpCut(rate)) : ''
 }
 
-/** Copy of the latest due date of an invoice issued on `day` (Code de commerce, art. L441-10, maxPaymentDueDate). */
+/** Copy of the latest due date of an invoice issued on `day` (Code de commerce, art. L441-10, Ccom_l441_10.delaiMaximalPaiement). */
 function dueDateHint(day: string): string {
-  const max = day ? maxPaymentDueDate({ asOf: day }) : null
-  const limit = max?.applicable ? ` Au plus tard le ${formatLawDay(max.maxDueDate)} pour une facture de ce jour (Code de commerce, art. L441-10).` : ' Au plus le délai du Code de commerce (art. L441-10).'
+  const max = day && textInForce(Ccom_l441_10, day) ? isoDate(Ccom_l441_10.delaiMaximalPaiement({ dateAppreciationIn: date(day), facturePeriodiqueIn: false }).echeanceMaximale) : null
+  const limit = max ? ` Au plus tard le ${formatLawDay(max)} pour une facture de ce jour (Code de commerce, art. L441-10).` : ' Au plus le délai du Code de commerce (art. L441-10).'
   return `Vide\u00a0: le délai de paiement du tiers, sinon celui de la société.${limit}`
 }
 
-/** Copy of a deposit invoice: its account (PCG art. 1214-40, 1214-41) and when its VAT is due (vatDueRule on `day`). */
+/** Copy of a deposit invoice: its account (PCG art. 1214-40, 1214-41) and when its VAT is due (@kledg/law Ordonnance_2025_1247_49.exigibilite: CGI art. 269, 2, a, CIBS art. L214-2 from 2027, on `day`). */
 function depositHint(sale: boolean, day: string): string {
-  const account = sale ? salesInvoiceAccounts().advancesReceived.number : purchaseInvoiceAccounts('goodsOrServices').advancesPaid.number
-  const rule = day ? vatDueRule({ asOf: day, operation: 'goods' }) : null
-  const vat = !rule?.applicable
-    ? 'Kledg ne connaît pas la règle d’exigibilité de la TVA à cette date.'
-    : rule.advancePaymentsDue
-      ? `sa TVA est exigible à l’encaissement de l’acompte, y compris pour une livraison de biens (${rule.sources.map((s) => s.label).join(', ')}).`
-      : `pour une livraison de biens, sa TVA n’est exigible qu’à la livraison (${rule.sources.map((s) => s.label).join(', ')}).`
-  return `Facture d’acompte\u00a0: comptabilisée en avances et acomptes (${account}), ${vat}`
+  const account = String(sale ? Pcg_1214_41.factureDeVente({}).compteDesAvancesRecues : Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)
+  return `Facture d’acompte\u00a0: comptabilisée en avances et acomptes (${account}), ${day ? goodsAdvanceVat(day) : 'Kledg ne connaît pas la règle d’exigibilité de la TVA à cette date.'}`
+}
+
+function goodsAdvanceVat(day: string): string {
+  const r = Ordonnance_2025_1247_49.exigibilite({ dateAppreciationIn: date(day), operationIn: Ordonnance_2025_1247_49.OperationExigibilite.Livraison(UNIT), optionDebitsIn: false })
+  if (r.code.tag === 'AucunCode') return 'Kledg ne connaît pas la règle d’exigibilité de la TVA à cette date.'
+  const source = r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L214-2' : 'CGI, art. 269, 2, a'
+  return r.acompteExigible
+    ? `sa TVA est exigible à l’encaissement de l’acompte, y compris pour une livraison de biens (${source}).`
+    : `pour une livraison de biens, sa TVA n’est exigible qu’à la livraison (${source}).`
 }
 
 const FIXED_ASSET_VAT = (() => {
-  const accounts = vatAccountsFor('deductibleFixedAssets')
-  return (accounts.subdivision ?? accounts.account).number
+  const accounts = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.DeductibleSurImmobilisations(UNIT) })
+  return String(optional(accounts.subdivision) ?? accounts.compte)
 })()
 
 const emptyLine = (day: string, tiers?: TiersOption): InvoiceFormValues['lines'][number] => ({
@@ -630,9 +638,10 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value={NO_FOREIGN_VAT}>Non, TVA française ou sans TVA</SelectItem>
-                        {FOREIGN_VAT_COUNTRIES.map((country) => (
+                        {/* The member states whose VAT a purchase may bear on its day: all of the Union but France (lib/invoices/foreign-vat.ts); for goods, the wider list (Northern Ireland included), the server checks the nature of the lines */}
+                        {foreignVatCountriesOn(issueDateChoice, 'GOODS').map((country) => (
                           <SelectItem key={country} value={country}>
-                            {country}
+                            {memberStateLabel(country)}
                           </SelectItem>
                         ))}
                       </SelectContent>

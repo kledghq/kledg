@@ -82,6 +82,24 @@ describe('commissaire aux comptes (auditorRequired)', () => {
     expect(view.summary).toContain('Le mandat est de trois exercices')
   })
 
+  // Ordonnance_2023_77_40.formeDuLivreIIDuJour: an SEL in SAS form follows Book II of the Code de commerce (C. com. L227-9-1), by loi n° 90-1258, art. 1 from 2001-05-16, by the ordonnance n° 2023-77, art. 40 from 1 September 2024
+  it('a SELAS: the rule of a SAS, under loi n° 90-1258 then the ordonnance n° 2023-77; a notice before 2001-05-16', () => {
+    const before = auditorObligation(facts({ legalType: 'SELAS', fiscalYear: { startDate: '2023-07-01', endDate: '2024-06-30' } }))!
+    expect(before).toMatchObject({ required: true, thresholdsExceeded: true })
+    expect(before.sources.map((s) => s.label)).toContain('Loi n° 90-1258 du 31 décembre 1990, art. 1')
+    const after = auditorObligation(facts({ legalType: 'SELAS' }))!
+    expect(after.required).not.toBeNull()
+    expect(after.sources.map((s) => s.label)).toContain('Ordonnance n° 2023-77 du 8 février 2023, art. 40')
+    // Exercices closed from 2009 to 2016-04-01 (GAPS 301): the rule of a SAS too
+    const old = auditorObligation(facts({ legalType: 'SELAS', fiscalYear: { startDate: '2015-01-01', endDate: '2015-12-31' } }))!
+    expect(old.required).not.toBeNull()
+    // Before the first version held of loi n° 90-1258, art. 1: no rule
+    const oldest = auditorObligation(facts({ legalType: 'SELAS', fiscalYear: { startDate: '2000-01-01', endDate: '2000-12-31' } }))!
+    expect(oldest.required).toBeNull()
+    expect(oldest.summary).toContain('d’une SELAS')
+    expect(oldest.summary).toContain('loi n° 90-1258')
+  })
+
   it('no rule for a SARL: no answer', () => {
     expect(auditorObligation(facts({ legalType: 'SARL' }))).toBeNull()
   })

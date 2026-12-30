@@ -42,7 +42,11 @@
 
 import { ANALYTIC_TARGET_INCLUDE, applyAnalyticTargetsInTx } from '@/lib/analytics/rule-analytics'
 import type { Prisma } from '@prisma/client'
-import { accountNumber, vatAccountsFor } from '@kledg/law'
+import * as Pcg_1111_1 from '@kledg/law/Pcg_1111_1'
+import * as Pcg_1214_40 from '@kledg/law/Pcg_1214_40'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import { UNIT } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { ensureAccounts, ensureJournal } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { loadRootAccount } from '@/lib/accounting/root-account'
@@ -56,11 +60,10 @@ import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { formatVatRate } from './amounts'
 import { isFrenchVatRateOn } from './vat-rates'
-import { purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
-import { chartAccount } from '@/lib/accounting/pcg-labels'
+import { accountClassIn, chartAccount, classDigit, listed } from '@/lib/accounting/pcg-labels'
 import { earlierVatDueDay, selfAssessedVatDueDay } from './reverse-charge'
 import { SELF_ASSESSED_DUE_ACCOUNTS, selfAssessedKindOf } from './self-assessed-accounts'
-import { isOssCountry, MAX_EU_VAT_RATE_BP, OSS_VAT_ACCOUNT, OSS_VAT_ACCOUNT_LABEL } from './oss'
+import { isOssCountry, MAX_EU_VAT_RATE_BP, natureOfLines, OSS_VAT_ACCOUNT, OSS_VAT_ACCOUNT_LABEL } from './oss'
 import { FOREIGN_VAT_ACCOUNT, isForeignVatCountry } from './foreign-vat'
 import { accountByRoot, accountsByCode } from './ledger-accounts'
 import { listedAccount, openedSubdivision, vatAccount } from './law-accounts'
@@ -72,19 +75,19 @@ import { invoiceWithholding, WITHHOLDING_INVOICE_SELECT } from './non-resident-w
 import { NON_RESIDENT_WITHHOLDING_ACCOUNT } from './non-resident-withholding'
 
 /**
- * Roots of the VAT accounts: 44566, 44562 and 44571 from vatAccountsFor of
+ * Roots of the VAT accounts: 44566, 44562 and 44571 from Pcg_1214_44.compteDeTaxe of
  * @kledg/law (PCG art. 1214-44, list of art. 1121-1); 44574, 44579 and
- * 44588, subdivisions of 4457 and of 4458 ("en attente", vatAccountsFor
- * 'pending') the list does not name, which Kledg opens (art. 1131-1).
+ * 44588, subdivisions of 4457 and of 4458 ("en attente",
+ * ARegulariserOuEnAttente) the list does not name, which Kledg opens (art. 1131-1).
  */
-const COLLECTED_ROOT = vatAccountsFor('collected').account.number
-const PENDING_ROOT = vatAccountsFor('pending').account.number
+const COLLECTED_ROOT = String(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.Collectee(UNIT) }).compte)
+const PENDING_ROOT = String(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.ARegulariserOuEnAttente(UNIT) }).compte)
 const DEDUCTIBLE_PENDING = openedSubdivision('44588', PENDING_ROOT, 'TVA déductible en attente de paiement')
 
 export const VAT_ACCOUNT_ROOTS: Record<VatAccountKey, { root: string; label: string }> = {
-  deductible: vatAccount('deductibleGoodsAndServices'),
-  deductibleFixedAssets: vatAccount('deductibleFixedAssets'),
-  collected: vatAccount('collected'),
+  deductible: vatAccount('DeductibleSurAutresBiensEtServices'),
+  deductibleFixedAssets: vatAccount('DeductibleSurImmobilisations'),
+  collected: vatAccount('Collectee'),
   collectedPending: openedSubdivision('44574', COLLECTED_ROOT, 'TVA collectée en attente d’encaissement'),
   collectedOss: openedSubdivision(OSS_VAT_ACCOUNT, COLLECTED_ROOT, OSS_VAT_ACCOUNT_LABEL),
   deductiblePending: DEDUCTIBLE_PENDING,
@@ -128,11 +131,8 @@ export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId
 /** Revenue account of a sale line without one: 706 for services, 707 for goods (PCG art. 1121-1). */
 /** Default revenue account of a sales line by nature, from the list of PCG art. 1121-1: 706 Prestations de services, 707 Ventes de marchandises. */
 const DEFAULT_SALE_ACCOUNT = { SERVICES: listedAccount('706'), GOODS: listedAccount('707') } as const
-/** Class of an account number (PCG art. 1111-1, accountNumber of @kledg/law); null for a number outside the framework. */
-const classOf = (code: string) => {
-  const number = accountNumber(code)
-  return number.inFramework ? number.accountClass : null
-}
+/** Class of an account number (PCG art. 1111-1, Pcg_1111_1.classeDeCompte of @kledg/law); null for a number outside the framework. */
+const classOf = (code: string) => (code.length > 0 && Pcg_1111_1.classeDeCompte(accountClassIn(code)).dansLeCadreComptable ? classDigit(code) : null)
 
 const depositAccount = (ref: { number: string; label: string }) => {
   const { code, label } = chartAccount(ref)
@@ -141,7 +141,7 @@ const depositAccount = (ref: { number: string; label: string }) => {
 
 /**
  * Accounts of the lines of a deposit invoice (PCG art. 1214-40 and 1214-41,
- * `purchaseInvoiceAccounts` and `salesInvoiceAccounts` of @kledg/law): 4191
+ * `Pcg_1214_40.factureDAchat` and `Pcg_1214_41.factureDeVente` of @kledg/law): 4191
  * "Clients - Avances et acomptes reçus sur commandes", 4091 "Fournisseurs -
  * Avances et acomptes versés sur commandes". A deposit on an order of a
  * fixed asset goes to 4091 too during the year (GAPS 122 of kledg-law);
@@ -149,9 +149,9 @@ const depositAccount = (ref: { number: string; label: string }) => {
  * closing moves it, which Kledg leaves to the user (depositInvoiceNote).
  */
 export const DEPOSIT_ACCOUNTS = {
-  SALE: depositAccount(salesInvoiceAccounts().advancesReceived),
-  PURCHASE: depositAccount(purchaseInvoiceAccounts('goodsOrServices').advancesPaid),
-  FIXED_ASSET: depositAccount(purchaseInvoiceAccounts('tangibleAsset').advancesPaid),
+  SALE: depositAccount(listed(Pcg_1214_41.factureDeVente({}).compteDesAvancesRecues)),
+  PURCHASE: depositAccount(listed(Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)),
+  FIXED_ASSET: depositAccount(listed(Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.ImmobilisationCorporelle(UNIT) }).compteDesAvancesVersees)),
 } as const
 
 const JOURNALS = { PURCHASE: { code: 'AC', label: 'Achats' }, SALE: { code: 'VE', label: 'Ventes' } } as const
@@ -225,12 +225,14 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
 
     // Another member state's VAT: a sale through the one-stop shop, posted to 44579; a purchase whose VAT is
     // claimed back from that state (foreign-vat.ts), posted to 4671; at that state's rates
+    // By the nature of the lines: Northern Ireland (XI) is a member state for goods only (natureOfLines), a distance sale or a purchase of goods
     const ossCountry = invoice.vatCountry
     if (ossCountry) {
-      if (invoice.direction === 'PURCHASE' && !isForeignVatCountry(ossCountry)) {
+      const nature = natureOfLines(invoice.lines)
+      if (invoice.direction === 'PURCHASE' && !isForeignVatCountry(ossCountry, day, nature)) {
         throw new ValidationError(`${ossCountry} n’est pas un autre État de l’Union : Kledg ne comptabilise pas cette facture avec sa TVA.`)
       }
-      if (invoice.direction === 'SALE' && !isOssCountry(ossCountry)) {
+      if (invoice.direction === 'SALE' && !isOssCountry(ossCountry, day, nature)) {
         throw new ValidationError(`La TVA de ${ossCountry} ne se déclare au guichet unique que sur une vente à un particulier d’un autre État de l’Union : Kledg ne comptabilise pas cette facture.`)
       }
       const outOfRange = invoice.vatBreakdown.find((row) => row.vatRateBp < 0 || row.vatRateBp > MAX_EU_VAT_RATE_BP)
@@ -249,7 +251,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
     const supplier = { vatNumber: invoice.sellerVatNumber ?? invoice.tiers.vatNumber, country: invoice.tiers.address?.country ?? null }
     const reverseCharge =
       invoice.reverseCharge && invoice.reverseChargeRateBp
-        ? { kind: invoice.reverseCharge, rateBp: invoice.reverseChargeRateBp, outsideEu: selfAssessedKindOf(invoice.reverseCharge, supplier) === 'foreignServices' }
+        ? { kind: invoice.reverseCharge, rateBp: invoice.reverseChargeRateBp, outsideEu: selfAssessedKindOf(invoice.reverseCharge, supplier, day) === 'foreignServices' }
         : null
     if (reverseCharge && !isFrenchVatRateOn(reverseCharge.rateBp, day)) {
       throw new ValidationError(`Le taux de ${formatVatRate(reverseCharge.rateBp)} à autoliquider n’est pas un taux de TVA français au ${formatIsoDateFr(day)}\u00a0: corrigez la facture.`)

@@ -23,7 +23,10 @@ import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { AmountInput } from '@/components/ui/amount-input'
 import { DateInput } from '@/components/ui/date-input'
-import { resultAllocationAccount, resultAllocationAccounts } from '@kledg/law'
+import * as Pcg_1211_12 from '@kledg/law/Pcg_1211_12'
+import * as Pcg_1211_10 from '@kledg/law/Pcg_1211_10'
+import * as Pcg_1214_45 from '@kledg/law/Pcg_1214_45'
+import { money, UNIT } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 import { legalReserveRule } from './legal-reserve-copy'
 
@@ -53,9 +56,17 @@ interface Props {
 }
 
 /** Accounts of the allocation of the result (PCG art. 1211-10 to 1211-12, 1214-45), through @kledg/law. */
-const ACCOUNTS = resultAllocationAccounts({ form: 'company', profit: true })
-const LOSS_ACCOUNTS = resultAllocationAccounts({ form: 'company', profit: false })
-const LOSS_CARRIED_FORWARD = resultAllocationAccount({ entity: 'company', remainderCents: -1 }).account
+const resultAccount = (beneficeIn: boolean) => String(Pcg_1211_12.soldeDuResultat({ formeIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), beneficeIn, comptes120Et129In: true, comptes110Et119In: true }).compteDuResultat)
+const PROFIT_ACCOUNT = resultAccount(true)
+const LOSS_ACCOUNT = resultAccount(false)
+const LEGAL_RESERVE = String(Pcg_1211_10.reserve({ reserveIn: Pcg_1211_10.NatureDeReserve.ReserveLegale(UNIT) }).subdivision)
+const STATUTORY_RESERVES = String(Pcg_1211_10.reserve({ reserveIn: Pcg_1211_10.NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT) }).subdivision)
+const OTHER_RESERVES = String(Pcg_1211_10.reserve({ reserveIn: Pcg_1211_10.NatureDeReserve.AutresReserves(UNIT) }).subdivision)
+const DIVIDENDS_PAYABLE = String(Pcg_1214_45.dividendesAPayer({ origineIn: Pcg_1214_45.Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite)
+/** Where the remainder of a company goes (PCG art. 1211-12, Pcg_1211_12.affectation): 110 or 119. */
+const remainderAccount = (remainderCents: number) =>
+  String(Pcg_1211_12.affectation({ entiteIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), reliquatIn: money(remainderCents, 'remainderCents'), comptes110Et119OuvertsIn: true }).compte)
+const LOSS_CARRIED_FORWARD = remainderAccount(-1)
 
 const euros = (amount: number) =>
   new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(amount)
@@ -173,27 +184,27 @@ export function ResultAllocationDialog({ companyId, fiscalYear, open, onOpenChan
           {plan && !nothing && (
             <div className="rounded-md bg-muted p-3 text-sm space-y-1">
               <div className="flex justify-between">
-                <span>{plan.result >= 0 ? `Bénéfice à affecter (${ACCOUNTS.result.number})` : `Perte à reporter (${LOSS_ACCOUNTS.result.number})`}</span>
+                <span>{plan.result >= 0 ? `Bénéfice à affecter (${PROFIT_ACCOUNT})` : `Perte à reporter (${LOSS_ACCOUNT})`}</span>
                 <span className="font-mono">{euros(plan.result)}</span>
               </div>
               {plan.result > 0 && (
                 <>
                   <div className="flex justify-between">
-                    <span>Réserve légale ({ACCOUNTS.reserves.legal.number}){plan.legalReserveRequired ? '' : '\u00a0: non obligatoire pour cette forme'}</span>
+                    <span>Réserve légale ({LEGAL_RESERVE}){plan.legalReserveRequired ? '' : '\u00a0: non obligatoire pour cette forme'}</span>
                     <span className="font-mono">{euros(plan.legalReserve)}</span>
                   </div>
                   {(plan.statutoryReserves ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span>Réserves statutaires ({ACCOUNTS.reserves.statutory.number})</span>
+                      <span>Réserves statutaires ({STATUTORY_RESERVES})</span>
                       <span className="font-mono">{euros(plan.statutoryReserves ?? 0)}</span>
                     </div>
                   )}
                   <div className="flex justify-between">
-                    <span>Dividendes ({ACCOUNTS.dividendsPayable.number})</span>
+                    <span>Dividendes ({DIVIDENDS_PAYABLE})</span>
                     <span className="font-mono">{euros(plan.dividends)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Autres réserves ({ACCOUNTS.reserves.other.number})</span>
+                    <span>Autres réserves ({OTHER_RESERVES})</span>
                     <span className="font-mono">{euros(plan.otherReserves)}</span>
                   </div>
                   {plan.priorLossesCleared > 0 && (
@@ -206,12 +217,12 @@ export function ResultAllocationDialog({ companyId, fiscalYear, open, onOpenChan
               )}
               {(plan.fromReserves ?? 0) > 0 && (
                 <div className="flex justify-between">
-                  <span>Distribution prélevée sur les autres réserves ({ACCOUNTS.reserves.other.number} vers {ACCOUNTS.dividendsPayable.number})</span>
+                  <span>Distribution prélevée sur les autres réserves ({OTHER_RESERVES} vers {DIVIDENDS_PAYABLE})</span>
                   <span className="font-mono">{euros(plan.fromReserves ?? 0)}</span>
                 </div>
               )}
               <div className="flex justify-between font-medium border-t pt-1">
-                <span>Report à nouveau ({resultAllocationAccount({ entity: 'company', remainderCents: Math.round(plan.retainedEarnings * 100) }).account})</span>
+                <span>Report à nouveau ({remainderAccount(Math.round(plan.retainedEarnings * 100))})</span>
                 <span className="font-mono">{euros(plan.retainedEarnings)}</span>
               </div>
               {plan.result > 0 && (

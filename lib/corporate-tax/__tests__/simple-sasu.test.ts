@@ -116,7 +116,7 @@ describe('partners’ current accounts (CGI art. 39, 1, 3°)', () => {
   it('caps the interest at the limit rate on the average from the books, and says where it comes from', () => {
     const result = partnerInterest({ opening: '2026-01-01', closing: '2026-12-31', duration: YEAR, interestPaidCents: k(1_000), averageLoansCents: k(10_000), averageFrom: 'books', rateBp: null, capitalPaidUp: true })
     expect(result).toMatchObject({ averageFrom: 'books', rateFrom: 'law', rateBp: 448 })
-    // 10 000 € at 4,48 % (partnerInterestLimitRate of @kledg/law, 2026): 448 € deductible, 552 € added back
+    // 10 000 € at 4,48 % (partnerInterestLimitRate, from the avis on usury of @kledg/law, 2026): 448 € deductible, 552 € added back
     expect(result.result).toMatchObject({ interestAtLimitRateCents: k(448), deductibleCents: k(448), nonDeductibleCents: k(552) })
   })
 
@@ -175,7 +175,7 @@ describe('sumptuary expenses (CGI art. 39, 4 and 223 quater)', () => {
   })
 })
 
-describe('the carry-back claim on the 2573-SD (@kledg/law form2573Lines)', () => {
+describe('the carry-back claim on the 2573-SD (@kledg/law Remb2573_2026_demande.demande, Remb2573_2026_demande.cession, Remb2573_2026_demande.transferts)', () => {
   it('gives the case and the refund of the claim on the form of the millésime of the request, in whole euros', () => {
     // A claim of 25 000 000 € (above 2^31 cents), born on the closing of 2020, asked in 2026 once its period ran out
     const [claim] = refundClaims({ closing: '2020-12-31', taxDueCents: 0, instalmentsPaidCents: 0, filedOn: '2021-05-15', carryBackClaimCents: 2_500_000_000, asOf: '2026-03-10' })

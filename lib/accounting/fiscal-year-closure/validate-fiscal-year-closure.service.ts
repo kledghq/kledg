@@ -4,7 +4,10 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { accountNumber, inventoryDeadline } from '@kledg/law'
+import * as Pcg_1111_1 from '@kledg/law/Pcg_1111_1'
+import { accountClassIn, classAccounts, classDigit } from '../pcg-labels'
+import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
+import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { entryBalance } from '../entry-balance'
 import { prisma } from '@/lib/prisma'
 import { transactionOfCompany } from '@/lib/api/resources'
@@ -33,7 +36,7 @@ const formatAmount = (cents: number) =>
 /** Most unbalanced entries named in the error. */
 const MAX_UNBALANCED_SHOWN = 20
 
-/** Validated entries of the year whose debits and credits differ (entryIsBalanced of @kledg/law, entry-balance.ts), the first MAX_UNBALANCED_SHOWN. */
+/** Validated entries of the year whose debits and credits differ (Pcg_1031_1.ecriture of @kledg/law, entry-balance.ts), the first MAX_UNBALANCED_SHOWN. */
 async function unbalancedEntries(
   client: Client,
   companyId: string,
@@ -120,7 +123,7 @@ export async function validateFiscalYearClosure(
     )
   }
 
-  // Unbalanced entries would make the opening balances unbalanced (entryIsBalanced, PCG art. 1031-1).
+  // Unbalanced entries would make the opening balances unbalanced (Pcg_1031_1.ecriture, PCG art. 1031-1).
   const unbalanced = await unbalancedEntries(client, companyId, fiscalYearId)
   if (unbalanced.length > 0) {
     errors.push(
@@ -134,10 +137,12 @@ export async function validateFiscalYearClosure(
   const yearStart = calendarDayOf(fiscalYear.startDate)
   const yearEnd = calendarDayOf(fiscalYear.endDate)
   if (yearStart && yearEnd) {
-    const inventoryCheck = inventoryDeadline({ previousInventory: addIsoDays(yearStart, -1), inventoryDate: yearEnd })
-    if (inventoryCheck.applicable && !inventoryCheck.inTime) {
+    const inventoryCheck = textInForce(Ccom_l123_12, yearEnd)
+      ? Ccom_l123_12.inventaire({ dateAppreciationIn: date(yearEnd), inventairePrecedentIn: date(addIsoDays(yearStart, -1)), dateDInventaireIn: date(yearEnd) })
+      : null
+    if (inventoryCheck && !inventoryCheck.dansLeDelai) {
       warnings.push(
-        `L'exercice ${fiscalYear.year} est clos après le ${formatIsoDateFr(inventoryCheck.lastDay)}\u00a0: un inventaire est dû au plus tard ce jour-là (${inventoryCheck.sources.map((source) => source.label).join(', ')}).`
+        `L'exercice ${fiscalYear.year} est clos après le ${formatIsoDateFr(isoDate(inventoryCheck.dernierJour))}\u00a0: un inventaire est dû au plus tard ce jour-là (Code de commerce, art. L123-12).`
       )
     }
   }
@@ -181,7 +186,7 @@ export async function validateFiscalYearClosure(
     }
   }
 
-  // Special accounts (class 8, PCG art. 1111-1, the kind accountNumber gives) are outside the statements and are not carried forward.
+  // Special accounts (class 8, PCG art. 1111-1, the kind Pcg_1111_1.classeDeCompte gives) are outside the statements and are not carried forward.
   const balances = await client.$queryRaw<Array<{ code: string; balance: Prisma.Decimal }>>`
     SELECT a."code", SUM(l."debit") - SUM(l."credit") AS balance
     FROM "entry_lines" l
@@ -191,9 +196,9 @@ export async function validateFiscalYearClosure(
     GROUP BY a."code"
     HAVING SUM(l."debit") <> SUM(l."credit")
   `
-  for (const s of balances.filter((row) => accountNumber(row.code).kind === 'special')) {
+  for (const s of balances.filter((row) => classAccounts(Pcg_1111_1.classeDeCompte(accountClassIn(row.code))) === 'Speciaux')) {
     warnings.push(
-      `Le compte ${s.code} (classe ${accountNumber(s.code).accountClass}) a un solde de ${formatAmount((parseCents(s.balance) ?? 0))} €\u00a0: il n'est pas reporté sur l'exercice suivant.`
+      `Le compte ${s.code} (classe ${classDigit(s.code)}) a un solde de ${formatAmount((parseCents(s.balance) ?? 0))} €\u00a0: il n'est pas reporté sur l'exercice suivant.`
     )
   }
 

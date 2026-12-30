@@ -21,7 +21,9 @@
  * asset's acquisition entry (fixed_assets.acquisitionEntryId).
  */
 
-import { depreciationAllowanceAccounts } from '@kledg/law'
+import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
+import * as Pcg_1221_68 from '@kledg/law/Pcg_1221_68'
+import { optional, UNIT } from '@kledg/law/valeurs'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
@@ -59,7 +61,7 @@ export interface CreateFixedAssetInput {
   openingDepreciationDate?: string | Date | null
   /** Already used when the company acquired it: no declining depreciation (CGI ann. II art. 22). */
   acquiredUsed?: boolean | null
-  /** A fonds commercial or a droit au bail bought: the commune and the zone of CGI art. 722 bis (businessPurchaseDuty). */
+  /** A fonds commercial or a droit au bail bought: the commune and the zone of CGI art. 722 bis (businessPurchaseDutyOf). */
   registrationFacts?: BusinessRegistrationFacts | null
   /** VAT borne on the acquisition and the reference coefficients of its deduction, whole percents (CGI ann. II art. 207, V). */
   initialVat?: AmountInput
@@ -72,7 +74,7 @@ export interface CreateFixedAssetInput {
   isolatedAssets?: boolean | null
   /**
    * The facts of an exchange (PCG art. 213-3), all four or none: with them
-   * the value entered must be the one assetEntryValue of @kledg/law gives
+   * the value entered must be the one Pcg_213_3.actifEchange, Pcg_213_2.apportEnNature, Pcg_213_1.valeurEntree of @kledg/law gives
    * (market value received, or carrying amount given when the exchange has
    * no commercial substance or no reliable market value). Not stored.
    */
@@ -178,9 +180,9 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
   const depreciationAccountId = depreciable ? input.depreciationAccountId : input.depreciationAccountId || assetAccountId
   const expenseAccountId = depreciable ? input.expenseAccountId : input.expenseAccountId || assetAccountId
   if (!depreciationAccountId || !expenseAccountId) {
-    // The accounts of a depreciation allowance (PCG art. 1221-68, 1212-28: @kledg/law `depreciationAllowanceAccounts`)
-    const allowance = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })
-    throw new ValidationError(`Choisissez le compte d'amortissement (${allowance.credit?.number ?? ''}) et le compte de dotation (${(allowance.debitSubdivision ?? allowance.debit).number}).`)
+    // The accounts of a depreciation allowance (PCG art. 1221-68, 1212-28: @kledg/law `Pcg_1221_68.dotation`)
+    const allowance = Pcg_1221_68.dotation({ elementIn: Pcg_1221_68.Element.Amortissement(UNIT), rubriqueIn: Pcg_1212_28.Rubrique.Exploitation(UNIT) })
+    throw new ValidationError(`Choisissez le compte d'amortissement (${optional(allowance.compteCredite) ?? ''}) et le compte de dotation (${optional(allowance.subdivisionDebitee) ?? allowance.compteDebite}).`)
   }
   const depreciationStartDate = startDate ?? acquisitionDate
   const opening = openingDepreciationOf(input, depreciationStartDate, amortizableCents ?? acquisitionCents)
@@ -231,7 +233,7 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
   const category = decliningCategoryWarning(method, assetAccountCode)
   if (category) warnings = [...warnings, ruleWarning('CGI-ann-II-22', category)]
   warnings = [...warnings, ...usefulLifeWarnings({ assetAccountCode, method, durationYears: planYears }).map((message) => ruleWarning('214-3', message))]
-  // A fonds commercial or a droit au bail bought: its registration duties, deadline and entry (businessPurchaseDuty of @kledg/law, CGI art. 719, 635, 638)
+  // A fonds commercial or a droit au bail bought: its registration duties, deadline and entry (businessPurchaseDutyOf, compiled modules of @kledg/law, CGI art. 719, 635, 638)
   const businessPurchase = acquisitionType === 'purchase' && isBusinessAccount(assetAccountCode)
   const registrationFacts = businessPurchase ? (input.registrationFacts ?? null) : null
   if (businessPurchase) {

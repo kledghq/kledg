@@ -1,6 +1,6 @@
 /**
  * The results of the income statement read from the tables of @kledg/law
- * (form2052IncomeStatement, form2053Result, form2033BAccountingResult,
+ * (F2050_<millésime>_2052, F2050_2025_2053.renvois, F2050_2026_2053.renvois, F2050_2025_2053.beneficeOuPerte, F2033_<millésime>_2033_b,
  * millésime of the closing): 2052-SD GG = FR - GF, GW = GG + GH - GI + GV;
  * 2053-SD HI = HD - HH, HN = HL - HM; 2033-B-SD 270 = 232 - 264 and 310
  * (notices 2032-NOT-SD and 2033-NOT-SD 2026). Amounts in cents, not rounded

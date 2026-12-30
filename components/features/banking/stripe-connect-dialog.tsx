@@ -14,18 +14,23 @@ import { BANK_TRADEMARKS_NOTICE, STRIPE_API_KEYS_URL } from '@/lib/banking/links
 import { docsUrl } from '@/lib/docs-links'
 import { BankProviderLogo } from './bank-provider-logo'
 import { responseError } from './types'
-import { listedAccountFor, pcgAccount, vatRates, type ListedAccountRole } from '@kledg/law'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, UNIT } from '@kledg/law/valeurs'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import { accountNumberIn, listLabel as pcgListLabel } from '@/lib/accounting/pcg-labels'
 import { formatBp, lawToday } from '@/lib/utils/law-format'
+import { bpCut } from '@/lib/law/numbers'
 
-// LAW-MISSING: where a Stripe balance is booked (517 autres organismes financiers, cash, or 467 autres comptes débiteurs
+// PRODUCT: where a Stripe balance is booked (517 autres organismes financiers, cash, or 467 autres comptes débiteurs
 // ou créditeurs, a receivable), a classification under the list of accounts of PCG art. 1121-1: no @kledg/law function
-// gives it. The labels are those of the list (pcgAccount).
+// gives it. The labels are those of the list (Pcg_1121_1.compteDuPlan).
 type BalanceAccount = '517' | '467'
 
-/** "517 Autres organismes financiers": the number and its label in the list of the PCG (pcgAccount of @kledg/law). */
+/** "517 Autres organismes financiers": the number and its label in the list of the PCG (Pcg_1121_1.compteDuPlan of @kledg/law). */
 function listLabel(number: BalanceAccount): string {
-  const account = pcgAccount(number, lawToday())
-  return account.applicable && account.label ? `${number} ${account.label}` : number
+  const account = Pcg_1121_1.compteDuPlan({ dateAppreciationIn: date(lawToday()), numeroIn: accountNumberIn(number) })
+  const label = account.applicable && account.dansLaListe ? pcgListLabel(number) : null
+  return label ? `${number} ${label}` : number
 }
 
 const BALANCE_ACCOUNTS: Array<{ value: BalanceAccount; label: string; description: string }> = [
@@ -41,20 +46,28 @@ const BALANCE_ACCOUNTS: Array<{ value: BalanceAccount; label: string; descriptio
   },
 ]
 
-/** The normal VAT rate of mainland France today (vatRates of @kledg/law), the rate of the Stripe payment rules. */
+/** The normal VAT rate of mainland France on `day`, basis points; null on a day no rule is held for. */
+function normalRateBp(day: string): number | null {
+  const d = date(day)
+  const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
+  const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
+  return rate === null ? null : bpCut(rate)
+}
+
+/** The normal VAT rate of mainland France today (CGI art. 278; CIBS art. L213-151 from 2027), the rate of the Stripe payment rules. */
 const normalRate = (() => {
-  const rates = vatRates({ asOf: lawToday(), territory: 'mainland' })
-  return rates.applicable ? formatBp(rates.normalBp) : null
+  const bp = normalRateBp(lawToday())
+  return bp === null ? null : formatBp(bp)
 })()
 
-/** The account of the list of PCG art. 1121-1 that records `role` today (listedAccountFor of @kledg/law): the accounts of the Stripe rules (lib/rules-library/catalog/stripe.ts). */
-function listedNumber(role: ListedAccountRole): string {
-  const listed = listedAccountFor(role, lawToday())
-  return listed.applicable ? listed.account.number : '?'
+/** The account of the list of PCG art. 1121-1 that records `role` today (Pcg_1121_1.compteDuRole of @kledg/law): the accounts of the Stripe rules (lib/rules-library/catalog/stripe.ts). */
+function listedNumber(role: Pcg_1121_1.Role): string {
+  const listed = Pcg_1121_1.compteDuRole({ dateAppreciationIn: date(lawToday()), roleIn: role })
+  return listed.applicable ? String(listed.numero) : '?'
 }
-const SERVICES = listedNumber('services')
-const SERVICE_FEES = listedNumber('otherServiceFees')
-const INTERNAL_TRANSFERS = listedNumber('internalTransfers')
+const SERVICES = listedNumber(Pcg_1121_1.Role.PrestationsDeServices(UNIT))
+const SERVICE_FEES = listedNumber(Pcg_1121_1.Role.AutresFraisEtCommissionsSurPrestations(UNIT))
+const INTERNAL_TRANSFERS = listedNumber(Pcg_1121_1.Role.VirementsInternes(UNIT))
 
 type Granularity = 'payment' | 'payout'
 
@@ -356,7 +369,7 @@ export function StripeConnectDialog({ companyId, open, onOpenChange, onConnected
           )}
           {editing ? null : (
             <p className="text-muted-foreground text-xs">
-              {/* The accounts of the Stripe rules from listedAccountFor (PCG art. 1121-1), the rate from vatRates */}
+              {/* The accounts of the Stripe rules from Pcg_1121_1.compteDuRole (PCG art. 1121-1), the rate from vatRates */}
               Kledg ajoute aussi les règles Stripe&nbsp;: paiements en ventes ({SERVICES}
               {normalRate ? `, TVA ${normalRate}` : ''}), commissions ({SERVICE_FEES}), frais des logiciels Stripe ({SERVICE_FEES}, TVA autoliquidée), virements vers la banque ({INTERNAL_TRANSFERS}). Modifiez-les dans
               Règles.

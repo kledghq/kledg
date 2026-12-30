@@ -44,25 +44,27 @@ import { addEuGoodsMovement, deleteEuGoodsMovement, EuGoodsMovementBodySchema } 
 import { addStockRegularisation, deleteStockRegularisation, prepareStockRegularisationEntry, StockRegularisationBodySchema } from '@/lib/vat-returns/stock-regularisations.service'
 import { DISAPPEARANCE_CAUSES, STOCK_REGULARISATION_KINDS } from '@/lib/vat-returns/stock-regularisations'
 import { draftTool, type RegisterDraftTool } from './define'
-import { simplifiedRegimeInstalments, vatAccountsFor, vatSettlementAccounts, type Ca12Totals, type Ca3Totals } from '@kledg/law'
-import { lineOf } from '@/lib/mcp/law-copy'
+import * as Cgi_287 from '@kledg/law/Cgi_287'
+import { absent, cents, date, money, optional, UNIT } from '@kledg/law/valeurs'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { typedBaseLineCodes } from '@/lib/vat-returns/adjustments'
+import { CA12_LINES, CA3_LINES } from '@/lib/vat-returns/forms'
 import { instalmentReduction } from '@/lib/vat-returns/law-missing'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** VAT accounts of the settlement, from the PCG in @kledg/law (art. 1214-44 and the list of art. 1121-1). */
-const vatAccount = (kind: Parameters<typeof vatAccountsFor>[0]) => {
-  const accounts = vatAccountsFor(kind)
-  return (accounts.subdivision ?? accounts.account).number
+const vatAccount = (kind: Pcg_1214_44.Taxe['tag']) => {
+  const accounts = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe[kind](UNIT) })
+  return String(optional(accounts.subdivision) ?? accounts.compte)
 }
-const SETTLEMENT = vatSettlementAccounts()
+const SETTLEMENT = Pcg_1214_44.liquidation({})
 
 const prepareVatSettlementTool = draftTool({
   name: 'prepare_vat_settlement',
   title: 'Préparer l’écriture de liquidation de la TVA',
   summary:
     // The rounding accounts 658 / 758 are Kledg's choice (lib/vat-returns/settlement.ts), not a rule of the PCG
-    `Prepares, as a DRAFT entry in the OD journal dated on the last day of the period, the settlement of the VAT return of a period (get_vat_return): debit of the collected VAT (${SETTLEMENT.debit.number}) and self-assessed VAT (${vatAccount('intraCommunityDue')}) of the period, credit of the deductible VAT (${vatAccount('deductibleFixedAssets')}, ${vatAccount('deductibleGoodsAndServices')}, ${vatAccount('transferredByOtherEntities')}), of the credit carried (${vatAccount('creditCarriedForward')}) and, on a CA12, of the acomptes (${vatAccount('simplifiedRegimeInstalments')}), then credit of ${vatAccount('toPay')} by the amount due on the form or debit of ${vatAccount('creditCarriedForward')} by the credit to carry; the rounding of the form to the euro goes to 658 or 758. Reference TVA-<form>-<period>. Idempotent: status unchanged when the draft already matches, replaced when a stale draft was deleted and prepared again, validated when the settlement is already validated (nothing changed), nothing when the period has no VAT.`,
+    `Prepares, as a DRAFT entry in the OD journal dated on the last day of the period, the settlement of the VAT return of a period (get_vat_return): debit of the collected VAT (${SETTLEMENT.compteDebite}) and self-assessed VAT (${vatAccount('DueIntracommunautaire')}) of the period, credit of the deductible VAT (${vatAccount('DeductibleSurImmobilisations')}, ${vatAccount('DeductibleSurAutresBiensEtServices')}, ${vatAccount('TransfereeParDAutresEntites')}), of the credit carried (${vatAccount('CreditAReporter')}) and, on a CA12, of the acomptes (${vatAccount('AcomptesRegimeSimplifie')}), then credit of ${vatAccount('ADecaisser')} by the amount due on the form or debit of ${vatAccount('CreditAReporter')} by the credit to carry; the rounding of the form to the euro goes to 658 or 758. Reference TVA-<form>-<period>. Idempotent: status unchanged when the draft already matches, replaced when a stale draft was deleted and prepared again, validated when the settlement is already validated (nothing changed), nothing when the period has no VAT.`,
   never: 'validates or posts an entry, files or submits a return, pays a tax, or changes a validated entry.',
   amounts: 'euros',
   input: {
@@ -85,11 +87,8 @@ const prepareVatSettlementTool = draftTool({
   audit: (args, result) => (result.status === 'created' || result.status === 'replaced' ? { period: args.period, entryId: result.entryId } : null),
 })
 
-/** The lines of the CA3 and CA12 named from the keys ca3Totals and ca12Totals give them. */
-const ca3 = (key: keyof Ca3Totals & `line${string}`) => lineOf<Ca3Totals>(key)
-const ca12 = (key: keyof Ca12Totals & `line${string}`) => lineOf<Ca12Totals>(key)
-/** The totals of the energy excise credits found and due (3310-CA3-SD cadre B, 3517-S-SD cadre VI), lineX4 and lineZ4 of ca3Totals and ca12Totals. */
-const EXCISE_LINES = { credit: ca3('lineX4'), due: ca3('lineZ4') }
+/** The totals of the energy excise credits found and due (3310-CA3-SD cadre B, 3517-S-SD cadre VI): X4 and Z4. */
+const EXCISE_LINES = { credit: CA3_LINES.X4.code, due: CA3_LINES.Z4.code }
 
 const euroAmount = (line: string) => eurosInput.nullable().optional().describe(`${line} In euros (two decimals at most), never negative; null or absent: not answered, the line stays to fill by hand; 0: nothing to declare.`)
 
@@ -97,14 +96,14 @@ const setVatReturnAdjustmentsTool = draftTool({
   name: 'set_vat_return_adjustments',
   title: 'Saisir les montants hors comptabilité d’une déclaration de TVA',
   summary:
-    `Saves, for the VAT return of a period (get_vat_return), what the form asks and neither the books nor the invoices hold: the energy excise credit found (line ${EXCISE_LINES.credit}, imputed on line ${ca3('lineX5')} within the VAT due), the energy excise due (line ${EXCISE_LINES.due}, carried to ${ca3('lineZ5')}), the taxes assimilées (CA3 line ${ca3('line29')}, total of annex 3310 A; CA12 line ${ca12('line55')}, total of its taxes assimilées), on a CA3 the membership of a group paying the VAT together (CGI art. 1693 ter: the credit goes to line ${ca3('lineAA')}, the total to pay to line ${ca3('lineAB')}) and the bases of the lines of operations the books cannot tell (CA3: ${typedBaseLineCodes('CA3').join(', ')}; CA12: ${typedBaseLineCodes('CA12').join(', ')}). get_vat_return then computes these lines and the totals (CA3 lines ${ca3('line28')} and ${ca3('line32')}, CA12 lines ${ca12('line54')} and ${ca12('line56')}) with ca3Totals and ca12Totals, source entered. The call REPLACES the amounts of the period as a whole: send every amount to keep; a call with the period alone removes them. Ask the user for the amounts: never guess them.`,
+    `Saves, for the VAT return of a period (get_vat_return), what the form asks and neither the books nor the invoices hold: the energy excise credit found (line ${EXCISE_LINES.credit}, imputed on line ${CA3_LINES.X5.code} within the VAT due), the energy excise due (line ${EXCISE_LINES.due}, carried to ${CA3_LINES.Z5.code}), the taxes assimilées (CA3 line ${CA3_LINES.L29.code}, total of annex 3310 A; CA12 line ${CA12_LINES.L55.code}, total of its taxes assimilées), on a CA3 the membership of a group paying the VAT together (CGI art. 1693 ter: the credit goes to line ${CA3_LINES.AA.code}, the total to pay to line ${CA3_LINES.AB.code}) and the bases of the lines of operations the books cannot tell (CA3: ${typedBaseLineCodes('CA3').join(', ')}; CA12: ${typedBaseLineCodes('CA12').join(', ')}). get_vat_return then computes these lines and the totals (CA3 lines ${CA3_LINES.L28.code} and ${CA3_LINES.L32.code}, CA12 lines ${CA12_LINES.L54.code} and ${CA12_LINES.L56.code}) with the scopes of the forms (decompteTva of the CA3, the cadres of the CA12), source entered. The call REPLACES the amounts of the period as a whole: send every amount to keep; a call with the period alone removes them. Ask the user for the amounts: never guess them.`,
   never: 'files or submits a return, pays a tax, posts an entry or changes the books.',
   amounts: 'euros',
   input: {
     period: z.string().regex(PERIOD_KEY_PATTERN, 'Période invalide : aaaa-mm, aaaa-Tn ou aaaa.').describe('The period, from get_vat_return.'),
     exciseCredit: euroAmount(`Energy excise credit found (line ${EXCISE_LINES.credit}).`),
     exciseDue: euroAmount(`Energy excise due (line ${EXCISE_LINES.due}).`),
-    assimilatedTaxes: euroAmount(`Taxes assimilées: CA3 line ${ca3('line29')}, CA12 line ${ca12('line55')}.`),
+    assimilatedTaxes: euroAmount(`Taxes assimilées: CA3 line ${CA3_LINES.L29.code}, CA12 line ${CA12_LINES.L55.code}.`),
     groupMember: z.boolean().optional().describe('CA3 only: member of a group that opted for the consolidated payment of the VAT (CGI art. 1693 ter).'),
     baseLines: z.record(z.string().max(10), eurosInput).optional().describe('Bases excluding tax by line code, in euros, e.g. {"A5": 1234.5, "F6": 0}; a line left out is not answered.'),
   },
@@ -142,10 +141,12 @@ const setVatReturnAdjustmentsTool = draftTool({
   audit: (args) => ({ period: args.period }),
 })
 
-/** The exemption of simplifiedRegimeInstalments and the margin of a reduction (law-missing.ts) on the day the server starts. */
+/** The exemption of the acomptes of the simplified regime (CGI art. 287, 3) and the margin of a reduction (law-missing.ts) on the day the server starts. */
 const INSTALMENT_EXEMPTION = (() => {
-  const law = simplifiedRegimeInstalments({ asOf: lawToday(), previousExerciceVatCents: 0 })
-  return law.applicable && law.exemptionThresholdCents !== null ? `${law.exemptionThresholdCents / 100} euros` : 'the threshold of the law'
+  const asOf = date(lawToday())
+  const inForce = Cgi_287.texteApplicableRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent }).texte.tag !== 'AucunTexte'
+  const threshold = inForce ? optional(Cgi_287.acomptesRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent, taxeDueExercicePrecedentIn: money(0) }).seuilDispense) : null
+  return threshold !== null ? `${cents(threshold) / 100} euros` : 'the threshold of the law'
 })()
 const REDUCTION_MARGIN = (() => {
   const reduction = instalmentReduction({ year: Number(lawToday().slice(0, 4)) })
@@ -155,13 +156,13 @@ const REDUCTION_MARGIN = (() => {
 const setVatInstalmentsTool = draftTool({
   name: 'set_vat_instalments',
   title: 'Saisir la base des acomptes de TVA',
-  summary: `Saves, for the July and December VAT instalments of the réel simplifié of a year (get_vat_instalments), what Kledg cannot know: previousVat, line ${ca12('line57')} of the CA12 of the previous year when that CA12 is not recorded as filed in Kledg (it decides the instalments: none under ${INSTALMENT_EXEMPTION}, CGI art. 287, 3); credit, line ${ca12('line52')} of that CA12 set against the instalments (form 3516, line 02 of the first 3514); july and december, an instalment the company reduces (modulation: allowed when the tax of the half-year is at least ${REDUCTION_MARGIN} below the instalment, by a dated and signed declaration; a reduction proven unjustified bears the surcharge of CGI art. 1731 on the part left unpaid, given as reductionSurcharge, and interest); estimatedYearVat, the VAT the company estimates for the year, which line 04 of each 3514 (suspension, notice point D) compares with the instalments already paid (44581 in the books, else the notices before), given as suspension. The deadline calendar then keeps or drops the instalments and states their amount. The call REPLACES the year's amounts as a whole: send every amount to keep; a call with the year alone removes them. Ask the user for the amounts: never guess them.`,
+  summary: `Saves, for the July and December VAT instalments of the réel simplifié of a year (get_vat_instalments), what Kledg cannot know: previousVat, line ${CA12_LINES.L57.code} of the CA12 of the previous year when that CA12 is not recorded as filed in Kledg (it decides the instalments: none under ${INSTALMENT_EXEMPTION}, CGI art. 287, 3); credit, line ${CA12_LINES.L52.code} of that CA12 set against the instalments (form 3516, line 02 of the first 3514); july and december, an instalment the company reduces (modulation: allowed when the tax of the half-year is at least ${REDUCTION_MARGIN} below the instalment, by a dated and signed declaration; a reduction proven unjustified bears the surcharge of CGI art. 1731 on the part left unpaid, given as reductionSurcharge, and interest); estimatedYearVat, the VAT the company estimates for the year, which line 04 of each 3514 (suspension, notice point D) compares with the instalments already paid (44581 in the books, else the notices before), given as suspension. The deadline calendar then keeps or drops the instalments and states their amount. The call REPLACES the year's amounts as a whole: send every amount to keep; a call with the year alone removes them. Ask the user for the amounts: never guess them.`,
   never: 'files a 3514, sends a reduction declaration, pays a tax, posts an entry or changes the books.',
   amounts: 'euros',
   input: {
     year: z.number().int().min(2000).max(2100).describe('Calendar year of the instalments, e.g. 2026 (base: the CA12 of 2025); none from 2027.'),
-    previousVat: euroAmount(`Line ${ca12('line57')} of the CA12 of the previous year.`),
-    credit: euroAmount(`Line ${ca12('line52')} of that CA12, credit set against the instalments.`),
+    previousVat: euroAmount(`Line ${CA12_LINES.L57.code} of the CA12 of the previous year.`),
+    credit: euroAmount(`Line ${CA12_LINES.L52.code} of that CA12, credit set against the instalments.`),
     july: euroAmount('Reduced instalment of July paid instead of the one due.'),
     december: euroAmount('Reduced instalment of December paid instead of the one due.'),
     estimatedYearVat: euroAmount('VAT the company estimates for the year, for line 04 of the 3514 (suspension of the instalments).'),

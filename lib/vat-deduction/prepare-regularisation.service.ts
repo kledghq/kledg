@@ -22,8 +22,8 @@
  */
 
 import { z } from 'zod'
-import { vatAccountsFor } from '@kledg/law'
 import { chartAccount, listedAccount } from '@/lib/accounting/pcg-labels'
+import { vatAccount } from '@/lib/invoices/law-accounts'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
@@ -54,10 +54,10 @@ const ACCOUNTS = {
   charge: listedAccount('658'),
 } as const
 
+/** 44566, the subdivision of the list `Pcg_1214_44.compteDeTaxe` names (`vatAccount`). */
 function deductibleGoodsAndServices(): { number: string; label: string } {
-  const { subdivision } = vatAccountsFor('deductibleGoodsAndServices')
-  if (!subdivision) throw new Error('PCG art. 1214-44 names no subdivision for deductibleGoodsAndServices')
-  return subdivision
+  const { root, label } = vatAccount('DeductibleSurAutresBiensEtServices')
+  return { number: root, label }
 }
 
 export async function prepareVatRegularisation(companyId: string, input: VatRegularisationBody, options: { now?: Date; source?: 'web' | 'mcp' } = {}): Promise<VatRegularisationResult> {

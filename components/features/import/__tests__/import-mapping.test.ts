@@ -130,7 +130,7 @@ describe('matching the file accounts with the company accounts', () => {
   })
 })
 
-describe('FEC import fields (LPF art. A47 A-1, fecFieldSpec of @kledg/law)', () => {
+describe('FEC import fields (LPF art. A47 A-1, Lpf_a47_a_1.champs of @kledg/law)', () => {
   it('requires the zones of the article in its order, except those the import accepts blank', () => {
     expect(REQUIRED_FIELDS.map((f) => f.key)).toEqual(['JournalCode', 'JournalLib', 'EcritureNum', 'EcritureDate', 'CompteNum', 'CompteLib', 'Debit', 'Credit'])
     expect(OPTIONAL_FIELDS.map((f) => f.key)).toEqual(['CompAuxNum', 'CompAuxLib', 'PieceRef', 'PieceDate', 'EcritureLib', 'EcritureLet', 'DateLet', 'ValidDate', 'Montantdevise', 'Idevise'])

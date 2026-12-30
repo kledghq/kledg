@@ -2,13 +2,13 @@
  * Late payment penalties and the fixed recovery indemnity (C. com.
  * L441-10, II; D441-5): the default rate per semester (ECB refinancing rate
  * of 1 January or 1 July plus 10 points), an agreed rate valid only from
- * three times the legal interest rate (latePaymentPenaltyRate of
+ * three times the legal interest rate (Ccom_l441_10.tauxPenalitesRetard of
  * @kledg/law), partial payments, and the reminder document. Fictitious data.
  */
 
 import { describe, expect, it } from 'vitest'
-import { defaultPenaltyMargin, latePenalties, latePenaltyRate, isProfessionalTiers } from '../rules'
-import { ecbRefinancingRate, paymentTermsFine, semesterOf } from '../law-missing'
+import { defaultPenaltyMargin, latePenalties, paymentTermsFine, latePenaltyRate, isProfessionalTiers } from '../rules'
+import { ecbRefinancingRate, semesterOf } from '../law-missing'
 import { reminderDocument } from '../documents'
 import { eur } from '@/lib/approval/documents/model'
 
@@ -45,7 +45,9 @@ describe('latePenaltyRate (C. com. L441-10, II)', () => {
   })
 
   it('gives the administrative fine of L441-16', () => {
-    expect(paymentTermsFine({ legalPerson: true }).maxFineCents).toBe(200_000_000)
+    expect(paymentTermsFine({ asOf: '2026-06-01', legalPerson: true }).maxFineCents).toBe(200_000_000)
+    expect(paymentTermsFine({ asOf: '2026-06-01', legalPerson: false }).maxFineCents).toBe(7_500_000)
+    expect(paymentTermsFine({ asOf: '2026-06-01', legalPerson: true, firstFinalSanctionOn: '2025-09-01' })).toMatchObject({ maxFineCents: 400_000_000, repeat: true })
   })
 })
 

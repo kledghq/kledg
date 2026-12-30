@@ -8,7 +8,7 @@
  */
 
 import { Prisma } from '@prisma/client'
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import { prisma } from '@/lib/prisma'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { CLOSING_JOURNAL, OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
@@ -51,9 +51,9 @@ export interface VigilanceSupplier {
 export interface VigilanceView {
   today: string
   window: { from: string; to: string }
-  /** Threshold of C. trav. R8222-1 on `today` (vigilanceThreshold of @kledg/law). */
+  /** Threshold of C. trav. R8222-1 on `today` (Travail_l8222_1.verifications, Travail_r8222_1.seuilVerifications of @kledg/law). */
   thresholdCents: number
-  /** Months between two handovers (D8222-5, vigilanceDocuments of @kledg/law). */
+  /** Months between two handovers (D8222-5, Travail_d8222_5.documentsARemettre of @kledg/law). */
   validityMonths: number
   /** The URSSAF attestation must be less than this many months old when handed over (D8222-5, 1°). */
   certificateMaxAgeMonths: number
@@ -64,7 +64,7 @@ export interface VigilanceView {
   kinds: Array<{ kind: VigilanceDocumentKind; label: string }>
   truncated: boolean
   warnings: string[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** What each supplier billed excluding VAT in the window, by auxiliary account of 401 (one query). */

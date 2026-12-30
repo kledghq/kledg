@@ -37,17 +37,34 @@
  *   becomes definitively irrecoverable, is taken back, so a doubtful
  *   receivable is written down on its amount excluding tax. Until
  *   2026-12-31: CGI art. 272, 1
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031817248).
+ *   (`Cgi_272`).
  *   From 2027-01-01: CIBS art. L214-12 (cancelled sale,
- *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525629)
+ *   `Cibs_l214_12`)
  *   and L214-14 (irrecoverable receivable,
- *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525625);
+ *   `Cibs_l214_14`);
  *   the liquidation judiciaire stays under CGI art. 272, 1, second
  *   paragraph. The conditions are lostReceivableVat below.
  */
 
-import { allowanceCreditAccount, assetImpairment, depreciationAllowanceAccounts, fixedAssetCorrectionAccounts, impairmentMovement, isSubdivisionOf, listedAccountFor, provisionAccounts, reversalAccounts, vatRecoveryOnUnpaidSale, type ProvisionItem } from '@kledg/law'
-import { currentChartDay, listedAccount, listedSubdivision } from '@/lib/accounting/pcg-labels'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
+import * as Cgi_272 from '@kledg/law/Cgi_272'
+import * as Cgi_39 from '@kledg/law/Cgi_39'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { cents, date, money, UNIT } from '@kledg/law/valeurs'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import * as Pcg_1211_15 from '@kledg/law/Pcg_1211_15'
+import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
+import * as Pcg_1212_29 from '@kledg/law/Pcg_1212_29'
+import * as Pcg_1213_39 from '@kledg/law/Pcg_1213_39'
+import * as Pcg_1214_49 from '@kledg/law/Pcg_1214_49'
+import * as Pcg_1215_59 from '@kledg/law/Pcg_1215_59'
+import * as Pcg_1221_68 from '@kledg/law/Pcg_1221_68'
+import * as Pcg_1222_78 from '@kledg/law/Pcg_1222_78'
+import * as Pcg_214_17 from '@kledg/law/Pcg_214_17'
+import * as Pcg_214_19 from '@kledg/law/Pcg_214_19'
+import * as Pcg_821_1 from '@kledg/law/Pcg_821_1'
+import { bpRate } from '@/lib/law/numbers'
+import { currentChartDay, listed, listedAccount, listedSubdivision, subdivisionOfIn } from '@/lib/accounting/pcg-labels'
 
 export const PROVISION_CATEGORIES = ['RISK_CHARGE', 'FIXED_ASSET', 'INVENTORY', 'RECEIVABLE', 'SECURITY'] as const
 export type ProvisionCategory = (typeof PROVISION_CATEGORIES)[number]
@@ -87,26 +104,26 @@ export const ALLOWANCE_ACCOUNTS: Record<ProvisionCategory, AccountRef[]> = {
   SECURITY: ['5903', '5906', '5908'].map((code) => listedAccount(code)),
 }
 
-/** What each category covers, as PCG art. 1211-15, 1212-29, 1213-39, 1214-49 and 1215-59 name it (@kledg/law `provisionAccounts`). */
-const CATEGORY_ITEMS: Record<ProvisionCategory, ProvisionItem> = {
-  RISK_CHARGE: 'riskOrCharge',
-  FIXED_ASSET: 'fixedAssets',
-  INVENTORY: 'stocks',
-  RECEIVABLE: 'thirdParties',
-  SECURITY: 'securities',
+/** What each category covers, as PCG art. 1211-15, 1212-29, 1213-39, 1214-49 and 1215-59 name it (@kledg/law `Pcg_1211_15.compteDeProvision` and the `compteDeDepreciation` of each class), read at the operating level. */
+const CATEGORY_ACCOUNTS: Record<ProvisionCategory, () => string> = {
+  RISK_CHARGE: () => String(Pcg_1211_15.compteDeProvision({ rubriqueIn: Pcg_1211_15.Rubrique.Exploitation(UNIT) }).compte),
+  FIXED_ASSET: () => String(Pcg_1212_29.compteDeDepreciation({ rubriqueIn: Pcg_1212_29.Rubrique.Exploitation(UNIT) }).compte),
+  INVENTORY: () => String(Pcg_1213_39.compteDeDepreciation({}).compte),
+  RECEIVABLE: () => String(Pcg_1214_49.compteDeDepreciation({ exceptionnelleIn: false }).compte),
+  SECURITY: () => String(Pcg_1215_59.compteDeDepreciation({}).compte),
 }
 /**
  * The accounts an allowance account of the category is a subdivision of:
- * 29, 39, 49 and 590 (`provisionAccounts`); for the provisions of 15, its
+ * 29, 39, 49 and 590; for the provisions of 15, its
  * subdivisions 151 and 152 the allowance is credited to (PCG art. 1221-68,
- * `allowanceCreditAccount`), as the database checks.
+ * `Pcg_1221_68.compteCredite`), as the database checks.
  */
 const CATEGORY_PREFIXES = Object.fromEntries(
-  Object.entries(CATEGORY_ITEMS).map(([category, item]) => {
-    const account = provisionAccounts({ item }).account.number
-    if (item !== 'riskOrCharge') return [category, [account]]
-    const subdivisions = (['risks', 'charges'] as const).map((i) => allowanceCreditAccount(i).account.number)
-    return [category, subdivisions.filter((code) => isSubdivisionOf(code, account).subdivision)]
+  Object.entries(CATEGORY_ACCOUNTS).map(([category, accountOf]) => {
+    const account = accountOf()
+    if (category !== 'RISK_CHARGE') return [category, [account]]
+    const subdivisions = [Pcg_1221_68.ObjetDeLaDotation.ProvisionPourRisques(UNIT), Pcg_1221_68.ObjetDeLaDotation.ProvisionPourCharges(UNIT)].map((objetIn) => String(Pcg_1221_68.compteCredite({ objetIn }).compte))
+    return [category, subdivisions.filter((code) => Pcg_1131_1.subdivision(subdivisionOfIn(code, account)).subdivision)]
   }),
 ) as Record<ProvisionCategory, string[]>
 
@@ -128,21 +145,23 @@ export function defaultAllowanceAccount(category: ProvisionCategory): string {
 /** Kledg's default account of each category (a product choice), each checked to be one of the category's accounts of the PCG (provisionAccounts). */
 const DEFAULT_ALLOWANCE_ACCOUNTS: Record<ProvisionCategory, string> = { RISK_CHARGE: '1511', FIXED_ASSET: '2918', INVENTORY: '397', RECEIVABLE: '491', SECURITY: '5908' }
 for (const [category, code] of Object.entries(DEFAULT_ALLOWANCE_ACCOUNTS) as Array<[ProvisionCategory, string]>) {
-  if (!isAllowanceAccountOf(category, code)) throw new Error(`Default allowance account ${code} is not an account of ${category} (PCG, provisionAccounts)`)
+  if (!isAllowanceAccountOf(category, code)) throw new Error(`Default allowance account ${code} is not an account of ${category} (PCG, art. 1211-15 to 1215-59)`)
 }
 
 /**
  * Impairment account of a fixed asset account: the 29X account the IR4 table
  * of PCG art. 821-1 puts in the "Amortissements et dépréciations" column of
- * the asset's poste (`fixedAssetCorrectionAccounts`, @kledg/law: 2154 to
+ * the asset's poste (`Pcg_821_1.comptesDeCorrection`, @kledg/law: 2154 to
  * 2915, 207 to 2907, 2611 to 2961). Null for accounts without one (28, 25,
  * 22) and before the list of 2025. `asOf` is the first day of the fiscal
  * year (default `currentChartDay`).
  */
 export function impairmentAccountOfAsset(assetCode: string, asOf: string = currentChartDay()): string | null {
   if (!/^[1-9]\d*$/.test(assetCode)) return null
-  const accounts = fixedAssetCorrectionAccounts({ asOf, account: assetCode })
-  return accounts.applicable ? (accounts.impairment[0]?.number ?? null) : null
+  if (assetCode.length > 18) throw new RangeError(`account must be an account number (digits, not starting with 0), got ${assetCode}`)
+  const accounts = Pcg_821_1.comptesDeCorrection({ dateAppreciationIn: date(asOf), debutsDuNumeroIn: Array.from({ length: assetCode.length }, (_, k) => BigInt(assetCode.slice(0, k + 1))) })
+  const first = accounts.depreciations[0]
+  return accounts.applicable && first !== undefined ? String(first) : null
 }
 
 /** Financial fixed assets (296 participations, 297 other financial assets): their impairments are financial. */
@@ -179,23 +198,23 @@ export function defaultNature(category: ProvisionCategory, accountCode: string):
 
 /**
  * An impairment of goodwill (fonds commercial): the account of the list that
- * records it (`listedAccountFor('goodwillImpairment')`, 2907, PCG art. 214-19
+ * records it (`Pcg_1121_1.compteDuRole`, DepreciationDuFondsCommercial, 2907, PCG art. 214-19
  * and 1121-1) or a subdivision, on the chart of `asOf` (today by default, as
  * the allowance accounts above).
  */
 export function isGoodwillImpairment(accountCode: string, asOf: string = currentChartDay()): boolean {
-  const rule = listedAccountFor('goodwillImpairment', asOf)
+  const rule = Pcg_1121_1.compteDuRole({ dateAppreciationIn: date(asOf), roleIn: Pcg_1121_1.Role.DepreciationDuFondsCommercial(UNIT) })
   if (!rule.applicable) throw new Error(`@kledg/law holds no list of the PCG on ${asOf} (goodwill impairment account)`)
-  return accountCode.startsWith(rule.account.number)
+  return accountCode.startsWith(listed(rule.numero).number)
 }
 
 /**
  * Whether an allowance may be reversed: the law refuses the reversal of a
- * goodwill impairment (impairmentMovement of @kledg/law, PCG art. 214-19).
+ * goodwill impairment (Pcg_214_19.mouvementDeDepreciation of @kledg/law, PCG art. 214-19).
  */
 export function isReversibleAllowance(category: ProvisionCategory, accountCode: string): boolean {
   const goodwill = category === 'FIXED_ASSET' && isGoodwillImpairment(accountCode)
-  return !impairmentMovement({ bookedCents: 1, requiredCents: 0, goodwill }).reversalRefused
+  return !Pcg_214_19.mouvementDeDepreciation({ depreciationComptabiliseeIn: money(1), depreciationNecessaireIn: money(0), fondsCommercialIn: goodwill }).repriseRefusee
 }
 
 export interface MovementAccounts {
@@ -203,9 +222,11 @@ export interface MovementAccounts {
   reprise: AccountRef
 }
 
-/** Dotation and reprise accounts of an element and a level (PCG art. 1221-68 and 1222-78, `depreciationAllowanceAccounts` and `reversalAccounts` of @kledg/law). */
-const allowance = (element: 'provision' | 'impairment', level: 'operating' | 'financial' | 'exceptional') => depreciationAllowanceAccounts({ element, level }).debit
-const reversal = (element: 'provision' | 'impairment', level: 'operating' | 'financial' | 'exceptional') => reversalAccounts({ element, level }).credit
+/** Dotation and reprise accounts of an element and a level (PCG art. 1221-68 and 1222-78, `Pcg_1221_68.dotation` and `Pcg_1222_78.reprise` of @kledg/law). */
+const ELEMENTS = { provision: Pcg_1221_68.Element.Provision(UNIT), impairment: Pcg_1221_68.Element.Depreciation(UNIT) }
+const LEVELS = { operating: Pcg_1212_28.Rubrique.Exploitation(UNIT), financial: Pcg_1212_28.Rubrique.Financiere(UNIT), exceptional: Pcg_1212_28.Rubrique.Exceptionnelle(UNIT) }
+const allowance = (element: 'provision' | 'impairment', level: 'operating' | 'financial' | 'exceptional') => listed(Pcg_1221_68.dotation({ elementIn: ELEMENTS[element], rubriqueIn: LEVELS[level] }).compteDebite)
+const reversal = (element: 'provision' | 'impairment', level: 'operating' | 'financial' | 'exceptional') => listed(Pcg_1222_78.reprise({ elementIn: ELEMENTS[element], rubriqueIn: LEVELS[level] }).compteCredite)
 
 /** The subdivisions of the list (PCG art. 1121-1) Kledg books each movement to, under the account the law names. */
 const ACC = {
@@ -275,33 +296,35 @@ export interface Movement {
  * Movement bringing an allowance from `balanceCents` to `requiredCents`
  * (PCG art. 322-1 et seq., 214-15 et seq.): the difference, a dotation when
  * more is required, a reprise when less is. An allowance that is never
- * reversed keeps its balance (PCG art. 214-19, `impairmentMovement` of
+ * reversed keeps its balance (PCG art. 214-19, `Pcg_214_19.mouvementDeDepreciation` of
  * @kledg/law).
  */
 export function movementTo(requiredCents: number, balanceCents: number, reversible: boolean): Movement {
-  const m = impairmentMovement({ bookedCents: balanceCents, requiredCents, goodwill: !reversible })
-  return { cents: m.chargeCents - m.reversalCents, reversalRefused: m.reversalRefused }
+  const m = Pcg_214_19.mouvementDeDepreciation({ depreciationComptabiliseeIn: money(balanceCents, 'balanceCents'), depreciationNecessaireIn: money(requiredCents, 'requiredCents'), fondsCommercialIn: !reversible })
+  return { cents: cents(m.dotation) - cents(m.reprise), reversalRefused: m.repriseRefusee }
 }
 
 /**
  * Impairment a fixed asset needs at a closing (PCG art. 214-15 et seq.):
  * the excess of its net book value over its current value, never negative
- * (PCG art. 214-17, `assetImpairment` of @kledg/law).
+ * (PCG art. 214-17, `Pcg_214_17.depreciation` of @kledg/law).
  */
 export function fixedAssetImpairmentCents(netBookValueCents: number, currentValueCents: number): number {
-  return assetImpairment({ netBookValueBeforeImpairmentCents: netBookValueCents, currentValueCents, depreciable: true }).impairmentCents
+  return cents(Pcg_214_17.depreciation({ valeurNetteAvantDepreciationIn: money(netBookValueCents, 'netBookValueCents'), valeurActuelleIn: money(currentValueCents, 'currentValueCents'), amortissableIn: true }).depreciation)
 }
 
 /**
- * Amount excluding tax of a receivable including tax, in cents: the base of
- * its impairment, since the VAT is recovered if it is lost (CGI art. 272,
- * 1 until 2026-12-31; CIBS art. L214-14 from 2027-01-01). `vatRateBp` in
- * basis points (2000 = 20 %).
+ * Amount excluding tax of a receivable including tax, in cents, on the
+ * closing day `asOf`: the base of its impairment, since the VAT is recovered
+ * if it is lost (CGI art. 39, 1, 5° with art. 272, 1 until 2026-12-31, CIBS
+ * art. L214-14 from 2027-01-01: `Cgi_39.perteProbableCreance`). `vatRateBp`
+ * in basis points (2000 = 20 %). Null on a day the law holds no version of
+ * art. 39 (before 2014).
  */
-// LAW-MISSING: a doubtful receivable is impaired on its amount excluding VAT, PCG art. 214-25 with CGI art. 272, 1 (CIBS art. L214-14 from 2027-01-01)
-export function receivableBaseExclTaxCents(inclTaxCents: number, vatRateBp: number): number {
+export function receivableBaseExclTaxCents(asOf: string, inclTaxCents: number, vatRateBp: number): number | null {
   if (vatRateBp < 0) throw new RangeError('VAT rate must not be negative')
-  return Math.round((inclTaxCents * 10_000) / (10_000 + vatRateBp))
+  const r = Cgi_39.perteProbableCreance({ dateAppreciationIn: date(asOf), creanceIn: money(inclTaxCents, 'inclTaxCents'), tauxIn: bpRate(vatRateBp, 'vatRateBp') })
+  return r.applicable ? cents(r.perteProbable) : null
 }
 
 /**
@@ -326,7 +349,7 @@ export interface LostReceivableVat {
   source: string
 }
 
-// LAW-MISSING: the mention of the duplicate of an unpaid invoice, BOI-TVA-DED-40-10-20 § 110 (CGI art. 272, 1 gives no wording; vatRecoveryOnUnpaidSale gives the answer, not the text)
+// DOCTRINE: the mention of the duplicate of an unpaid invoice, BOI-TVA-DED-40-10-20 § 110 (CGI art. 272, 1 gives no wording; Cgi_272.recuperationTaxe gives the answer, not the text)
 /**
  * The mention of the duplicate of an unpaid invoice sent to the customer,
  * in the BOFiP wording (BOI-TVA-DED-40-10-20, § 110), with the amounts
@@ -345,19 +368,24 @@ export function unpaidInvoiceMention(netAmount: string, vatAmount: string): stri
  * unpaid for its amount excluding tax and its VAT that cannot be deducted,
  * CGI art. 272, 1, third paragraph); from 2027-01-01 CIBS art. L214-12 and
  * L214-14 do not name that correction, which the liquidation judiciaire,
- * still under CGI art. 272, 1, keeps. The answer and the article are
- * vatRecoveryOnUnpaidSale of @kledg/law; a day before the first version it
- * holds throws.
+ * still under CGI art. 272, 1, keeps. The answer is @kledg/law's
+ * (Cgi_272.recuperationTaxe, Cibs_l214_12.minorationAbsenceRealisation,
+ * Cibs_l214_14.minorationIrrecouvrabilite); a day before the first version
+ * it holds throws.
  *
  * Booking, once recoverable: debit 654 "Pertes sur créances irrécouvrables"
  * for the amount excluding tax and 44571 for this VAT, credit 411 or 416
  * for the receivable including tax; the impairment (491) is then reversed.
  */
 export function lostReceivableVat(input: { asOf: string; event: LostReceivableEvent; invoiceCorrected: boolean; vatCents: number }): LostReceivableVat {
-  const law = vatRecoveryOnUnpaidSale({ ...input, vatCents: Math.max(input.vatCents, 0) })
-  if (!law.applicable) throw new RangeError(`No rule on the VAT of a lost receivable on ${input.asOf}`)
-  // "CGI, art. 272, 1" in the law, "CGI art. 272, 1" in Kledg
-  const source = law.sources[0].label.replace(', art.', ' art.')
+  const dateAppreciationIn = date(input.asOf)
+  const taxeIn = money(Math.max(input.vatCents, 0), 'vatCents')
+  const E = Cgi_272.Evenement
+  const evenementIn = { unpaid: E.SimpleImpaye, cancelled: E.VenteResilieeOuAnnulee, irrecoverable: E.CreanceDefinitivementIrrecouvrable, court_ordered_liquidation: E.LiquidationJudiciairePrononcee }[input.event](UNIT)
+  const r = Ordonnance_2025_1247_49.recuperationTaxeImpaye({ dateAppreciationIn, evenementIn, factureRectifieeIn: input.invoiceCorrected, accordDesPartiesIn: true, constatDuJugeIn: false, taxeIn })
+  if (r.code.tag === 'AucunCode') throw new RangeError(`No rule on the VAT of a lost receivable on ${input.asOf}`)
+  const law = { recoverable: r.recuperable, recoverableCents: cents(r.taxeRecuperable), source: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? (input.event === 'cancelled' ? 'CIBS art. L214-12' : 'CIBS art. L214-14') : 'CGI art. 272, 1' }
+  const source = law.source
   const no = (reason: string): LostReceivableVat => ({ recoverable: false, recoverableCents: 0, reason, source })
   if (input.event === 'unpaid') {
     return no('Un simple retard de paiement ne permet pas de récupérer la TVA : il faut que la vente soit annulée, que la créance soit définitivement irrécouvrable ou que la liquidation judiciaire du client soit prononcée.')

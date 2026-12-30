@@ -23,7 +23,7 @@ async function renderPdf(document: Parameters<typeof renderToStream>[0]): Promis
   return Buffer.concat(chunks)
 }
 
-/** One row per line of pages 3 and 4, in the columns of the form (form2494 of @kledg/law), then the totals of page 1. */
+/** One row per line of pages 3 and 4, in the columns of the form (Ras2494_2026_declaration.declaration of @kledg/law), then the totals of page 1. */
 export function form2494Csv(view: Form2494View): string {
   const f = view.form
   const header = ['Page', 'Bénéficiaire', 'Référence', 'Date', 'Colonne 3', 'Colonne 4', 'Colonne 5 (taux)', 'Colonne 6', 'Colonne 7', 'Colonne 8', 'Colonne 9', 'Colonne 10', 'Colonne 11']

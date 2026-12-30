@@ -6,19 +6,28 @@
  */
 
 import { frenchVatRatesOn, vatRatesOfTerritory } from '@/lib/invoices/vat-rates'
-import { inForce, lawToday } from '@/lib/utils/law-format'
-import { listedAccountFor, vatDueRule, vatRates, vatRecoveryOnUnpaidSale, type ListedAccountRole, type VatDueMoment, type VatOperation } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
+import type * as Cgi_269 from '@kledg/law/Cgi_269'
+import * as Cgi_272 from '@kledg/law/Cgi_272'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, money, UNIT } from '@kledg/law/valeurs'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
+import { roleAccount } from '@/lib/accounting/pcg-labels'
 
 /** A rate in basis points as the number an assistant sends in percent: 550 gives "5.5". */
 const percentInput = (bp: number) => String(bp / 100)
 
 /**
  * The number of the account of the list of the PCG that records `role`
- * (`listedAccountFor`, PCG art. 1121-1) on `day`; throws when @kledg/law
- * holds no list that day.
+ * (`Pcg_1121_1.compteDuRole`, PCG art. 1121-1; `Pcg2019_932_1.compteDuRole`
+ * where @kledg/law says that list does not hold yet) on `day`; throws when
+ * @kledg/law holds no list that day.
  */
-export function listedAccountNumber(role: ListedAccountRole, day: string = lawToday()): string {
-  return inForce(listedAccountFor(role, day), 'PCG art. 1121-1').account.number
+export function listedAccountNumber(role: Pcg_1121_1.Role['tag'], day: string = lawToday()): string {
+  const account = roleAccount(Pcg_1121_1.compteDuRole({ dateAppreciationIn: date(day), roleIn: Pcg_1121_1.Role[role](UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: date(day), roleIn: Pcg2019_932_1.Role[role](UNIT) }))
+  if (!account) throw new Error(`PCG art. 1121-1: aucune règle de @kledg/law au ${day}`)
+  return account.number
 }
 
 /** "a, b, c or d". */
@@ -30,70 +39,100 @@ const orList = (items: readonly string[]) => (items.length < 2 ? items.join('') 
  * line without VAT. Throws when @kledg/law holds no rates that day.
  */
 export function mainlandVatRatesText(withZero: boolean, day: string = lawToday()): string {
-  inForce(vatRates({ asOf: day, territory: 'mainland' }), 'CGI art. 278 à 281 sexies')
-  const rates = (vatRatesOfTerritory('mainland', day) ?? []).filter((bp) => withZero || bp !== 0)
+  const all = vatRatesOfTerritory('mainland', day)
+  if (all === null) throw new Error(`CGI art. 278 à 281 sexies: aucune règle de @kledg/law au ${day}`)
+  const rates = all.filter((bp) => withZero || bp !== 0)
   return orList(rates.map(percentInput))
 }
 
 /** The rates of Corsica and overseas that mainland France does not have, highest first ("13, 8.5, 1.75, 1.05, 0.9"). */
 export function otherTerritoryVatRatesText(day: string = lawToday()): string {
-  inForce(vatRates({ asOf: day, territory: 'overseas' }), 'CGI art. 296')
+  if (vatRatesOfTerritory('overseas', day) === null) throw new Error(`CGI art. 296: aucune règle de @kledg/law au ${day}`)
   const mainland = new Set(vatRatesOfTerritory('mainland', day) ?? [])
   return (frenchVatRatesOn(day) ?? []).filter((bp) => !mainland.has(bp)).map(percentInput).join(', ')
 }
 
-/** The moment the VAT of an operation becomes due, as vatDueRule of @kledg/law names it. */
-const VAT_DUE_MOMENT: Record<VatDueMoment, string> = {
-  supply: 'on the delivery of the goods or the performance of the service',
-  payment: 'on each payment received',
-  invoice: 'on the invoice',
-  invoice_or_15th_of_next_month: 'on the invoice, at the latest on the 15th of the month after the operation',
+/**
+ * - goods: a supply of goods (CGI 269, 2, a; CIBS L214-2);
+ * - services: a supply of services taxed at the supplier (269, 2, c; L214-6);
+ * - reverse_charged_services: services whose VAT the customer owes (269, 2, b bis; L214-7);
+ * - intra_eu_acquisition: an intra-Community acquisition of goods (269, 2, d; L214-3).
+ */
+export type VatOperation = 'goods' | 'services' | 'reverse_charged_services' | 'intra_eu_acquisition'
+
+/** The moment the VAT of an operation becomes due, as Cgi_269 of @kledg/law names it. */
+const VAT_DUE_MOMENT: Record<Cgi_269.Moment['tag'], string> = {
+  FaitGenerateur: 'on the delivery of the goods or the performance of the service',
+  Encaissement: 'on each payment received',
+  Debit: 'on the invoice',
+  QuinzeDuMoisSuivant: 'on the invoice, at the latest on the 15th of the month after the operation',
+}
+
+const VAT_DUE_OPERATION = { goods: Ordonnance_2025_1247_49.OperationExigibilite.Livraison, services: Ordonnance_2025_1247_49.OperationExigibilite.Prestation, reverse_charged_services: Ordonnance_2025_1247_49.OperationExigibilite.PrestationDueParLePreneur } as const
+const CGI_269_PARAGRAPH: Record<Exclude<VatOperation, 'intra_eu_acquisition'>, string> = { goods: '2, a', services: '2, c', reverse_charged_services: '2, b bis' }
+const CIBS_PARAGRAPH: Record<Exclude<VatOperation, 'intra_eu_acquisition'>, string> = { goods: 'L214-2', services: 'L214-6', reverse_charged_services: 'L214-7' }
+
+/**
+ * When the VAT of an operation becomes due on `day` (without the option for
+ * debits), whether an advance payment makes it due at once, and the article;
+ * throws when @kledg/law holds no text that day.
+ */
+function vatDue(operation: VatOperation, day: string, rule: string): { dueOn: Cgi_269.Moment['tag']; advancePaymentsDue: boolean; source: string } {
+  const dateAppreciationIn = date(day)
+  if (operation === 'intra_eu_acquisition') {
+    const r = Ordonnance_2025_1247_49.exigibiliteIntracommunautaire({ dateAppreciationIn, dateFaitGenerateurIn: dateAppreciationIn, factureDelivreeIn: false, dateFactureIn: dateAppreciationIn, factureAcompteIn: false, transfertIn: false })
+    if (r.code.tag === 'AucunCode') throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
+    return { dueOn: r.moment.tag, advancePaymentsDue: r.acompteExigible, source: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L214-3' : 'CGI, art. 269, 2, d' }
+  }
+  const r = Ordonnance_2025_1247_49.exigibilite({ dateAppreciationIn, operationIn: VAT_DUE_OPERATION[operation](UNIT), optionDebitsIn: false })
+  if (r.code.tag === 'AucunCode') throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
+  return { dueOn: r.moment.tag, advancePaymentsDue: r.acompteExigible, source: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? `CIBS, art. ${CIBS_PARAGRAPH[operation]}` : `CGI, art. 269, ${CGI_269_PARAGRAPH[operation]}` }
 }
 
 /**
- * When the VAT of an operation becomes due on `day`, from vatDueRule of
- * @kledg/law, with the article it cites: "on the delivery of the goods or
- * the performance of the service (CGI, art. 269, 2, b bis)".
+ * When the VAT of an operation becomes due on `day`, from @kledg/law
+ * (Ordonnance_2025_1247_49.exigibilite and .exigibiliteIntracommunautaire), with the article: "on the
+ * delivery of the goods or the performance of the service (CGI, art. 269,
+ * 2, b bis)".
  */
 export function vatDueText(operation: VatOperation, day: string = lawToday()): string {
-  const rule = inForce(vatDueRule({ asOf: day, operation }), `exigibilité de la TVA (${operation})`)
-  return `${VAT_DUE_MOMENT[rule.dueOn]} (${rule.sources.map((s) => s.label).join(', ')})`
+  const rule = vatDue(operation, day, `exigibilité de la TVA (${operation})`)
+  return `${VAT_DUE_MOMENT[rule.dueOn]} (${rule.source})`
 }
 
 /**
- * The VAT of a deposit (acompte) on `day`, from vatDueRule of @kledg/law:
- * for goods and for services, whether a payment received before the moment
- * the VAT becomes due makes its VAT due at once.
+ * The VAT of a deposit (acompte) on `day`, from @kledg/law (Cgi_269.exigibilite;
+ * the CIBS from 2027): for goods and for services, whether a payment received
+ * before the moment the VAT becomes due makes its VAT due at once.
  */
 export function depositVatText(day: string = lawToday()): string {
-  const goods = inForce(vatDueRule({ asOf: day, operation: 'goods' }), 'exigibilité de la TVA (livraisons de biens)')
-  const services = inForce(vatDueRule({ asOf: day, operation: 'services' }), 'exigibilité de la TVA (prestations de services)')
+  const goods = vatDue('goods', day, 'exigibilité de la TVA (livraisons de biens)')
+  const services = vatDue('services', day, 'exigibilité de la TVA (prestations de services)')
   const due = (rule: typeof goods) => (rule.advancePaymentsDue ? 'due when the deposit is paid' : `due ${VAT_DUE_MOMENT[rule.dueOn]}`)
-  const cited = [...goods.sources, ...services.sources].map((s) => s.label).join(', ')
+  const cited = [goods.source, services.source].join(', ')
   return due(goods) === due(services) ? `its VAT ${due(goods)} (${cited})` : `its VAT ${due(goods)} for goods, ${due(services)} for services (${cited})`
 }
 
 /**
  * When the VAT collected on an unpaid sale is taken back on `day`, from
- * vatRecoveryOnUnpaidSale of @kledg/law, by event: the article it cites and
- * whether the first invoice must be corrected first.
+ * @kledg/law (Cgi_272.recuperationTaxe; Cibs_l214_14.minorationIrrecouvrabilite
+ * from 2027 for an irrecoverable receivable), by event: the article it cites
+ * and whether the first invoice must be corrected first.
  */
 export function vatRecoveryText(day: string = lawToday()): string {
+  const dateAppreciationIn = date(day)
   const events = [
     ['irrecoverable', 'a receivable definitively irrecoverable'],
     ['court_ordered_liquidation', 'the liquidation judiciaire of the customer'],
   ] as const
   const parts = events.map(([event, label]) => {
-    const rule = (corrected: boolean) => inForce(vatRecoveryOnUnpaidSale({ asOf: day, event, invoiceCorrected: corrected, vatCents: 0 }), 'régularisation de la TVA des créances impayées')
-    const back = (corrected: boolean) => rule(corrected).recoverable
-    const cited = rule(false).sources.map((s) => s.label).join(', ')
+    const rule = (corrected: boolean) => Ordonnance_2025_1247_49.recuperationTaxeImpaye({ dateAppreciationIn, evenementIn: (event === 'irrecoverable' ? Cgi_272.Evenement.CreanceDefinitivementIrrecouvrable : Cgi_272.Evenement.LiquidationJudiciairePrononcee)(UNIT), factureRectifieeIn: corrected, accordDesPartiesIn: false, constatDuJugeIn: false, taxeIn: money(0) })
+    const { code } = rule(false)
+    if (code.tag === 'AucunCode') throw new Error(`régularisation de la TVA des créances impayées: aucune règle de @kledg/law au ${day}`)
+    const back = (corrected: boolean) => rule(corrected).recuperable
+    const cited = code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L214-14' : 'CGI, art. 272, 1'
     const condition = back(false) ? 'taken back' : back(true) ? 'taken back only once the first invoice was corrected (a duplicate bearing the mention returned by the dry run, sent to the customer)' : 'not taken back'
     return `after ${label}, ${condition} (${cited})`
   })
   return parts.join('; ')
-}
-
-/** The number of a form line from the key a form function of @kledg/law gives it: lineOf<Ca3Totals>('line26') is "26". */
-export function lineOf<T>(key: keyof T & `line${string}`): string {
-  return key.slice(4)
 }

@@ -5,9 +5,7 @@
  * art. L421-132-5).
  */
 
-import type { InsuranceCategory } from '@kledg/law'
-
-/** The categories of contract of CGI art. 1001 (@kledg/law `InsuranceCategory`). */
+/** The categories of contract of CGI art. 1001 (each a case of `Cgi_1001.Categorie`, rules.ts). */
 export const INSURANCE_CATEGORIES = [
   'other',
   'fireIndustrialCommercialCraftProperty',
@@ -24,9 +22,10 @@ export const INSURANCE_CATEGORIES = [
   'businessInterruptionAgricultural',
   'fireDepartmentalFund',
   'firePublicAdministrativeBuildings',
-] as const satisfies readonly InsuranceCategory[]
+] as const
+export type InsuranceCategory = (typeof INSURANCE_CATEGORIES)[number]
 
-/** Where the insured risk is (CGI art. 1001, @kledg/law `InsurancePremiumTaxInput.riskLocation`): in France, abroad, or with no certain location. */
+/** Where the insured risk is (CGI art. 1000, `Cgi_1000.SituationDuRisque`): in France, abroad, or with no certain location. */
 export const RISK_LOCATIONS = ['france', 'abroad', 'uncertain'] as const
 
 /**

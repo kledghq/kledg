@@ -1,27 +1,16 @@
 /**
  * Values of @kledg/law shown in copy (UI hints, MCP tool descriptions): the
- * rule in force on a day, and its rates and amounts written the French way.
+ * day the law is read on, and its rates and amounts written the French way.
  * The figures themselves always come from a @kledg/law call; this file only
  * unwraps and formats them, so no rate, ceiling or account is restated here.
  * Client-safe (no server import).
  */
-
-import type { Dated } from '@kledg/law'
 
 const PARIS_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' })
 
 /** The calendar day in France (yyyy-mm-dd), the `asOf` of copy that describes the law of today. */
 export function lawToday(now: Date = new Date()): string {
   return PARIS_DAY.format(now)
-}
-
-/**
- * The result of a dated rule, or an error naming the rule when @kledg/law
- * holds no version on that day (copy never falls back to an old figure).
- */
-export function inForce<T>(result: Dated<T>, rule: string): Extract<Dated<T>, { applicable: true }> {
-  if (!result.applicable) throw new Error(`${rule}: aucune règle de @kledg/law au ${result.asOf}`)
-  return result as Extract<Dated<T>, { applicable: true }>
 }
 
 const NBSP = ' '

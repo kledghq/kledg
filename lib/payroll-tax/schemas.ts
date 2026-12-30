@@ -8,7 +8,7 @@
 
 import { z } from 'zod'
 
-/** Kinds of pay exempt as a whole from the taxe sur les salaires (CGI art. 231 bis D, N, R, S, U, V), as @kledg/law payrollTaxExemption names them. */
+/** Kinds of pay exempt as a whole from the taxe sur les salaires (CGI art. 231 bis D, N, R, S, U, V), one module of @kledg/law for each (lib/payroll-tax/rules.ts, EXEMPTION). */
 export const PAYROLL_TAX_EXEMPT_KINDS = ['partial_activity_or_unemployment', 'cae_or_contrat_avenir', 'cfa_teacher', 'reserved_capital_increase', 'technical_industrial_centre', 'consular_school_staff'] as const
 export type PayrollTaxExemptKind = (typeof PAYROLL_TAX_EXEMPT_KINDS)[number]
 
@@ -41,7 +41,7 @@ export const PayrollTaxDataSchema = z.object({
         employeeId: z.string().min(1).max(40).nullable().default(null),
         /**
          * Parts of the annual base the employer qualifies as exempt (CGI art. 231 bis D, N, R, S, U, V: the whole sum),
-         * by kind; @kledg/law payrollTaxExemption takes the exempt part off the base of the 2502.
+         * by kind; the module of the article takes the exempt part off the base of the 2502.
          */
         exemptions: z
           .array(

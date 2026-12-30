@@ -17,7 +17,19 @@
  * handled in ledger-archive.service.ts and archive-basis.ts. Pure and client-safe.
  */
 
-import { CASH_REGISTER_ATTESTATION_MODEL, cashRegisterSoftware, cashRegisterSoftwareFine, type CashRegisterCondition, type LawSource } from '@kledg/law'
+import * as Cgi_1770_duodecies from '@kledg/law/Cgi_1770_duodecies'
+import * as Cgi_286 from '@kledg/law/Cgi_286'
+import * as Cibs_l216_40 from '@kledg/law/Cibs_l216_40'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { cents, date, integer, int, textInForce } from '@kledg/law/valeurs'
+import type { TextSource } from '@/lib/law/text-source'
+import { LEGIFRANCE } from '@/lib/law/unheld-texts'
+
+export type CashRegisterCondition = 'inalterability' | 'security' | 'conservation' | 'archiving'
+
+const CONDITION_IDS: Record<string, CashRegisterCondition> = { Inalterabilite: 'inalterability', Securisation: 'security', Conservation: 'conservation', Archivage: 'archiving' }
+
+const sourceOf = (label: string, text: { url: string | null; source: string } | null | undefined): TextSource[] => (text ? [{ label, url: text.url ?? text.source }] : [])
 
 /** Names of the four conditions the law lists (labels only). */
 const CONDITION_LABELS: Record<CashRegisterCondition, string> = {
@@ -35,7 +47,7 @@ export interface CashRegisterConditionView {
 export interface CashRegisterProof {
   certificateAccepted: boolean
   publisherAttestationAccepted: boolean
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** What the attestation of the company's cash-system publisher must hold (BOI-LETTRE-000242, @kledg/law), for the company to check it. */
@@ -49,8 +61,8 @@ export interface PublisherAttestationCheck {
   /** The attestation is valid only with part 2 completed and signed. */
   validOnlyWithPart2: boolean
   /** The penalty of a false attestation or of its use. */
-  falseAttestationPenalty: { prisonYears: number; fineCents: number; source: LawSource }
-  source: LawSource
+  falseAttestationPenalty: { prisonYears: number; fineCents: number; source: TextSource }
+  source: TextSource
 }
 
 export type CashRegisterStatus =
@@ -71,13 +83,127 @@ export type CashRegisterStatus =
       /** From 27 June 2026, archived data are given back in the format of the administration. */
       archivedDataInAdministrationFormat: boolean
       /** The fine per cash system without the proof, the days to comply; null when @kledg/law holds none. */
-      fine: { perSoftwareCents: number; complyWithinDays: number; newFineIfNotComplied: boolean; sources: LawSource[] } | null
+      fine: { perSoftwareCents: number; complyWithinDays: number; newFineIfNotComplied: boolean; sources: TextSource[] } | null
       /** The rule of 1 January next year when the proof or the exemption changes then. */
       upcoming: (CashRegisterProof & { asOf: string; exempt: boolean }) | null
-      sources: LawSource[]
+      sources: TextSource[]
     }
 
-const recorded = (asOf: string, franchise: boolean) => cashRegisterSoftware({ asOf, salesWithoutInvoice: true, recordedBySoftware: true, franchise293B: franchise })
+interface CashSystemRule {
+  exempt: boolean
+  conditions: CashRegisterCondition[]
+  certificateAccepted: boolean
+  publisherAttestationAccepted: boolean
+  archivedDataInAdministrationFormat: boolean
+  sources: TextSource[]
+}
+
+/**
+ * The obligation on `asOf` of a cash system that records sales without an
+ * invoice, null when no version is held on that day.
+ */
+function recorded(asOf: string, franchise: boolean): CashSystemRule | null {
+  const day = date(asOf)
+  const r = Ordonnance_2025_1247_49.logicielDeCaisse({
+    dateAppreciationIn: day,
+    operationsSansFactureIn: true,
+    franchise293BIn: franchise,
+    franchise293BBisIn: false,
+    remboursementForfaitaireIn: false,
+    exclusivementExonereesIn: false,
+    discothequeOuSpectacleSurBilletIn: false,
+  })
+  if (r.code.tag === 'AucunCode') return null
+  // The format of the archived data of CGI art. 286, I, 3° bis, whose wording stays in force after 2026 (not an output of the scope)
+  const cgi = textInForce(Cgi_286, day)
+  const archived = cgi
+    ? Cgi_286.logicielDeCaisse({ dateAppreciationIn: day, operationsSansFactureIn: true, enregistreesParLogicielOuCaisseIn: true, franchise293BIn: franchise, franchise293BBisIn: false, remboursementForfaitaireIn: false, exclusivementExonereesIn: false }).restitutionAuFormatDeLAdministration
+    : false
+  const cgiSources = sourceOf('CGI, art. 286, I, 3° bis et II, 2', cgi?.text)
+  return {
+    exempt: r.dispense,
+    conditions: r.conditions.map((c) => CONDITION_IDS[c.tag]!),
+    certificateAccepted: r.certificatAdmis,
+    publisherAttestationAccepted: r.attestationDeLEditeurAdmise,
+    archivedDataInAdministrationFormat: archived,
+    sources:
+      r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
+        ? [...sourceOf('CIBS, art. L216-40', textInForce(Cibs_l216_40, day)?.text), ...cgiSources, ...sourceOf('CGI, art. 1770 duodecies', textInForce(Cgi_1770_duodecies, day)?.text)]
+        : cgiSources,
+  }
+}
+
+/** The fine of CGI art. 1770 duodecies for one cash system without the proof, from `asOf`; null when no version is held. */
+function fineOf(asOf: string): { perSoftwareCents: number; complyWithinDays: number; newFineIfNotComplied: boolean; sources: TextSource[] } | null {
+  const day = date(asOf)
+  const text = textInForce(Cgi_1770_duodecies, day)
+  if (!text) return null
+  const r = Cgi_1770_duodecies.amende({ dateAppreciationIn: day, logicielsNonJustifiesIn: integer(1), pointDeDepartIn: day, misEnConformiteIn: false })
+  return { perSoftwareCents: cents(r.amendeParLogiciel), complyWithinDays: int(r.delaiEnJours), newFineIfNotComplied: r.nouvelleAmendeEncourue, sources: sourceOf('CGI, art. 1770 duodecies', text.text) }
+}
+
+interface AttestationField { id: string; label: string; optional?: boolean }
+interface AttestationPart { part: 1 | 2; filledBy: 'publisher' | 'user'; signedBy: string; fields: AttestationField[]; statement: string }
+
+// DOCTRINE: the model of the publisher's attestation (BOI-LETTRE-000242), no Catala holds it.
+// LAW-IN-KLEDG: the penalty of a false attestation (C. pén. art. 441-1, three years and 45 000 €), law no module of @kledg/law holds.
+/**
+ * The model of the individual attestation of the publisher of a cash
+ * register software (BOI-LETTRE-000242, in force from 25 March 2026,
+ * doctrine): part 1 filled and signed by the publisher or integrator, part 2
+ * by the user company; both shown to the administration on audit, the
+ * attestation being valid only with part 2 completed and signed. A false
+ * attestation, or its use, is punished by three years of prison and a fine of
+ * 45 000 € (C. pén. art. 441-1). The statement is a summary of the model,
+ * not its wording.
+ */
+const CASH_REGISTER_ATTESTATION_MODEL: {
+  source: TextSource
+  inForceFrom: string
+  validOnlyWithPart2: boolean
+  falseAttestationPenalty: { prisonYears: number; fineCents: number; source: TextSource }
+  parts: AttestationPart[]
+} = {
+  source: { label: 'BOI-LETTRE-000242 (doctrine)', url: 'https://bofip.impots.gouv.fr/bofip/10692-PGP.html/identifiant=BOI-LETTRE-000242-20260325' },
+  inForceFrom: '2026-03-25',
+  validOnlyWithPart2: true,
+  falseAttestationPenalty: { prisonYears: 3, fineCents: 4_500_000, source: { label: 'C. pén., art. 441-1', url: LEGIFRANCE.cpen441_1 } },
+  parts: [
+    {
+      part: 1, filledBy: 'publisher', signedBy: 'Représentant légal de l’éditeur du logiciel ou système de caisse',
+      statement: 'L’éditeur atteste que le logiciel ou système (ou ses fonctionnalités de caisse), dans la version désignée, satisfait aux conditions d’inaltérabilité, de sécurisation, de conservation et d’archivage des données du 3° bis du I de l’article 286 du CGI.',
+      fields: [
+        { id: 'signatoryName', label: 'NOM Prénom du signataire' },
+        { id: 'publisherName', label: 'Raison sociale de l’éditeur' },
+        { id: 'software', label: 'Nom et références du logiciel ou système de caisse' },
+        { id: 'scope', label: 'Le logiciel ou système, ou ses seules fonctionnalités de caisse' },
+        { id: 'marketedFrom', label: 'Date de mise sur le marché' },
+        { id: 'version', label: 'Nom et références de la version' },
+        { id: 'licence', label: 'Numéro de licence', optional: true },
+        { id: 'majorVersionRoot', label: 'Racine de la dernière version majeure (XXX) et subdivisions des versions mineures (XXX-aaa), au sens du BOI-TVA-DECLA-30-10-30, § 340, pour la tolérance du § 380', optional: true },
+        { id: 'coveredFunctions', label: 'Fonctionnalités couvertes par l’attestation' },
+        { id: 'uncoveredFunctions', label: 'Fonctionnalités non couvertes', optional: true },
+        { id: 'place', label: 'Fait à (ville)' },
+        { id: 'date', label: 'Le (date)' },
+        { id: 'signature', label: 'Signature du représentant légal de l’éditeur' },
+      ],
+    },
+    {
+      part: 2, filledBy: 'user', signedBy: 'Représentant légal de l’entreprise utilisatrice',
+      statement: 'L’entreprise certifie avoir acquis ou téléchargé le logiciel ou système du volet 1 auprès du distributeur désigné, et l’utiliser depuis la date indiquée pour enregistrer les règlements de ses clients particuliers.',
+      fields: [
+        { id: 'signatoryName', label: 'NOM Prénom du signataire' },
+        { id: 'companyName', label: 'Raison sociale de l’entreprise utilisatrice' },
+        { id: 'acquiredOn', label: 'Date d’acquisition ou de téléchargement' },
+        { id: 'distributor', label: 'Raison sociale du distributeur' },
+        { id: 'usedSince', label: 'Date depuis laquelle le logiciel enregistre les règlements des clients particuliers' },
+        { id: 'place', label: 'Fait à (ville)' },
+        { id: 'date', label: 'Le (date)' },
+        { id: 'signature', label: 'Signature du représentant légal' },
+      ],
+    },
+  ],
+}
 
 const fieldsOf = (part: 1 | 2) => {
   const found = CASH_REGISTER_ATTESTATION_MODEL.parts.find((p) => p.part === part)
@@ -108,12 +234,11 @@ export function cashRegisterStatus(input: { asOf: string; franchise: boolean }):
   const { asOf, franchise } = input
   const own = recorded(asOf, franchise)
   const liable = recorded(asOf, false)
-  if (!own.applicable || !liable.applicable) return { asOf, applicable: false }
-  const fineLaw = cashRegisterSoftwareFine({ asOf, unjustifiedSoftware: 1, from: asOf })
+  if (!own || !liable) return { asOf, applicable: false }
   const next = `${Number(asOf.slice(0, 4)) + 1}-01-01`
   const nextLaw = recorded(next, franchise)
   const upcoming =
-    nextLaw.applicable && (nextLaw.publisherAttestationAccepted !== own.publisherAttestationAccepted || nextLaw.certificateAccepted !== own.certificateAccepted || nextLaw.exempt !== own.exempt)
+    nextLaw && (nextLaw.publisherAttestationAccepted !== own.publisherAttestationAccepted || nextLaw.certificateAccepted !== own.certificateAccepted || nextLaw.exempt !== own.exempt)
       ? { asOf: next, exempt: nextLaw.exempt, certificateAccepted: nextLaw.certificateAccepted, publisherAttestationAccepted: nextLaw.publisherAttestationAccepted, sources: nextLaw.sources }
       : null
   return {
@@ -125,7 +250,7 @@ export function cashRegisterStatus(input: { asOf: string; franchise: boolean }):
     proof: { certificateAccepted: liable.certificateAccepted, publisherAttestationAccepted: liable.publisherAttestationAccepted, sources: liable.sources },
     attestationCheck: liable.publisherAttestationAccepted ? attestationCheck() : null,
     archivedDataInAdministrationFormat: liable.archivedDataInAdministrationFormat,
-    fine: fineLaw.applicable ? { perSoftwareCents: fineLaw.finePerSoftwareCents, complyWithinDays: fineLaw.complyWithinDays, newFineIfNotComplied: fineLaw.newFineIfNotComplied, sources: fineLaw.sources } : null,
+    fine: fineOf(asOf),
     upcoming,
     sources: own.sources,
   }

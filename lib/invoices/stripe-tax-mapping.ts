@@ -57,7 +57,8 @@ export type StoredStripeTax =
 
 const euros = (cents: number) => `${(cents / 100).toFixed(2).replace('.', ',')} €`
 
-export function checkoutTaxOf(session: StripeCheckoutSession, paymentCents: number): StoredStripeTax {
+/** The tax of a Checkout Session paid on `day` (the day of the bank line), as the bank line keeps it. */
+export function checkoutTaxOf(session: StripeCheckoutSession, paymentCents: number, day: string): StoredStripeTax {
   const id = session.id
   if (session.invoice) return { kind: 'none', session: id }
   if (session.payment_status !== 'paid') return { kind: 'none', session: id }
@@ -75,7 +76,7 @@ export function checkoutTaxOf(session: StripeCheckoutSession, paymentCents: numb
   const byRate = new Map<number, StripeTaxRateRow>()
   const countries = new Set<string>()
   for (const tax of taxes ?? []) {
-    const result = vatRateOf(tax.taxable_amount ?? 0, tax.amount, tax.rate, customerCountry)
+    const result = vatRateOf(tax.taxable_amount ?? 0, tax.amount, tax.rate, customerCountry, day)
     if ('refused' in result) return refused(result.refused)
     if (result.country) countries.add(result.country)
     else if (result.rateBp > 0) countries.add('France')

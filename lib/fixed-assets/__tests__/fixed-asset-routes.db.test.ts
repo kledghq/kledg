@@ -6,7 +6,7 @@
  * Skipped without the test database server.
  */
 
-import { businessPurchaseDuty } from '@kledg/law'
+import { businessPurchaseDutyOf } from '@/lib/registration-duties/law'
 import { loadRegistrationDeadlines } from '@/lib/registration-duties/load-registration-deadlines.service'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
@@ -225,8 +225,8 @@ describe.skipIf(!available)('fixed asset routes', () => {
     const small = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${body.id}`, { registrationFacts: { communeOver5000: false, zone: null, fiveYearUndertaking: false, deMinimisRespected: false } }, { id: body.id })
     expect(small.status).toBe(200)
     expect((await small.json()).registrationFacts).toEqual({ communeOver5000: false, zone: null, fiveYearUndertaking: false, deMinimisRespected: false })
-    const law = businessPurchaseDuty({ asOf: '2025-03-15', taxableValueCents: 15_000_000, communeOver5000: false, byAct: false })
-    if (!law.applicable) throw new Error('not held')
+    const law = businessPurchaseDutyOf({ asOf: '2025-03-15', taxableValueCents: 15_000_000, communeOver5000: false, byAct: false })
+    if (!law) throw new Error('not held')
     const note = (await loadRegistrationDeadlines(ids.company)).find((d) => d.key === body.id)?.note.replace(/[\u00a0\u202f]/g, ' ') ?? ''
     expect(note).toContain(`soit ${(law.amountDueCents / 100).toLocaleString('fr-FR').replace(/[\u00a0\u202f]/g, ' ')} €`)
     expect(note).toContain('Commune de 5 000 habitants au plus')

@@ -12,6 +12,7 @@ import { z } from 'zod'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ValidationError } from '@/lib/accounting/errors'
+import { natureOfLines } from '@/lib/invoices/oss'
 import { supplierInOtherMemberState } from '@/lib/invoices/self-assessed-accounts'
 import { addIsoDays, calendarDayOf, isoDateToUtc, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
@@ -61,7 +62,8 @@ function toStatementInvoice(invoice: LoadedSale): EuStatementInvoice {
   }
 }
 
-const isEuSale = (invoice: EuStatementInvoice) => invoice.vatCountry === null && supplierInOtherMemberState(invoice.customer) && invoice.lines.some((l) => l.vatRateBp === 0)
+// A line at 0 % to a customer of another member state for its nature (Northern Ireland, XI, for goods only); operationOf reads each line again
+const isEuSale = (invoice: EuStatementInvoice) => invoice.vatCountry === null && invoice.lines.some((l) => l.vatRateBp === 0 && supplierInOtherMemberState(invoice.customer, invoice.issueDate, l.nature))
 
 async function companyFacts(companyId: string): Promise<EuStatementCompany> {
   const company = await prisma.company.findUnique({ where: { id: companyId }, select: { vatNumber: true, vatRegime: true } })
@@ -166,12 +168,13 @@ export async function loadForeignVatByYear(companyId: string, from: string): Pro
   // The purchases flagged with the member state of their VAT (foreign-vat.ts), and those of a supplier of another member state bearing VAT
   const purchases = await prisma.invoice.findMany({
     where: { companyId, direction: 'PURCHASE', reverseCharge: null, totalVat: { gt: 0 }, issueDate: { gte: isoDateToUtc(from) }, OR: [{ vatCountry: { not: null } }, { tiers: MAYBE_OTHER_MEMBER_STATE }] },
-    select: { issueDate: true, totalVat: true, typeCode: true, vatCountry: true, tiers: { select: { vatNumber: true, address: { select: { country: true } } } } },
+    select: { issueDate: true, totalVat: true, typeCode: true, vatCountry: true, tiers: { select: { vatNumber: true, address: { select: { country: true } } } }, lines: { select: { nature: true } } },
     take: MAX_INVOICES,
   })
   const byYear = new Map<number, number>()
   for (const p of purchases) {
-    if (p.vatCountry === null && !supplierInOtherMemberState({ vatNumber: p.tiers.vatNumber, country: p.tiers.address?.country })) continue
+    // By the nature of the lines: Directive 2008/9/CE applies to Northern Ireland (XI) for goods (natureOfLines)
+    if (p.vatCountry === null && !supplierInOtherMemberState({ vatNumber: p.tiers.vatNumber, country: p.tiers.address?.country }, day(p.issueDate), natureOfLines(p.lines))) continue
     const year = p.issueDate.getUTCFullYear()
     byYear.set(year, (byYear.get(year) ?? 0) + (p.typeCode === '381' ? -1 : 1) * cents(p.totalVat))
   }
@@ -204,7 +207,8 @@ export async function loadEuPeriodFacts(companyId: string, start: string, end: s
   ])
   const invoices = sales.filter((s) => s.entry?.status === 'validated').map(toStatementInvoice).filter(isEuSale)
   const statements = euStatementsOf(invoices, company).statements.filter((s) => s.month >= start.slice(0, 7) && s.month <= end.slice(0, 7))
-  const euPurchases = purchases.filter((p) => p.entryId !== null && (p.vatCountry !== null || supplierInOtherMemberState({ vatNumber: p.tiers.vatNumber, country: p.tiers.address?.country })))
+  // By the nature of the lines (natureOfLines): an acquisition of goods from Northern Ireland (XI) is intra-Community, a service from it is not
+  const euPurchases = purchases.filter((p) => p.entryId !== null && (p.vatCountry !== null || supplierInOtherMemberState({ vatNumber: p.tiers.vatNumber, country: p.tiers.address?.country }, day(p.issueDate), natureOfLines(p.lines))))
   const notSelfAssessed = euPurchases
     .filter((p) => p.reverseCharge === null && cents(p.totalVat) === 0 && p.typeCode !== '381' && cents(p.totalExclTax) > 0 && p.lines.every((l) => l.vatExemption === null))
     .map((p) => ({ number: p.number ?? 'sans numéro', supplier: p.tiers.name, day: day(p.issueDate), baseCents: cents(p.totalExclTax) }))

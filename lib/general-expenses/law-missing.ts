@@ -8,13 +8,15 @@
  * thresholds by version of CGI ann. IV art. 4 J and the number of best-paid
  * persons (generalExpensesStatement), the boxes of the form
  * (form2067Lines, lib/general-expenses/rules.ts), and the labels of the
- * accounts (pcgAccount).
+ * accounts (Pcg_1131_1.compteDivisionnaire).
  */
 
-import { pcgAccount, type LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
+import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import { listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
-const source = (label: string, id: string): LawSource => ({ label, url: `${LEGIFRANCE}${id}` })
+const source = (label: string, id: string): TextSource => ({ label, url: `${LEGIFRANCE}${id}` })
 
 export const CGI_ANN4_4K = source('CGI, annexe IV, art. 4 K', 'LEGIARTI000022243757')
 export const CGI_ANN2_36 = source('CGI, annexe II, art. 36', 'LEGIARTI000006293719')
@@ -40,11 +42,11 @@ export interface CategoryAccounts {
  * account of their own: the user enters them. No text maps the categories
  * of art. 4 J to accounts.
  */
-// LAW-MISSING: the PCG accounts of each category of the relevé des frais généraux (CGI ann. IV art. 4 J and 4 K, PCG art. 932-1; no posting scheme in @kledg/law): provisional 641 pay, 6251 and 6256 travel, 6234 gifts, 6257 reception, none for vehicles and property
+// PRODUCT: the PCG accounts of each category of the relevé des frais généraux (CGI ann. IV art. 4 J and 4 K, PCG art. 932-1; no posting scheme in @kledg/law): provisional 641 pay, 6251 and 6256 travel, 6234 gifts, 6257 reception, none for vehicles and property
 export function generalExpensesAccounts(asOf: string): CategoryAccounts[] {
   const label = (number: string) => {
-    const account = pcgAccount(number, asOf)
-    return account.applicable && account.label ? account.label : number
+    const account = compteDivisionnaire(subdivisionIn(number, asOf))
+    return (account.applicable && account.dansLaListe && listLabel(number)) || number
   }
   const roots = (...numbers: string[]) => numbers.map((number) => ({ number, label: label(number) }))
   return [
@@ -57,7 +59,7 @@ export function generalExpensesAccounts(asOf: string): CategoryAccounts[] {
 }
 
 /** The title of each category, as ann. IV art. 4 J words it (the frames of the 2067-SD follow it). */
-// LAW-MISSING: the titles of the categories of CGI ann. IV art. 4 J, 1° to 5° (form2067Lines gives the boxes of the 2067-SD, not these titles): provisional, the wording of the article
+// LABELS: the titles of the categories of CGI ann. IV art. 4 J, 1° to 5° (form2067Lines gives the boxes of the 2067-SD, not these titles): provisional, the wording of the article
 export function generalExpensesFrames(): Array<{ category: GeneralExpensesCategory; frame: string; title: string }> {
   return [
     { category: 'pay', frame: 'I', title: 'Rémunérations directes et indirectes, y compris les remboursements de frais, versées aux personnes les mieux rémunérées' },

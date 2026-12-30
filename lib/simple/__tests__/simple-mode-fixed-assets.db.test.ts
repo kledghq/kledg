@@ -196,7 +196,7 @@ describe.skipIf(!available)('simple mode fixed assets (PostgreSQL)', () => {
   it('creates no asset for a consumable or a purchase under 500 € HT unless the user says it is one', async () => {
     const mouse = await transaction(a, 'CB APPLE STORE OPERA', 1499)
     expect((await (await confirm(mouse.id, { categoryId: 'materiel-informatique', answers: { durable: 'consumable' } })).json()).fixedAsset).toBeNull()
-    // Under 500 € HT the answer defaults to an expense (BOI-BIC-CHG-20-30-10, @kledg/law lowValueAsset)
+    // Under 500 € HT the answer defaults to an expense (BOI-BIC-CHG-20-30-10, @kledg/law Pcg_212_6.bienDeFaibleValeur)
     const cable = await transaction(a, 'CB FNAC', 120)
     expect((await (await confirm(cable.id, { categoryId: 'materiel-informatique' })).json()).fixedAsset).toBeNull()
     expect(await prisma.fixedAsset.count({ where: { companyId: a.id } })).toBe(0)

@@ -1,6 +1,6 @@
 /**
  * Accounts of the VAT a company self-assesses (autoliquidation), PCG art.
- * 1214-44 through `vatAccountsFor` of @kledg/law: "Un compte spécifique 4452
+ * 1214-44 through `Pcg_1214_44.compteDeTaxe` of @kledg/law: "Un compte spécifique 4452
  * « TVA due intracommunautaire » enregistre la TVA intracommunautaire";
  * otherwise "Lorsqu'elle doit autoliquider la TVA, l'entité enregistre deux
  * TVA distinctes de même montant : une TVA à payer dans un sous-compte du
@@ -29,20 +29,22 @@
  * returns of the years already booked do not change.
  */
 
-import { pcgAccount, vatAccountsFor } from '@kledg/law'
-import { chartAccount, currentChartDay, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
-import { EU_MEMBER_STATES } from './oss'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import { UNIT } from '@kledg/law/valeurs'
+import { chartAccount, currentChartDay, listed, subdivisionIn, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
+import { isVatMemberState, type OperationNature } from './oss'
 
 export type SelfAssessedKind = 'intraCommunity' | 'foreignServices' | 'domestic' | 'imports' | 'art2831'
 
-const intraCommunity = vatAccountsFor('intraCommunityDue').account
-const payable = vatAccountsFor('reverseChargePayable')
+const intraCommunity = listed(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.DueIntracommunautaire(UNIT) }).compte)
+const payable = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.AutoliquideeAPayer(UNIT) })
 
-/** A sub-account of 4457 Kledg opens, checked against art. 1131-1 (`pcgAccount`). */
+/** A sub-account of 4457 Kledg opens, checked against art. 1131-1 (`Pcg_1131_1.compteDivisionnaire`). */
 function payableSubAccount(digit: string, label: string): ChartAccountRef {
-  const code = `${payable.account.number}${digit}`
-  const account = pcgAccount(code, currentChartDay())
-  if (!payable.subAccountToOpen || !account.applicable || account.inList || !account.subdivisionAllowed) throw new Error(`${code} is not a sub-account of ${payable.account.number} to open`)
+  const code = `${payable.compte}${digit}`
+  const account = Pcg_1131_1.compteDivisionnaire(subdivisionIn(code, currentChartDay()))
+  if (!payable.sousCompteAOuvrir || !account.applicable || account.dansLaListe || !account.subdivisionAdmise) throw new Error(`${code} is not a sub-account of ${payable.compte} to open`)
   return { code, label }
 }
 
@@ -74,16 +76,18 @@ export function isSelfAssessedDueCode(code: string): boolean {
 }
 
 /**
- * Whether a supplier is established in another member state of the Union,
- * from its intra-Community VAT number (its two letters, EL for Greece) or,
- * without one, the country of its address. False when neither shows it.
+ * Whether a supplier is established on `asOf` in another member state of
+ * the law of VAT for an operation of `nature` (isVatMemberState: Northern
+ * Ireland, VAT prefix XI, for goods only), from its intra-Community VAT
+ * number (its two letters, EL for Greece) or, without one, the country of
+ * its address. False when neither shows it.
  */
-export function supplierInOtherMemberState(input: { vatNumber?: string | null; country?: string | null }): boolean {
+export function supplierInOtherMemberState(input: { vatNumber?: string | null; country?: string | null }, asOf: string, nature: OperationNature): boolean {
   const prefix = input.vatNumber?.replace(/\s/g, '').slice(0, 2).toUpperCase() ?? ''
   const fromVat = prefix === 'EL' ? 'GR' : prefix
-  if (/^[A-Z]{2}$/.test(fromVat) && EU_MEMBER_STATES.has(fromVat)) return fromVat !== 'FR'
+  if (/^[A-Z]{2}$/.test(fromVat) && isVatMemberState(fromVat, asOf, nature)) return fromVat !== 'FR'
   const country = input.country?.toUpperCase() ?? null
-  return country !== null && country !== 'FR' && EU_MEMBER_STATES.has(country)
+  return country !== null && country !== 'FR' && isVatMemberState(country, asOf, nature)
 }
 
 /**
@@ -92,12 +96,14 @@ export function supplierInOtherMemberState(input: { vatNumber?: string | null; c
  * another member state go to 4452; a service of a supplier established
  * outside the Union (or whose member state is not known), a French
  * reverse charge and goods located in France bought from a taxable person
- * not established in France go to their sub-account of 4457.
+ * not established in France go to their sub-account of 4457. `asOf`: the
+ * day of the invoice.
  */
-export function selfAssessedKindOf(reverseCharge: 'INTRA_EU_ACQUISITION' | 'FOREIGN_SERVICES' | 'DOMESTIC' | 'NON_ESTABLISHED_SUPPLIER', supplier: { vatNumber?: string | null; country?: string | null }): SelfAssessedKind {
+export function selfAssessedKindOf(reverseCharge: 'INTRA_EU_ACQUISITION' | 'FOREIGN_SERVICES' | 'DOMESTIC' | 'NON_ESTABLISHED_SUPPLIER', supplier: { vatNumber?: string | null; country?: string | null }, asOf: string): SelfAssessedKind {
   if (reverseCharge === 'INTRA_EU_ACQUISITION') return 'intraCommunity'
   if (reverseCharge === 'DOMESTIC') return 'domestic'
   // Goods located in France bought from a taxable person not established in France (CGI art. 283, 1, second paragraph): 44576, CA3 line B4
   if (reverseCharge === 'NON_ESTABLISHED_SUPPLIER') return 'art2831'
-  return supplierInOtherMemberState(supplier) ? 'intraCommunity' : 'foreignServices'
+  // A service: Northern Ireland (XI) is not a member state for it (supplierInOtherMemberState)
+  return supplierInOtherMemberState(supplier, asOf, 'SERVICES') ? 'intraCommunity' : 'foreignServices'
 }

@@ -62,7 +62,13 @@ describe('overseasCredits', () => {
         OverseasInvestmentSchema.parse({ label: 'Défiscalisation', scheme: '217 undecies', creditBaseCents: k(100_000) }),
       ],
     }
-    expect(overseasCredits(facts, '2026-12-31')).toEqual([{ label: 'Navire', baseCents: k(40_000_000), ratePercent: 35, creditCents: k(14_000_000) }])
+    expect(overseasCredits(facts, '2026-01-01', '2026-12-31')).toEqual([{ label: 'Navire', baseCents: k(40_000_000), ratePercent: 35, creditCents: k(14_000_000) }])
+  })
+
+  it('leaves out an investment put into service in another exercice: its credit goes on the IS of that one (CGI art. 244 quater W, IV, 1; 199 ter U)', () => {
+    const facts = { overseasInvestments: [OverseasInvestmentSchema.parse({ label: 'Navire', scheme: '244 quater W', creditBaseCents: k(100_000), inServiceOn: '2025-11-15' })] }
+    expect(overseasCredits(facts, '2026-01-01', '2026-12-31')).toEqual([])
+    expect(overseasCredits(facts, '2025-01-01', '2025-12-31')).toHaveLength(1)
   })
 
   it('refuses a negative base and a day that is not one', () => {
@@ -115,7 +121,7 @@ describe('family credit', () => {
       creditBeforeCeilingCents: k(53_000),
       creditCents: k(53_000),
     })
-    expect(result.credits).toEqual([{ id: 'family-credit', label: 'Crédit d’impôt famille (CGI, art. 244 quater F)', amountCents: k(53_000) }])
+    expect(result.credits).toEqual([{ id: 'family-credit', label: 'Crédit d’impôt famille (CGI, art. 244 quater F)', amountCents: k(53_000), family: true }])
     expect(result.familyCreditCents).toBe(k(53_000))
   })
 

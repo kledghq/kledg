@@ -2,8 +2,10 @@
  * The check of the franchise en base ceilings for one company
  * (lib/vat-returns/franchise.ts): only for a company under the franchise
  * today (its VAT regime, lib/companies/vat-regime-on.ts). Reads the class 70
- * turnover of the previous and the current calendar year from the validated
- * entries, by day, in one bounded query (two years of days at most), and
+ * turnover of the two previous calendar years and of the current one from
+ * the validated entries, by day, in one bounded query (three years of days
+ * at most; the year before last decides the higher ceilings of CGI art. 293
+ * B, I before 2025), and
  * takes off it the operations CGI art. 293 D, I (CIBS art. L233-14 and
  * L233-15 from 2027) leaves out, as far as the validated sales invoices
  * tell them: exempt lines (InvoiceLine.vatExemption) and sales taxed in
@@ -47,7 +49,7 @@ export async function loadFranchiseCheck(companyId: string, now?: Date): Promise
     JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
     JOIN "accounts" a ON a."id" = l."accountId"
     WHERE e."companyId" = ${companyId} AND e."status" = 'validated' AND a."code" LIKE '70%'
-      AND e."date" >= ${new Date(`${year - 1}-01-01T00:00:00.000Z`)} AND e."date" <= ${new Date(`${today}T00:00:00.000Z`)}
+      AND e."date" >= ${new Date(`${year - 2}-01-01T00:00:00.000Z`)} AND e."date" <= ${new Date(`${today}T00:00:00.000Z`)}
     GROUP BY 1, 2
   `
   // Left out of the French ceilings: exempt lines and sales located in another member state, on the class 70
@@ -61,7 +63,7 @@ export async function loadFranchiseCheck(companyId: string, now?: Date): Promise
     WHERE i."companyId" = ${companyId} AND e."companyId" = ${companyId} AND i."direction" = 'SALE' AND i."currency" = 'EUR'
       AND e."status" = 'validated' AND il."accountCode" LIKE '70%'
       AND (il."vatExemption" IS NOT NULL OR i."vatCountry" IS NOT NULL)
-      AND e."date" >= ${new Date(`${year - 1}-01-01T00:00:00.000Z`)} AND e."date" <= ${new Date(`${today}T00:00:00.000Z`)}
+      AND e."date" >= ${new Date(`${year - 2}-01-01T00:00:00.000Z`)} AND e."date" <= ${new Date(`${today}T00:00:00.000Z`)}
     GROUP BY 1, 2, 3
   `
   // The accounts marked "excluded" on the deduction coefficient page: the only marker of a sale booked without an invoice
@@ -72,7 +74,8 @@ export async function loadFranchiseCheck(companyId: string, now?: Date): Promise
     withoutExcludedAccounts(leftOut.map(toRow), settings),
     withoutExcludedAccounts(leftOut.filter((r) => r.elsewhere).map(toRow), settings),
   )
-  const previous = days.filter((d) => d.day < `${year}-01-01`)
+  const previous = days.filter((d) => d.day >= `${year - 1}-01-01` && d.day < `${year}-01-01`)
+  const beforeLast = days.filter((d) => d.day < `${year - 1}-01-01`)
   return checkFranchiseCeilings({
     asOf: today,
     activity: parseDeadlineSettings(company.deadlineSettings).vatFranchiseActivity,
@@ -80,6 +83,10 @@ export async function loadFranchiseCheck(companyId: string, now?: Date): Promise
     previousYear: {
       totalCents: previous.reduce((s, d) => s + d.totalCents, 0),
       servicesCents: previous.reduce((s, d) => s + d.servicesCents, 0),
+    },
+    yearBeforeLast: {
+      totalCents: beforeLast.reduce((s, d) => s + d.totalCents, 0),
+      servicesCents: beforeLast.reduce((s, d) => s + d.servicesCents, 0),
     },
     currentYear: days.filter((d) => d.day >= `${year}-01-01`),
   })

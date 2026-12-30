@@ -17,8 +17,9 @@
  */
 
 import { formatIsoDateFr } from '@/lib/utils/date'
-import { maxPaymentDueDate, paymentTerm } from '@kledg/law'
-import { dueDateOf, generalCapDays, isLegalDefaultTerms, paymentTermsDerogations, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
+import * as Ccom_l441_10 from '@kledg/law/Ccom_l441_10'
+import { date, isoDate, textInForce } from '@kledg/law/valeurs'
+import { dueDateOf, generalCapDays, isLegalDefaultTerms, legalDefaultDueDate, paymentTermsDerogations, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
 
 export type InvoiceStatus = 'draft' | 'posted' | 'partially_paid' | 'paid' | 'written_off'
 
@@ -68,14 +69,13 @@ export function remainingCents(input: Pick<StatusInput, 'totalInclTaxCents' | 'p
  * Latest due date of the general rule for an invoice dated `issueDay`
  * (Code de commerce art. L441-10, I, al. 2 and 3): 60 days after the
  * invoice, or 45 days end of month when expressly agreed, under either
- * reading the DGCCRF admits. Computed by the Catala rule
- * lib/law/catala/delais_paiement.catala_fr, with the version of the article
- * in force on the issue day; null before the first version Kledg holds
- * (2019-04-26).
+ * reading the DGCCRF admits. Computed by Ccom_l441_10.delaiMaximalPaiement
+ * of @kledg/law, with the version of the article in force on the issue day;
+ * null before the first version it holds (2019-04-26).
  */
 export function maxDueDate(issueDay: string): string | null {
-  const rule = maxPaymentDueDate({ asOf: issueDay })
-  return rule.applicable ? rule.maxDueDate : null
+  if (!textInForce(Ccom_l441_10, issueDay)) return null
+  return isoDate(Ccom_l441_10.delaiMaximalPaiement({ dateAppreciationIn: date(issueDay), facturePeriodiqueIn: false }).echeanceMaximale)
 }
 
 /**
@@ -95,12 +95,13 @@ export function dueDateWarning(issueDay: string, dueDay: string): string | null 
  * Due date from the terms of the tiers, else those of the company. Terms
  * equal to the default of L441-10, I, al. 1 are read as nothing agreed:
  * 30 days after the delivery when the invoice gives it (`deliveredOn`),
- * after the invoice otherwise (paymentTerm of @kledg/law).
+ * after the invoice otherwise (Ccom_l441_10.delaiDeReglement of @kledg/law,
+ * through legalDefaultDueDate).
  */
 export function defaultDueDate(issueDay: string, terms: PaymentTerms, deliveredOn: string | null = null): string {
   if (deliveredOn !== null && isLegalDefaultTerms(terms, issueDay)) {
-    const law = paymentTerm({ asOf: issueDay, receivedOrPerformedOn: deliveredOn })
-    if (law.applicable) return law.defaultDueDate
+    const law = legalDefaultDueDate(issueDay, deliveredOn)
+    if (law) return law.dueDate
   }
   return dueDateOf(issueDay, terms)
 }

@@ -287,7 +287,7 @@ describe('registerKledgTools', () => {
     }
   })
 
-  it('names the accounts of a fixed asset exit from the PCG list of @kledg/law (listedAccountFor, PCG art. 1121-1)', () => {
+  it('names the accounts of a fixed asset exit from the PCG list of @kledg/law (Pcg_1121_1.compteDuRole, Pcg2019_932_1.compteDuRole, PCG art. 1121-1)', () => {
     const admin = fakeServer()
     registerKledgTools(admin as never, { user, canWrite: true, canAdmin: true, caller, executionMode: 'validation' })
     const description = admin.tools.get('record_fixed_asset_disposal')?.description ?? ''

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { annex3310A, c3sContribution, cryptoAssetAccountsFine, fleetIncentiveTax, insurancePremiumTax, printedAdvertisingTax } from '@kledg/law'
+import * as Cibs_l421_94 from '@kledg/law/Cibs_l421_94'
+import * as Cibs_l421_132_2 from '@kledg/law/Cibs_l421_132_2'
+import { cents, date, decimal, integer, textInForce } from '@kledg/law/valeurs'
+import { c3sOf, cryptoFineOf, insurancePremiumTaxOf } from '../law'
+import { printedAdvertisingReturnOf, printedAdvertisingTaxOf } from '../printed-advertising'
 import { otherTaxesYear, type FleetVehicle, type OtherTaxesFacts } from '../rules'
 
 const base = (over: Partial<OtherTaxesFacts> = {}): OtherTaxesFacts => ({
@@ -18,9 +22,17 @@ const base = (over: Partial<OtherTaxesFacts> = {}): OtherTaxesFacts => ({
   ...over,
 })
 
-const held = <T extends { applicable: boolean }>(r: T) => {
-  if (!r.applicable) throw new Error('not held')
-  return r as Extract<T, { applicable: true }>
+const held = <T,>(r: T | null): T => {
+  if (r === null) throw new Error('not held')
+  return r
+}
+
+/** The fleet tax of the year straight from CIBS art. L421-132-2, liable from the threshold of L421-94. */
+const fleetIncentiveTax = (i: { year: number; vehicles: number; fleetSize: number; touristLowEmission: number; touristLowCarbon: number; otherLowEmission: number; otherLowCarbon: number; integratedVehicles: number; shortLeaseDays: number; renewalFleetSize: number }) => {
+  const asOf = `${i.year}-12-31`
+  const r = Cibs_l421_132_2.taxe({ dateAppreciationIn: date(asOf), tailleFlotteIn: decimal(i.fleetSize), tourismeFaiblesEmissionsIn: decimal(i.touristLowEmission), tourismeFaibleEmpreinteIn: decimal(i.touristLowCarbon), autreFaiblesEmissionsIn: decimal(i.otherLowEmission), autreFaibleEmpreinteIn: decimal(i.otherLowCarbon), vehiculesIntegresIn: integer(i.integratedVehicles), joursLocationsCourtesIn: decimal(i.shortLeaseDays), tailleFlotteRenouvellementIn: decimal(i.renewalFleetSize) })
+  const liable = textInForce(Cibs_l421_94, asOf) !== null && Cibs_l421_94.taxeFlotte({ dateAppreciationIn: date(asOf), vehiculesIn: integer(i.vehicles) }).soumise
+  return { liable, taxCents: liable ? cents(r.taxe) : 0 }
 }
 
 describe('otherTaxesYear', () => {
@@ -30,9 +42,9 @@ describe('otherTaxesYear', () => {
     expect(y.deadlines).toEqual([])
   })
 
-  it('C3S: a SASU above the allowance owes the contribution of c3sContribution by 15 May', () => {
+  it('C3S: a SASU above the allowance owes the contribution of c3sOf by 15 May', () => {
     const y = otherTaxesYear(base({ salesCentsByYear: { 2025: 25_000_000_00 } }))
-    const law = held(c3sContribution({ year: 2026, legalForm: 'SAS', turnoverCents: 25_000_000_00 }))
+    const law = held(c3sOf(2026, 'SAS', 25_000_000_00))
     const item = y.items.find((i) => i.kind === 'c3s')!
     expect(item.amountCents).toBe(law.contributionCents)
     expect(item.amountCents).toBe(9_600_00)
@@ -48,7 +60,7 @@ describe('otherTaxesYear', () => {
 
   it('C3S: an SCS is liable as a société en commandite (CSS art. L137-30, 3°), above 2^31 cents', () => {
     const y = otherTaxesYear(base({ legalType: 'SCS', salesCentsByYear: { 2025: 300_000_000_00 } }))
-    const law = held(c3sContribution({ year: 2026, legalForm: 'SCA', turnoverCents: 300_000_000_00 }))
+    const law = held(c3sOf(2026, 'SCA', 300_000_000_00))
     const item = y.items.find((i) => i.kind === 'c3s')!
     expect(item.amountCents).toBe(law.contributionCents)
     expect(item.amountCents).toBe(449_600_00)
@@ -63,11 +75,9 @@ describe('otherTaxesYear', () => {
 
   it('printed advertising: 1 % of the 6236 of the year before, with line 47 of the 3310-A', () => {
     const y = otherTaxesYear(base({ printedAdvertisingCentsByYear: { 2025: 50_000_00 }, salesCentsByYear: { 2024: 1_000_000_00, 2025: 1_000_000_00 } }))
-    const law = held(printedAdvertisingTax({ expensesYear: 2025, expensesCents: 50_000_00, turnoverExpensesYearCents: 1_000_000_00, turnoverYearBeforeCents: 1_000_000_00, vatRegistered: true }))
-    const annex = annex3310A({ millesime: 2026, printedAdvertisingBaseCents: 50_000_00 })
+    const law = held(printedAdvertisingTaxOf({ expensesYear: 2025, expensesCents: 50_000_00, turnoverExpensesYearCents: 1_000_000_00, turnoverYearBeforeCents: 1_000_000_00, vatRegistered: true }))
     const item = y.items.find((i) => i.kind === 'printed-advertising')!
     expect(law.taxCents).toBe(500_00)
-    expect(annex.available && annex.line47).toBe(500)
     expect(item.amountCents).toBe(500_00)
     expect(item.amountLabel).toContain('ligne 47')
   })
@@ -93,10 +103,20 @@ describe('otherTaxesYear', () => {
     expect(unknown.deadlines.filter((d) => d.ruleId === 'imprimes-publicitaires')).toEqual([])
   })
 
+  // Ordonnance n° 2023-1210, art. 41 keeps the 2024 expenses under CGI art. 302 bis MA, V (Cibs_d454_9.declarationDesDepensesDeLAnnee, maintenuParLOrdonnance2023_1210)
+  it('printed advertising: the 2024 expenses cite CIBS L454-29 and the ordonnance n° 2023-1210, art. 41 through the law, the others do not', () => {
+    const labels = (year: number) => printedAdvertisingReturnOf({ expensesYear: year, vatRegime: 'monthly' })?.sources.map((s) => s.label) ?? []
+    const y2024 = labels(2024)
+    expect(y2024).toEqual(expect.arrayContaining(['CGI, art. 302 bis MA', 'CIBS, art. L454-29', 'Ordonnance n° 2023-1210, art. 41']))
+    expect(printedAdvertisingReturnOf({ expensesYear: 2024, vatRegime: 'monthly' })?.sources.find((s) => s.label === 'Ordonnance n° 2023-1210, art. 41')?.url).not.toContain('LEGIARTI000048626351')
+    expect(labels(2023)).not.toContain('Ordonnance n° 2023-1210, art. 41')
+    expect(labels(2025)).not.toContain('Ordonnance n° 2023-1210, art. 41')
+  })
+
   it('insurance premium tax: a premium of 616 with an insurer abroad, on the 2787 by the 15th of the next month', () => {
     const premium = { entryId: 'e1', date: '2026-11-10', account: '6160', cents: 1_000_00, tiersId: 't1', supplier: 'Assur Lux', country: 'LU' }
     const y = otherTaxesYear(base({ year: 2026, insurancePremiums: [premium] }))
-    const law = held(insurancePremiumTax({ premiumDueDate: '2026-11-10', category: 'other', premiumsCents: 1_000_00, riskLocation: 'france', subscriberEstablishedInFrance: true, insurerPays: false }))
+    const law = held(insurancePremiumTaxOf({ premiumDueDate: '2026-11-10', category: 'other', premiumsCents: 1_000_00, riskLocation: 'france', insurerPays: false }))
     const item = y.items.find((i) => i.kind === 'insurance-premium')!
     expect(item.amountCents).toBe(law.taxCents)
     expect(item.dueDate).toBe(law.paymentDeadline)
@@ -115,12 +135,12 @@ describe('otherTaxesYear', () => {
   it('insurance premium tax: the risk class and the place of the risk recorded give the rate; a supplier without country counts once said abroad', () => {
     const premium = { entryId: 'e1', date: '2026-02-10', account: '616000', cents: 4_000_000_000, tiersId: 't1', supplier: 'Lloyd’s Syndicate', country: 'GB' }
     const fire = otherTaxesYear(base({ insurancePremiums: [premium], insurers: [{ tiersId: 't1', category: 'fireIndustrialCommercialCraftProperty', insurerPays: false }] }))
-    const law = held(insurancePremiumTax({ premiumDueDate: '2026-02-10', category: 'fireIndustrialCommercialCraftProperty', premiumsCents: 4_000_000_000, riskLocation: 'france', subscriberEstablishedInFrance: true, insurerPays: false, intermediaryPays: false }))
+    const law = held(insurancePremiumTaxOf({ premiumDueDate: '2026-02-10', category: 'fireIndustrialCommercialCraftProperty', premiumsCents: 4_000_000_000, riskLocation: 'france', insurerPays: false, intermediaryPays: false }))
     const item = fire.items.find((i) => i.kind === 'insurance-premium')!
     expect(item).toMatchObject({ amountCents: law.taxCents, dueDate: law.paymentDeadline, toConfirm: null })
     expect(item.detail).toContain(`${law.ratePercent} %`)
     // A risk located abroad: the law says what is due
-    const abroad = held(insurancePremiumTax({ premiumDueDate: '2026-02-10', category: 'other', premiumsCents: 4_000_000_000, riskLocation: 'abroad', subscriberEstablishedInFrance: true, insurerPays: false, intermediaryPays: false }))
+    const abroad = held(insurancePremiumTaxOf({ premiumDueDate: '2026-02-10', category: 'other', premiumsCents: 4_000_000_000, riskLocation: 'abroad', insurerPays: false, intermediaryPays: false }))
     const away = otherTaxesYear(base({ insurancePremiums: [premium], insurers: [{ tiersId: 't1', category: 'other', insurerPays: false, riskLocation: 'abroad' }] }))
     expect(away.items.find((i) => i.kind === 'insurance-premium')?.amountCents ?? 0).toBe(abroad.exempt || !abroad.paidByInsured ? 0 : abroad.taxCents)
     // No address nor VAT number: listed, nothing computed, until the company says the insurer is established abroad
@@ -138,7 +158,7 @@ describe('otherTaxesYear', () => {
     const vehicles: FleetVehicle[] = Array.from({ length: 120 }, (_, i) => ({ id: `v${i}`, holding: 'owned', usedFrom: i < 20 ? '2025-01-01' : '2020-01-01', usedTo: null, co2Scale: 'wltp', co2GramsPerKm: i < 10 ? 0 : 120, pollutantCategory: i < 10 ? 'E' : '1' }))
     const y = otherTaxesYear(base({ vehicles }))
     // The gap counts the 20 vehicles that joined the fleet from 2022 (CIBS art. L421-132-4, last paragraph), the renewal rate the 120
-    const law = held(fleetIncentiveTax({ year: 2025, vehicles: 120, fleetSize: 20, touristLowEmission: 10, touristLowCarbon: 0, otherLowEmission: 0, otherLowCarbon: 0, integratedVehicles: 10, shortLeaseDays: 0, renewalFleetSize: 120 }))
+    const law = fleetIncentiveTax({ year: 2025, vehicles: 120, fleetSize: 20, touristLowEmission: 10, touristLowCarbon: 0, otherLowEmission: 0, otherLowCarbon: 0, integratedVehicles: 10, shortLeaseDays: 0, renewalFleetSize: 120 })
     const item = y.items.find((i) => i.kind === 'fleet')!
     expect(item.amountCents).toBe(law.taxCents)
     expect(item.dueLabel).toContain('janvier 2026')
@@ -165,20 +185,18 @@ describe('otherTaxesYear', () => {
     }))
     const y = otherTaxesYear(base({ vehicles: [...cars, ...vans] }))
     const half = 184 / 365
-    const law = held(
-      fleetIncentiveTax({
-        year: 2025,
-        vehicles: 110,
-        fleetSize: 105 + 5 * half,
-        touristLowEmission: 6,
-        touristLowCarbon: 4,
-        otherLowEmission: 6,
-        otherLowCarbon: 3,
-        integratedVehicles: 0,
-        shortLeaseDays: 5 * 184,
-        renewalFleetSize: 105 + 5 * half,
-      }),
-    )
+    const law = fleetIncentiveTax({
+      year: 2025,
+      vehicles: 110,
+      fleetSize: 105 + 5 * half,
+      touristLowEmission: 6,
+      touristLowCarbon: 4,
+      otherLowEmission: 6,
+      otherLowCarbon: 3,
+      integratedVehicles: 0,
+      shortLeaseDays: 5 * 184,
+      renewalFleetSize: 105 + 5 * half,
+    })
     expect(law.liable).toBe(true)
     const item = y.items.find((i) => i.kind === 'fleet')!
     expect(item.amountCents).toBe(law.taxCents)
@@ -225,7 +243,7 @@ describe('otherTaxesYear', () => {
   it('3916-bis: once the return is due without it, the fine of cryptoAssetAccountsFine', () => {
     const exercices = [{ endDate: '2025-12-31', returnDueDate: '2026-05-05' }]
     const y = otherTaxesYear(base({ today: '2026-06-01', exercices, crypto: [{ exerciceEnd: '2025-12-31', foreignAccounts: 2, declared: false, highestValueCents: 10_000_00 }] }))
-    const law = held(cryptoAssetAccountsFine({ asOf: '2026-05-06', undeclared: 2, omissions: 0, highestValueCents: 10_000_00 }))
+    const law = held(cryptoFineOf({ asOf: '2026-05-06', undeclared: 2, omissions: 0, highestValueCents: 10_000_00 }))
     expect(y.items.find((i) => i.kind === 'crypto')!.amountCents).toBe(law.fineCents)
     expect(law.fineCents).toBeGreaterThan(0)
   })

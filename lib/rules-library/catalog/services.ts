@@ -6,48 +6,63 @@
 
 import { DEBIT, detectedVatLine, exemptionToday, frenchPercent, labelMatches, normalRateArticle, reducedVatLine, reverseChargeArticles, selfAssessedLine, standardVatLine, templateVatRates, type RuleTemplate, type RuleTemplateCategory } from '../template'
 import { SOURCES } from './sources'
-import { energySubscriptionVatRate, pressVatRate, type EnergySubscription } from '@kledg/law'
+import * as Cgi_278_0_bis from '@kledg/law/Cgi_278_0_bis'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, decimal, UNIT, type Decimal } from '@kledg/law/valeurs'
 import { vatCitationBoth } from '@/lib/invoices/vat-citations'
+import { bpCut } from '@/lib/law/numbers'
+
+/** The VAT rate of press publications registered with the CPPAP on `asOf`, basis points; null when no rule covers them that day. */
+function pressRateBp(asOf: string, territory: 'mainland' | 'overseas'): number | null {
+  const r = Ordonnance_2025_1247_49.tauxPresse({ dateAppreciationIn: date(asOf), territoireIn: (territory === 'mainland' ? Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole : Ordonnance_2025_1247_49.TerritoireDesTaux.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
+  return r.code.tag !== 'AucunCode' && r.eligible ? bpCut(r.taux) : null
+}
 
 /**
  * VAT rate of press publications registered with the CPPAP, printed,
  * digitised or online, in percent: 2,1 % in mainland France, 1,05 % in
  * Guadeloupe, Martinique and La Réunion (CGI art. 298 septies until
- * 2026-12-31, CIBS art. L213-212 from 2027-01-01), from @kledg/law
- * (`pressVatRate`), today's when the catalogue loads.
+ * 2026-12-31, CIBS art. L213-212 from 2027-01-01), from @kledg/law,
+ * today's when the catalogue loads.
  */
 export function pressRates(asOf: string = new Date().toISOString().slice(0, 10)): { mainland: number; overseas: number } {
   const rate = (territory: 'mainland' | 'overseas') => {
-    const law = pressVatRate({ asOf, territory, conditionsMet: true })
-    if (!law.applicable || !law.eligible) throw new Error(`Kledg ne connaît pas le taux de TVA de la presse le ${asOf}.`)
-    return law.rateBasisPoints / 100
+    const bp = pressRateBp(asOf, territory)
+    if (bp === null) throw new Error(`Kledg ne connaît pas le taux de TVA de la presse le ${asOf}.`)
+    return bp / 100
   }
   return { mainland: rate('mainland'), overseas: rate('overseas') }
 }
 
-/** The normal rate of today (vatRates of @kledg/law, read when the catalogue loads), for the copy. */
+/** The normal rate of today (templateVatRates, read when the catalogue loads), for the copy. */
 const NORMAL = frenchPercent(templateVatRates().normal)
-/** Today's press rates (pressVatRate), for the copy. */
+/** Today's press rates (pressRates), for the copy. */
 const PRESS = pressRates()
 
-/** Bare premises, the universal postal service and stamps at face value, exempt today (vatExemption of @kledg/law). */
+/** Bare premises, the universal postal service and stamps at face value, exempt today (exemptionToday). */
 const BARE_RENTAL = exemptionToday({ kind: 'bare_rental' })
 const POSTAL = exemptionToday({ kind: 'universal_postal_service', byUniversalProvider: true })
 const STAMPS = exemptionToday({ kind: 'stamps' })
 
+/** A subscription to an energy distributed by networks; `powerKva` is the sum of the maximum powers subscribed on the site. */
+type EnergySubscription = { energy: 'electricity'; powerKva: number } | { energy: 'natural_gas' } | { energy: 'heat' }
+
 /**
- * The copy on the subscription of an energy, from its rate today
- * (energySubscriptionVatRate of @kledg/law, CGI art. 278-0 bis, B, as loi
- * n° 2025-127, art. 20 amends it): "abonnement compris" at the normal
- * rate, the reduced rate otherwise; nothing when the library holds no rate
- * for today (from 2027, CIBS art. L213-192 not written).
+ * The copy on the subscription of an energy, from its rate today (CGI art.
+ * 278-0 bis, B, as loi n° 2025-127, art. 20 amends it): "abonnement
+ * compris" at the normal rate, the reduced rate otherwise; nothing when the
+ * library holds no rate for today (from 2027, CIBS art. L213-192 not
+ * written).
  */
 function subscriptionCopy(subscription: EnergySubscription, asOf: string = new Date().toISOString().slice(0, 10)): string {
-  const law = energySubscriptionVatRate({ asOf, subscription })
-  if (!law.applicable) return ''
-  const source = law.sources.map((s) => s.label).join(', ')
-  const rate = frenchPercent(law.rateBasisPoints / 100)
-  return law.reducedRate ? `, abonnement à ${rate} % (${source})` : `, abonnement compris (${source})`
+  const E = Cgi_278_0_bis.Energie
+  const energie = subscription.energy === 'electricity' ? E.Electricite(decimal(subscription.powerKva)) : subscription.energy === 'natural_gas' ? E.GazNaturel(UNIT) : E.EnergieCalorifique(UNIT)
+  const r = Ordonnance_2025_1247_49.tauxAbonnementEnergie({ dateAppreciationIn: date(asOf), energieIn: energie })
+  if (r.code.tag === 'AucunCode') return ''
+  const cibs = r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
+  const bp = (d: Decimal) => bpCut(d)
+  if (r.tauxReduit) return `, abonnement à ${frenchPercent(bp(r.taux) / 100)} % (${cibs ? 'CIBS, art. L213-190' : 'CGI, art. 278-0 bis'})`
+  return `, abonnement compris (${cibs ? 'CIBS, art. L213-151' : 'CGI, art. 278-0 bis, CGI, art. 278'})`
 }
 
 const FRENCH_SUPPLIER_WHY = `Fournisseur établi en France : TVA à ${NORMAL} % (${normalRateArticle()}) sur la facture, détectée par la banque, ${NORMAL} % sinon, déductible.`

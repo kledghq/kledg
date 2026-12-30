@@ -11,6 +11,8 @@
  * companies). Fictitious figures.
  */
 
+import * as Cgian3_359 from '@kledg/law/Cgian3_359'
+import { textInForce } from '@kledg/law/valeurs'
 import { describe, expect, it } from 'vitest'
 import { acomptesNotDue, firstAcompteOnPrevious, paidOnline, referenceTax, regularisationOn, scheduleAcomptes, type AcompteDue, type AcompteReference, type FiledReference } from '../acomptes'
 import { balance2572 } from '../form-2572'
@@ -240,6 +242,25 @@ describe('reintegrations and deductions read from the accounts', () => {
     expect(line).toMatchObject({ kind: 'reintegration', origin: 'manual', formLine: '330' })
   })
 
+  it('sets the family credit off the IS left and counts its excess as refunded (CGI art. 199 ter E through 220 G, Cgi_199_ter_e.imputationDuCredit)', () => {
+    // IS of 11 250 €: 11 250 € of the 14 500 € set off, the 3 250 € above it refunded (the total goes negative)
+    const family = { id: 'family-credit', label: 'Crédit d’impôt famille', amountCents: k(14_500), family: true }
+    const c = computeCorporateTax(input({ accountingResultCents: k(62_000), credits: [family] }))
+    expect(c.corporateTaxCents).toBe(k(11_250))
+    expect(c.creditsCents).toBe(k(14_500))
+    expect(c.totalCents).toBe(k(11_250) - k(14_500))
+  })
+
+  it('sets the overseas investment credit off the IS left after the family credit, the excess refunded (CGI art. 199 ter U through 220 Z quater, Cgi_220_z_quater.imputationDuCredit)', () => {
+    // IS of 11 250 €: the family credit of 5 000 € first, then 6 250 € of the 35 000 € overseas credit, 28 750 € refunded
+    const family = { id: 'family-credit', label: 'Crédit d’impôt famille', amountCents: k(5_000), family: true }
+    const overseas = { id: 'overseas-credit-1', label: 'Crédit d’impôt outre-mer', amountCents: k(35_000), overseas: true }
+    const c = computeCorporateTax(input({ accountingResultCents: k(62_000), credits: [family, overseas] }))
+    expect(c.corporateTaxCents).toBe(k(11_250))
+    expect(c.creditsCents).toBe(k(40_000))
+    expect(c.totalCents).toBe(k(11_250) - k(40_000))
+  })
+
   it('lists the lines in the order of the form', () => {
     const adj: Adjustment = { id: 'x', kind: 'deduction', origin: 'books', label: 'D', amountCents: 100, form: { simplified: '350', normal: 'XG' }, source: null, hint: '' }
     const c = computeCorporateTax(input({ adjustments: [adj, ...bookAdjustments([{ accountId: '695', code: '695', label: '', debitCents: 500, creditCents: 0 }], '2026-12-31')] }))
@@ -314,11 +335,11 @@ describe('acomptes of the next year (CGI art. 1668, BOI-IS-DECLA-20-10)', () => 
     // previous: 6 375 + 197 500 x 25 % = 55 750 €, quarter 13 938 €; current 4 000,05 € → quarter 1 000 €
     expect(s.items.map((i) => i.amountCents)).toEqual([k(13_938), 0, 0, 0])
     // A05 of each relevé is the part of the regularisation that acompte takes, within its amount (@kledg/law
-    // instalmentRegularisation, CGI ann. III art. 359, 1, third paragraph; notice 2571-SD)
+    // Cgian3_359.regularisationPremierAcompte, CGI ann. III art. 359, 1, third paragraph; notice 2571-SD)
     expect(s.items.map((i) => i.releve?.a05Cents)).toEqual([0, -k(1_000), -k(1_000), -k(1_000)])
     const second = regularisationOn('2027-06-15', k(1_000), k(13_938), 2)
     expect(second).toMatchObject({ regularisationCents: -k(12_938), rankAdjustmentCents: -k(1_000), dueCents: 0, excessLeftCents: k(11_938) })
-    expect(second.sources[0].label).toContain('359')
+    expect(textInForce(Cgian3_359, '2027-06-15')?.text?.url).toMatch(/^https:\/\/www\.legifrance\.gouv\.fr\//)
   })
 
   it('takes a first acompte paid in excess off the second, then the next ones within their amount', () => {

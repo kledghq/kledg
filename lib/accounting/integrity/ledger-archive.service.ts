@@ -25,12 +25,14 @@
  * The view also carries the obligation of the company's own cash system
  * (cash-register.ts, from @kledg/law): Kledg is not a cash system and gives
  * no attestation for it. Retention comes from @kledg/law
- * (accountingRecordsRetention from the closing day of the year,
- * taxRecordsRetention from the last day of the period; the later of the two).
+ * (Ccom_l123_22.conservation from the closing day of the year,
+ * Lpf_l102_b.conservation from the last day of the period; the later of the two).
  */
 
 import { createHash } from 'node:crypto'
-import { accountingRecordsRetention, taxRecordsRetention } from '@kledg/law'
+import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
+import * as Lpf_l102_b from '@kledg/law/Lpf_l102_b'
+import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { dayToDate } from '@/lib/accounting/entry-date'
@@ -94,12 +96,13 @@ export function nextArchivablePeriod(fy: { startDate: string; endDate: string; i
 
 /** The later of the two retention ends (C. com. L123-22 from the closing day; LPF L102 B from the last day of the period). */
 export function archiveKeepUntil(closingDay: string, periodEnd: string): string {
-  const books = accountingRecordsRetention({ asOf: closingDay })
-  const tax = taxRecordsRetention({ asOf: periodEnd })
-  if (!books.applicable || !tax.applicable) {
-    throw new ValidationError(`Kledg ne connaît pas la durée de conservation en vigueur au ${formatIsoDateFr(books.applicable ? periodEnd : closingDay)} : l'archive ne peut pas être produite.`)
+  const booksHeld = textInForce(Ccom_l123_22, closingDay) !== null
+  if (!booksHeld || !textInForce(Lpf_l102_b, periodEnd)) {
+    throw new ValidationError(`Kledg ne connaît pas la durée de conservation en vigueur au ${formatIsoDateFr(booksHeld ? periodEnd : closingDay)} : l'archive ne peut pas être produite.`)
   }
-  return books.keepUntil > tax.keepUntil ? books.keepUntil : tax.keepUntil
+  const books = isoDate(Ccom_l123_22.conservation({ dateAppreciationIn: date(closingDay) }).finDeConservation)
+  const tax = isoDate(Lpf_l102_b.conservation({ dateAppreciationIn: date(periodEnd) }).finDeConservation)
+  return books > tax ? books : tax
 }
 
 function sha256Hex(data: Uint8Array | string): string {

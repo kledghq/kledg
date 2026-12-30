@@ -23,10 +23,11 @@
 
 import { CREDIT, DEBIT, collectedVatLine, exemptionToday, frenchPercent, labelMatches, noVatLine, operationTypeMatches, normalRateArticle, pcgListAccount, reverseChargeArticles, selfAssessedLine, templateVatRates, type RuleTemplate } from '../template'
 import { SOURCES } from './sources'
-import { listedAccountFor } from '@kledg/law'
-import { inForce, lawToday } from '@/lib/utils/law-format'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import { date, UNIT } from '@kledg/law/valeurs'
+import { lawToday } from '@/lib/utils/law-format'
 
-/** The normal rate of today (vatRates of @kledg/law, read when the catalogue loads), for the copy. */
+/** The normal rate of today (Cibs_l213_151.niveauxTaux, Cibs_l213_167.tauxParticuliers, Cibs_l213_190.tauxParticuliers of @kledg/law, read when the catalogue loads), for the copy. */
 const NORMAL = frenchPercent(templateVatRates().normal)
 /** 58 Virements internes, from the list of PCG art. 1121-1 (pcgListAccount). */
 const INTERNAL_TRANSFERS = pcgListAccount('58')
@@ -39,11 +40,17 @@ const TRANSFER_WHY = `Un virement entre deux comptes de la société n'est pas u
 /**
  * 706 Prestations de services and 6278 Autres frais et commissions sur
  * prestations de services, from the list of PCG art. 1121-1 by what they
- * record (listedAccountFor of @kledg/law, read when the catalogue loads).
+ * record (Pcg_1121_1.compteDuRole of @kledg/law, read when the catalogue loads).
  * Booking Stripe payments as services is Kledg's default.
  */
-const SERVICES = inForce(listedAccountFor('services', lawToday()), 'PCG art. 1121-1').account.number
-const SERVICE_FEES = inForce(listedAccountFor('otherServiceFees', lawToday()), 'PCG art. 1121-1').account.number
+const listed = (role: Pcg_1121_1.Role) => {
+  const day = lawToday()
+  const r = Pcg_1121_1.compteDuRole({ dateAppreciationIn: date(day), roleIn: role })
+  if (!r.applicable) throw new Error(`PCG art. 1121-1: aucune règle de @kledg/law au ${day}`)
+  return String(r.numero)
+}
+const SERVICES = listed(Pcg_1121_1.Role.PrestationsDeServices(UNIT))
+const SERVICE_FEES = listed(Pcg_1121_1.Role.AutresFraisEtCommissionsSurPrestations(UNIT))
 
 export const STRIPE_TEMPLATES: RuleTemplate[] = [
   {

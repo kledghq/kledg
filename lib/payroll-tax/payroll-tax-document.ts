@@ -1,6 +1,6 @@
 /**
  * The data of the annual return 2502-SD of the taxe sur les salaires as a document (PDF) and a CSV: the annual
- * base of each employee, the lines of the form from the computation (@kledg/law `payrollTax2502`, through
+ * base of each employee, the lines of the form from the computation (@kledg/law `Ts2502_<millésime>_declaration`, through
  * rules.ts), the relevés 2501 of the year and their tax. A worksheet to copy on impots.gouv.fr: Kledg files
  * nothing. Pure.
  */

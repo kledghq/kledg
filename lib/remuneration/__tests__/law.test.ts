@@ -16,27 +16,30 @@
  * (4,72 % and 12,95 % for the employer, APEC 0,036 % and 0,024 %, 1,50 %).
  */
 
-import { deductibleCsg, fnalContribution, forfaitSocialLiability, highIncomeContribution as lawHighIncomeContribution, incomeTaxByScale, mobilityPaymentLiability, periodCeiling, selfEmployedBasicPension, selfEmployedTrainingContribution, type Dated } from '@kledg/law'
+import * as Cgi_154_quinquies from '@kledg/law/Cgi_154_quinquies'
+import * as Cgi_223_sexies from '@kledg/law/Cgi_223_sexies'
+import * as Cgi_197 from '@kledg/law/Cgi_197'
+import * as Construction_et_de_l_habitation_l813_5 from '@kledg/law/Construction_et_de_l_habitation_l813_5'
+import * as General_des_collectivites_territoriales_l2333_64 from '@kledg/law/General_des_collectivites_territoriales_l2333_64'
+import * as Securite_sociale_d633_2 from '@kledg/law/Securite_sociale_d633_2'
+import * as Securite_sociale_l137_15 from '@kledg/law/Securite_sociale_l137_15'
+import * as Securite_sociale_r242_2 from '@kledg/law/Securite_sociale_r242_2'
+import * as Travail_l6331_48 from '@kledg/law/Travail_l6331_48'
+import { textInForce, type Versioned } from '@kledg/law/valeurs'
 import { describe, expect, it } from 'vitest'
-import { LawNotHeldError } from '@/lib/corporate-tax/rules'
+import { LawNotHeldError } from '@/lib/law/held'
 import { differentialContribution, highIncomeContribution, householdOf, incomeTax, rate, taxDay } from '../income-tax'
 import { contributionContext, fiscalYearMonths, PRODUCT_DEFAULTS, TNS_TRAINING_KINDS } from '../rules'
 import type { RemunerationInputs } from '../schemas'
 import { simulate, simulateScenario } from '../simulate'
 import { employeePay, tnsContributions } from '../social-contributions'
-import { REMUNERATION_SOURCES } from '../sources'
+import { REMUNERATION_SOURCES, sourcesFor } from '../sources'
 
 const k = (euros: number) => Math.round(euros * 100)
-const AS_OF = '2026-12-01'
 /** The tax on the incomes of 2026 (the scale of LFI 2026, the latest held). */
 const TAX_DAY = taxDay(2026)
 const SINGLE = householdOf({}, TAX_DAY)
 const PASS_2026 = k(48_060)
-
-function ok<T>(dated: Dated<T>) {
-  if (!dated.applicable) throw new Error('No rule applies on this date')
-  return dated
-}
 
 const line = (lines: ReadonlyArray<{ id: string; cents: number; baseCents: number }>, id: string) => {
   const found = lines.find((l) => l.id === id)
@@ -203,21 +206,16 @@ describe('rates and rounding (GAPS 49, GAPS 137)', () => {
 })
 
 describe('article links (GAPS 50)', () => {
-  it('links each article to the version the law cites', () => {
-    const urls = (dated: Dated<unknown>) => ok(dated).sources.map((s) => s.url)
-    expect(urls(incomeTaxByScale({ asOf: AS_OF, taxableIncomeCents: k(30_000), parts: 1, jointTaxation: false }))).toContain(REMUNERATION_SOURCES.cgi197.url)
-    expect(urls(deductibleCsg({ asOf: AS_OF, income: 'capital_on_scale', baseCents: k(1_000) }))).toContain(REMUNERATION_SOURCES.cgi154quinquies.url)
-    expect(urls(lawHighIncomeContribution({ asOf: AS_OF, referenceIncomeCents: k(300_000), jointTaxation: false }))).toContain(REMUNERATION_SOURCES.cgi223sexies.url)
-    expect(urls(selfEmployedTrainingContribution({ asOf: AS_OF, craft: false, ceilingCents: PASS_2026 }))).toContain(REMUNERATION_SOURCES.ctravL6331_48.url)
-    expect(urls(selfEmployedBasicPension({ asOf: AS_OF, baseCents: 0, ceilingCents: PASS_2026, hourlyMinimumWageCents: 1_202 }))).toContain(REMUNERATION_SOURCES.cssD633_2.url)
-    expect(urls(fnalContribution({ asOf: AS_OF, headcount: 10, cappedBaseCents: k(1_000), totalBaseCents: k(1_000) }))).toContain(REMUNERATION_SOURCES.cchL813_5.url)
-    expect(urls(forfaitSocialLiability({ asOf: AS_OF, sum: 'supplementary_benefits', headcount: 11, participationRequired: false }))).toContain(REMUNERATION_SOURCES.cssL137_15.url)
-    expect(urls(mobilityPaymentLiability({ asOf: AS_OF, headcount: 11 }))).toContain(REMUNERATION_SOURCES.cgctL2333_64.url)
-    expect(urls(periodCeiling({ asOf: AS_OF, monthlyCeilingCents: 400_500, daysInPeriod: 30, daysEmployed: 30 }))).toContain(REMUNERATION_SOURCES.cssR242_2.url)
+  it('cites the articles the law holds through their module, in the version in force on the last day of the year', () => {
+    const cited = sourcesFor('assimile', { year: 2026, dividendsCents: 0 }).concat(sourcesFor('tns', { year: 2026, dividendsCents: 0 }))
+    const url = (module: Versioned<string>) => textInForce(module, '2026-12-31')?.text?.url
+    for (const text of [Cgi_197, Cgi_154_quinquies, Cgi_223_sexies, Travail_l6331_48, Securite_sociale_d633_2, Construction_et_de_l_habitation_l813_5, Securite_sociale_l137_15, General_des_collectivites_territoriales_l2333_64, Securite_sociale_r242_2]) {
+      expect(cited.map((s) => s.url)).toContain(url(text))
+    }
   })
 
   it('links every article of a code to its own page, none to a whole code', () => {
-    for (const source of Object.values(REMUNERATION_SOURCES)) {
+    for (const source of sourcesFor('assimile', { year: 2026, dividendsCents: 0 }).concat(sourcesFor('tns', { year: 2026, dividendsCents: 0 }))) {
       expect(source.url).not.toContain('/codes/texte_lc/')
       if (/^(CGI|CSS|CGCT|Code)/.test(source.label) && source.url.includes('legifrance')) expect(source.url).toMatch(/\/codes\/article_lc\/LEGIARTI\d{12}$/)
     }
@@ -267,11 +265,13 @@ describe('employer contributions by headcount (GAPS 66, GAPS 135, CSS art. L130-
   })
 
   it('applies a threshold once reached five consecutive years (CSS art. L130-1, II)', () => {
-    // 60 employees this year, 30 for three of the five years before: the FNAL stays at 0,10 %; eleven was reached all five years.
+    // 60 employees this year, 30 for three of the five years before: eleven was reached all five years. The FNAL
+    // follows the headcount of the year: neither CCH art. L813-5 nor its chapter refers to CSS art. L130-1, II
+    // (Construction_et_de_l_habitation_l813_5.seuilEffectif, regleDesCinqAns false), so 0,50 % on the whole pay.
     const context = contributionContext({ headcount: 60, previousHeadcounts: [60, 60, 30, 30, 30] })
     expect(context.previousHeadcountsAssumed).toBe(false)
     const pay = employeePay(gross, context)
-    expect(line(pay.employer, 'fnal').cents).toBe(k(48.06))
+    expect(line(pay.employer, 'fnal').cents).toBe(k(500))
     expect(line(pay.employer, 'formation').cents).toBe(k(1_000))
     // 15 employees after five years at 5: no threshold of eleven applies yet.
     const grown = employeePay(gross, contributionContext({ headcount: 15, previousHeadcounts: [5, 5, 5, 5, 5], mobilityRateBp: 295 }))

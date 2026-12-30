@@ -1,6 +1,6 @@
 /**
  * The register of goods moved with another member state without a sale:
- * what euGoodsRegister and vatFormalityFine of @kledg/law say of each
+ * what Cgi_286_quater.registre, Cibs_l216_42.registre, Cibs_l216_43.registre and Cgi_1788_a.amende of @kledg/law say of each
  * movement (CGI art. 286 quater until 2026; CIBS art. L216-42 and L216-43
  * from 2027; CGI art. 1788 A for the fines).
  */

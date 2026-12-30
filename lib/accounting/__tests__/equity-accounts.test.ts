@@ -1,6 +1,6 @@
 /**
  * Capitaux propres, capital and écart de réévaluation as the balance sheet of
- * PCG art. 821-1 places the accounts (balanceSheetPlacement of @kledg/law).
+ * PCG art. 821-1 places the accounts (Pcg_821_1.posteDuCompte of @kledg/law).
  */
 
 import { describe, expect, it } from 'vitest'

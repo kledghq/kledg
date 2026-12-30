@@ -15,7 +15,7 @@
  *    exceptions, by category (categories.ts `receipt`):
  *    - a restaurant bill (meals, receptions) of 150 € HT at most, on which
  *      the company writes its name and address (BOI-TVA-DECLA-30-20-20-20,
- *      § 130 to 150, `restaurantBillTolerance` of @kledg/law, from its
+ *      § 130 to 150, `Cgian2_242_nonies_a.toleranceRestauration` of @kledg/law, from its
  *      publication of 19 January 2022). The ceiling is per bill: the lines
  *      of one receipt (same attachment or reference, one line per rate)
  *      are added up (receiptTotalExclTaxCents);
@@ -52,46 +52,55 @@
  * 6. Otherwise the whole VAT shown.
  *
  * Amounts are integer cents. The gift ceilings of rule 4 and the fuel
- * shares of rule 5 are the Catala rules of @kledg/law (lowValueGift,
- * fuelVatDeduction), read on the day of the line: the deductible share is
+ * shares of rule 5 are the Catala rules of @kledg/law (CGI ann. IV art.
+ * 28-00 A; CGI art. 298, 4, then CIBS art. L221-38), read on the day of the line: the deductible share is
  * what is left once the non-deductible share is rounded to the cent. A day
  * the law holds no rule for recovers nothing, and says so ('unknown-rule').
  */
 
-import { franchiseOperationExemption, fuelVatDeduction, lowValueGift, restaurantBillTolerance, vatDeductionExclusion } from '@kledg/law'
+import * as Cgian2_206 from '@kledg/law/Cgian2_206'
+import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
+import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
+import * as Cibs_l221_38 from '@kledg/law/Cibs_l221_38'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Cibs_l233_21 from '@kledg/law/Cibs_l233_21'
+import * as Cgi_293_e from '@kledg/law/Cgi_293_e'
+import { UNIT, cents, date as day, money, textInForce } from '@kledg/law/valeurs'
 import { vatIncludedInCents } from '@/lib/invoices/amounts'
 import { EXPENSE_CATEGORIES, type ExpenseCategory, type ReceiptRule, type VatRule } from './categories'
+import { percentCut } from '@/lib/law/numbers'
 
 const today = () => new Date().toISOString().slice(0, 10)
 
 /**
  * The tolerance of the restaurant bill (BOI-TVA-DECLA-30-20-20-20, § 130
- * to 150, @kledg/law `restaurantBillTolerance`): up to 150 € HT per bill,
+ * to 150, Cgian2_242_nonies_a.toleranceRestauration of @kledg/law): up to 150 € HT per bill,
  * the company writes its own name and address on it and deducts the VAT.
  * 'over' above the ceiling, 'unknown' on a day the law holds no version of
  * the doctrine (before 19 January 2022).
  */
 function restaurantBill(billExclVatCents: number, date: string | undefined): 'accepted' | 'over' | 'unknown' {
-  const law = restaurantBillTolerance({ asOf: date ?? today(), amountExclVatCents: Math.max(billExclVatCents, 0), customerIdentifiedThemselves: true })
+  const law = Cgian2_242_nonies_a.toleranceRestauration({ dateAppreciationIn: day(date ?? today()), montantHorsTaxeIn: money(Math.max(billExclVatCents, 0)), identificationInscriteParLeClientIn: true })
   if (!law.applicable) return 'unknown'
-  return law.toleranceApplies && law.identificationSufficientToDeduct ? 'accepted' : 'over'
+  return law.toleranceAdmise && law.identificationSuffisantePourDeduire ? 'accepted' : 'over'
 }
 
 /** The ceiling of the detailed receipt on a day, HT (BOI-TVA-DECLA-30-20-20-20, § 130); null before the doctrine Kledg holds (19 January 2022). */
 export function simplifiedReceiptMaxExclTaxCents(date?: string): number | null {
-  const law = restaurantBillTolerance({ asOf: date ?? today(), amountExclVatCents: 0, customerIdentifiedThemselves: true })
-  return law.applicable ? law.ceilingCents : null
+  const law = Cgian2_242_nonies_a.toleranceRestauration({ dateAppreciationIn: day(date ?? today()), montantHorsTaxeIn: money(0), identificationInscriteParLeClientIn: true })
+  return law.applicable ? cents(law.seuil) : null
 }
 
 /**
  * The ceiling of gifts of very low value on a day (yyyy-mm-dd), TTC per
  * beneficiary and per year (CGI ann. IV art. 28-00 A, @kledg/law
- * `lowValueGift`); today's when no day is given; null on a day before the
+ * `Cgian4_28_00_a.cadeauTresFaibleValeur`); today's when no day is given; null on a day before the
  * first version Kledg holds (2011).
  */
 export function giftMaxInclTaxCents(date?: string): number | null {
-  const law = lowValueGift({ asOf: date ?? today(), valueInclVatCents: 0 })
-  return law.applicable ? law.ceilingCents : null
+  const asOf = day(date ?? today())
+  if (!textInForce(Cgian4_28_00_a, asOf)) return null
+  return cents(Cgian4_28_00_a.cadeauTresFaibleValeur({ dateAppreciationIn: asOf, valeurToutesTaxesComprisesIn: money(0) }).plafond)
 }
 
 export type ReceiptKind = 'NONE' | 'RECEIPT' | 'INVOICE'
@@ -151,10 +160,23 @@ function euros(cents: number): string {
     .replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')}\u00a0€`
 }
 
-/** The VAT share of a fuel deductible today, in percent (@kledg/law fuelVatDeduction), for the copy; null when the law holds no rule today. */
+/**
+ * The VAT on petrol or LPG for an excluded passenger car on a day: the
+ * non-deductible share in whole percents and the deductible VAT; null when
+ * no rule is held for the day.
+ */
+function fuelDeduction(fuel: 'petrol' | 'lpg', vatCents: number, date: string): { nonDeductiblePercent: number; deductibleCents: number } | null {
+  const asOf = day(date)
+  const C = Cibs_l221_38.CategorieCarburant
+  const r = Ordonnance_2025_1247_49.deductionCarburant({ dateAppreciationIn: asOf, categorieIn: (fuel === 'petrol' ? C.Essences : C.GazDePetrolesLiquefies)(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(vatCents, 'vatCents') })
+  if (r.code.tag === 'AucunCode') return null
+  return { nonDeductiblePercent: percentCut(r.fractionNonDeductible), deductibleCents: cents(r.taxeDeductible) }
+}
+
+/** The VAT share of a fuel deductible today, in percent (CGI art. 298, 4; CIBS art. L221-38), for the copy; null when the law holds no rule today. */
 function fuelPercent(fuel: 'petrol' | 'lpg'): number | null {
-  const law = fuelVatDeduction({ asOf: today(), fuel, excludedVehicle: true, vatCents: 10_000 })
-  return law.applicable ? 100 - law.nonDeductiblePercent : null
+  const law = fuelDeduction(fuel, 10_000, today())
+  return law ? 100 - law.nonDeductiblePercent : null
 }
 
 const percent = (value: number | null) => (value === null ? 'en partie' : `à ${value}\u00a0%`)
@@ -184,19 +206,20 @@ export const RECOVERY_LABELS: Record<RecoveryReason, string> = {
 
 /** The deductible VAT on the fuel of a passenger car (CGI art. 298, 4, 1°; CIBS art. L221-38 from 2027), from @kledg/law; null when no rule is held for the day. */
 function fuelDeductible(vatCents: number, fuel: 'petrol' | 'lpg', date: string | undefined): number | null {
-  const law = fuelVatDeduction({ asOf: date ?? today(), fuel, excludedVehicle: true, vatCents })
-  return law.applicable ? law.deductibleCents : null
+  return fuelDeduction(fuel, vatCents, date ?? today())?.deductibleCents ?? null
 }
 
 /**
  * A company under the franchise deducts no VAT: from 2027 its operations
  * fall under the exonération dérogatoire of CIBS art. L233-21 (@kledg/law
- * franchiseOperationExemption), which opens no right to deduct.
+ * Cibs_l233_21.operationFranchisee), which opens no right to deduct; before,
+ * CGI art. 293 E, I (Cgi_293_e.consequencesFranchise).
  */
 function franchiseBarsDeduction(date: string | undefined): boolean {
-  const law = franchiseOperationExemption({ asOf: date ?? today(), underFrenchFranchise: true })
-  if (law.applicable) return law.derogatoryExemption
-  // LAW-MISSING: no deduction for a company under the franchise before 2027, CGI art. 293 E ("ne peuvent pas opérer la déduction")
+  const asOf = day(date ?? today())
+  if (textInForce(Cibs_l233_21, asOf)) return Cibs_l233_21.operationFranchisee({ dateAppreciationIn: asOf, soumiseALaFranchiseFrancaiseIn: true }).exonerationDerogatoire
+  // Before: CGI art. 293 E, I (Cgi_293_e.consequencesFranchise, from 1999-03-31); no rule held before
+  if (textInForce(Cgi_293_e, asOf)) return Cgi_293_e.consequencesFranchise({ dateAppreciationIn: asOf, baseIn: Cgi_293_e.BaseDeLaFranchise.Article293B(UNIT) }).deductionInterdite
   return true
 }
 
@@ -223,12 +246,14 @@ export function recoverableVatByRule(vatRule: VatRule, input: Omit<RecoveryInput
     }
   }
   switch (vatRule) {
-    // Excluded from the right of deduction (CGI ann. II art. 206, IV, 2, 5° and 2°, @kledg/law vatDeductionExclusion)
+    // Excluded from the right of deduction (CGI ann. II art. 206, IV, 2, 5° and 2°, @kledg/law Cgian2_206.admissionNulle)
     case 'passenger-transport':
     case 'staff-lodging': {
-      const law = vatDeductionExclusion({ asOf: input.date ?? today(), expense: { kind: vatRule === 'passenger-transport' ? 'passenger_transport' : 'free_lodging' } })
-      if (!law.applicable) return { recoverableVatCents: 0, reason: 'unknown-rule' }
-      if (law.excluded) return { recoverableVatCents: 0, reason: vatRule }
+      const asOf = day(input.date ?? today())
+      if (!textInForce(Cgian2_206, asOf)) return { recoverableVatCents: 0, reason: 'unknown-rule' }
+      const D = Cgian2_206.Depense
+      const law = Cgian2_206.admissionNulle({ dateAppreciationIn: asOf, depenseIn: vatRule === 'passenger-transport' ? D.TransportDePersonnes(false) : D.LogementGratuitDirigeantsOuPersonnel(false), serviceAfferentIn: false })
+      if (law.cas > BigInt(0)) return { recoverableVatCents: 0, reason: vatRule }
       return { recoverableVatCents: input.vatCents, reason: 'full' }
     }
     case 'gift': {

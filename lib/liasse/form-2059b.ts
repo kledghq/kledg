@@ -14,17 +14,19 @@
  * soumises à l'impôt sur les sociétés" (notice n° 2032-NOT-SD, 2059-B),
  * except the gains born of insurance or expropriation indemnities spread
  * over the depreciation already practised (CGI art. 39 quaterdecies, 1 ter,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046860376),
+ * LEGIARTI000046860376),
  * line "sur une durée différente": a warning says so when the 3 or 10 year
  * lines are used.
  *
  * Whole euros: each typed amount is rounded, the amount left comes from the
- * rounded columns: both come from form2059BDeferredGains of @kledg/law. The form prints no box code. Source: form n° 2059-B-SD 2026.
+ * rounded columns: both come from `suiviDesPlusValues` of the 2059-B module. The form prints no box code. Source: form n° 2059-B-SD 2026.
  */
 
 import { CONTRIBUTION_GAIN_ROWS, EARLIER_GAIN_ROWS, YEAR_GAIN_ROWS, answered, centsAt, rowAnswered, textAt, type GridRow, type LiasseAnswers, type LiasseGridId } from './answers'
-import { form2059BDeferredGains } from '@kledg/law'
-import { cell, check, eurosAmount, lawForm, manual, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection, liasseDay } from './cells'
+import * as F2050_2059_b from '@kledg/law/F2050_2059_b'
+import { millesimeIn } from '@/lib/law/millesime'
+import { money } from '@kledg/law/valeurs'
+import { cell, check, eurosAmount, lawEuros, manual, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection, liasseDay } from './cells'
 
 const COLUMNS = ["Montant net des plus-values réalisées à l'origine", 'Montant antérieurement réintégré', "Montant rapporté au résultat de l'exercice", 'Montant restant à réintégrer'] as const
 const COMPUTED = 'Calculé sur les montants saisis.'
@@ -43,8 +45,22 @@ function group(answers: LiasseAnswers, grid: LiasseGridId, rows: readonly GridRo
       label: withOrigin ? textAt(answers, grid, r.id, 'origin') || r.label : r.label,
       cents: { netGainCents: centsAt(answers, grid, r.id, 'netGain'), previouslyReintegratedCents: centsAt(answers, grid, r.id, 'previously'), reintegratedThisYearCents: centsAt(answers, grid, r.id, 'reintegrated') },
     }))
-  // The amount left on each line and the four totals: form2059BDeferredGains of @kledg/law
-  const law = lawForm(form2059BDeferredGains({ millesime, rows: lines.map((l) => l.cents) }), '2059-B-SD')
+  // The amount left on each line and the four totals: `suiviDesPlusValues` of the 2059-B module
+  const r = F2050_2059_b.suiviDesPlusValues({
+    millesimeIn: millesimeIn(F2050_2059_b, millesime, '2059-B-SD'),
+    montantsNetsIn: lines.map((l) => money(l.cents.netGainCents)),
+    anterieurementReintegresIn: lines.map((l) => money(l.cents.previouslyReintegratedCents)),
+    rapportesAuResultatIn: lines.map((l) => money(l.cents.reintegratedThisYearCents)),
+  })
+  const law = {
+    remaining: r.restantAReintegrer.map(lawEuros),
+    totals: {
+      netGains: lawEuros(r.totalMontantsNets),
+      previouslyReintegrated: lawEuros(r.totalAnterieurementReintegres),
+      reintegratedThisYear: lawEuros(r.totalRapportesAuResultat),
+      remaining: lawEuros(r.totalRestantAReintegrer),
+    },
+  }
   const withValues = lines.map((l, i) => ({
     ...l,
     values: [wholeEuros(l.cents.netGainCents, liasseDay(millesime)), wholeEuros(l.cents.previouslyReintegratedCents, liasseDay(millesime)), wholeEuros(l.cents.reintegratedThisYearCents, liasseDay(millesime)), law.remaining[i]],

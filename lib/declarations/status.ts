@@ -12,13 +12,14 @@
  * same fact is never entered twice and never disagrees.
  */
 
-import { vatPaymentDay } from '@kledg/law'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, isoDate, optional } from '@kledg/law/valeurs'
 import type { Deadline } from '@/lib/deadlines/types'
 
 /** What a deadline asks: a return to file, a payment, or both. */
 export type DeclarationKind = 'file' | 'pay' | 'file-and-pay'
 
-/** The VAT returns, paid when filed when @kledg/law says so (`vatPaymentDay`). */
+/** The VAT returns, paid when filed when @kledg/law says so (`vatPaidOnFiling`). */
 const VAT_RETURNS = new Set(['tva-ca3', 'tva-ca12'])
 
 /**
@@ -70,16 +71,25 @@ const DECLARATION_KINDS: Record<string, DeclarationKind> = {
 }
 
 /**
+ * The day the VAT of a return filed on `filedOn` is paid, when it is paid
+ * on filing; null when it is not or when the law holds no rule on `asOf`.
+ */
+export function vatPaidOnFiling(asOf: string, filedOn: string): string | null {
+  const r = Ordonnance_2025_1247_49.paiementAuDepot({ dateAppreciationIn: date(asOf), dateDepotDeclarationIn: date(filedOn) })
+  const paid = optional(r.datePaiement)
+  return r.code.tag !== 'AucunCode' && r.paiementAuDepot && paid ? isoDate(paid) : null
+}
+
+/**
  * What a deadline asks. A CA3 or a CA12 is filed and paid together when the
- * VAT is paid on the day the return is filed (`vatPaymentDay` of @kledg/law,
- * payOnFiling: CGI art. 1692, CIBS art. L171-2 from 2027), read on the day
+ * VAT is paid on the day the return is filed (`vatPaidOnFiling`,
+ * Ordonnance_2025_1247_49.paiementAuDepot of @kledg/law: CGI art. 1692, CIBS art. L171-2 from 2027), read on the day
  * of the deadline; a return on a day the law holds no rule for is a return
  * only.
  */
 export function declarationKindOf(deadline: Pick<Deadline, 'ruleId' | 'date'>): DeclarationKind {
   if (VAT_RETURNS.has(deadline.ruleId)) {
-    const law = vatPaymentDay({ asOf: deadline.date, filedOn: deadline.date })
-    return law.applicable && law.payOnFiling ? 'file-and-pay' : 'file'
+    return vatPaidOnFiling(deadline.date, deadline.date) ? 'file-and-pay' : 'file'
   }
   return DECLARATION_KINDS[deadline.ruleId] ?? 'file'
 }

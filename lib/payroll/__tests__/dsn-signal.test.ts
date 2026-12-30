@@ -90,7 +90,7 @@ describe('DSN mensuelle annule et remplace intégral (CT §1.4.3.3)', () => {
     expect(s20['006']).toMatch(/^(0[1-9]|[1-2][0-9]|3[0-1])(0[1-9]|1[0-2])(19|20)[0-9]{2}(0|[1-9][0-9]*)$/)
   })
 
-  it('allows the replacement until the day before the due date of the DSN (dsnDeadline of @kledg/law)', () => {
+  it('allows the replacement until the day before the due date of the DSN (Securite_sociale_r133_14.echeanceDsn of @kledg/law)', () => {
     // Fewer than 50 employees, pay in the month: due on the 15th of the next month.
     expect(monthlyReplaceableUntil('2026-03', 5, '2026-03-28')).toBe('2026-04-14')
     expect(monthlyReplaceableUntil('2026-03', null, null)).toBeNull()

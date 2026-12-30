@@ -30,7 +30,7 @@ const base = (movements: LedgerMovement[], controls: BoControl[] = []): BoInput 
 })
 
 describe('ownersAt', () => {
-  it('reads the threshold of 25 %, strictly, from beneficialOwnerThreshold of @kledg/law (CMF R561-1)', () => {
+  it('reads the threshold of 25 %, strictly, from Monetaire_et_financier_r561_1.parDetention of @kledg/law (CMF R561-1)', () => {
     // 5 % directly and 20 % indirectly: 25 % exactly, not more (a sum of floats rounded before the law compares)
     const movements = [mv(1, '2024-03-01', 'subscription', null, 'claire', 950), mv(2, '2024-03-01', 'subscription', null, 'bob', 50)]
     const indirect: BoControl = { id: 'c1', person: bob, criterion: 'indirect-capital', percentBp: 2000, description: null, nationality: null, startedOn: '2024-03-01', endedOn: null }
@@ -48,7 +48,7 @@ describe('ownersAt', () => {
     expect(at.owners[0].criteria[0].text).toBe('Détient 100 % du capital (100 % directement)')
   })
 
-  it('marks the holder of the majority of the votes as controlling the company (control of @kledg/law, C. com. L233-16 II 1°)', () => {
+  it('marks the holder of the majority of the votes as controlling the company (Ccom_l233_16.controle of @kledg/law, C. com. L233-16 II 1°)', () => {
     const sole = ownersAt(base([mv(1, '2024-03-01', 'subscription', null, 'claire', 1000)]), '2024-03-01')
     expect(sole.owners[0].criteria.find((c) => c.kind === 'votes')?.controlsCompany).toBe('majority')
     const split = ownersAt(base([mv(1, '2024-03-01', 'subscription', null, 'claire', 500), mv(2, '2024-03-01', 'subscription', null, 'bob', 500)]), '2024-03-01')

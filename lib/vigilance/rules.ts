@@ -1,9 +1,10 @@
 /**
  * Rules of the obligation of vigilance (C. trav. L8222-1, R8222-1,
  * D8222-5; docs/vigilance.md) on plain values: whether a supplier reaches
- * the threshold (vigilanceThreshold of @kledg/law), which documents it hands
- * over (vigilanceDocuments), the state of each and the day the next one is
- * due (vigilanceCertificateCurrent, vigilanceNextHandover). Pure and
+ * the threshold (Travail_l8222_1.verifications and Travail_r8222_1 of
+ * @kledg/law), which documents it hands over (Travail_d8222_5.documentsARemettre),
+ * the state of each and the day the next one is due (attestationAJour,
+ * prochaineRemise of Travail_d8222_5). Pure and
  * client-safe.
  *
  * Kledg records the day a document was issued, not the day it was handed
@@ -11,7 +12,11 @@
  * real one, so the next handover is never asked too late.
  */
 
-import { vigilanceCertificateCurrent, vigilanceDocuments, vigilanceNextHandover, vigilanceThreshold, type LawSource } from '@kledg/law'
+import * as Travail_d8222_5 from '@kledg/law/Travail_d8222_5'
+import * as Travail_l8222_1 from '@kledg/law/Travail_l8222_1'
+import * as Travail_r8222_1 from '@kledg/law/Travail_r8222_1'
+import { cents, date, isoDate, money, textInForce } from '@kledg/law/valeurs'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import { addIsoDays, addIsoMonths } from '@/lib/utils/date'
 import { VIGILANCE_WINDOW, type VigilanceDocumentKind } from './law-missing'
 
@@ -37,12 +42,12 @@ export interface DocumentStatus {
  * (before 2012): the document is too old to count.
  */
 export function documentEndOf(kind: VigilanceDocumentKind, issuedOn: string, today: string): string | null {
-  const next = vigilanceNextHandover({ asOf: issuedOn })
-  if (!next.applicable) return null
-  if (kind !== 'urssaf') return next.nextHandover
-  const certificate = vigilanceCertificateCurrent({ asOf: today, certificateDate: issuedOn })
-  if (!certificate.applicable) return null
-  return certificate.expiresOn < next.nextHandover ? certificate.expiresOn : next.nextHandover
+  if (!textInForce(Travail_d8222_5, issuedOn)) return null
+  const next = isoDate(Travail_d8222_5.prochaineRemise({ dateDerniereRemiseIn: date(issuedOn) }).dateProchaineRemise)
+  if (kind !== 'urssaf') return next
+  if (!textInForce(Travail_d8222_5, today)) return null
+  const expiresOn = isoDate(Travail_d8222_5.attestationAJour({ dateRemiseIn: date(today), dateAttestationIn: date(issuedOn) }).finDeValidite)
+  return expiresOn < next ? expiresOn : next
 }
 
 /** The state of the latest document of a kind on `today` (D8222-5). */
@@ -62,9 +67,9 @@ export function documentStatus(kind: VigilanceDocumentKind, issuedDays: string[]
  * must be registered. Both when the law holds no version (a safe default).
  */
 export function requiredKinds(today: string, registrationRequired: boolean): VigilanceDocumentKind[] {
-  const law = vigilanceDocuments({ asOf: today, registrationRequired })
-  if (!law.applicable) return registrationRequired ? ['urssaf', 'registration'] : ['urssaf']
-  return [...(law.socialSecurityCertificate ? (['urssaf'] as const) : []), ...(law.registrationProof ? (['registration'] as const) : [])]
+  if (!textInForce(Travail_d8222_5, today)) return registrationRequired ? ['urssaf', 'registration'] : ['urssaf']
+  const law = Travail_d8222_5.documentsARemettre({ dateAppreciationIn: date(today), particulierD8222_4In: false, immatriculationObligatoireOuProfessionReglementeeIn: registrationRequired })
+  return [...(law.attestationSecuriteSociale ? (['urssaf'] as const) : []), ...(law.justificatifImmatriculation ? (['registration'] as const) : [])]
 }
 
 /**
@@ -74,8 +79,8 @@ export function requiredKinds(today: string, registrationRequired: boolean): Vig
  * approximation).
  */
 export function reachesVigilanceThreshold(today: string, billedCents: number): boolean {
-  const law = vigilanceThreshold({ asOf: today, contractAmountCents: Math.max(billedCents, 0) })
-  return law.applicable && law.checksRequired
+  if (!textInForce(Travail_l8222_1, today) || !textInForce(Travail_r8222_1, today)) return false
+  return Travail_l8222_1.verifications({ dateAppreciationIn: date(today), montantContratIn: money(Math.max(billedCents, 0), 'billedCents'), particulierUsagePersonnelIn: false }).verificationsDues
 }
 
 export type SupplierState = 'not-concerned' | 'under-threshold' | 'ended' | 'missing' | 'expired' | 'expiring' | 'ok'
@@ -121,15 +126,19 @@ export function supplierVigilance(facts: SupplierFacts, today: string): Supplier
  * URSSAF attestation (D8222-5), with the sources of the law. Throws when the
  * law holds no version on that day (it does from 2012).
  */
-export function vigilanceSummaryFigures(today: string): { thresholdCents: number; renewalMonths: number; certificateMaxAgeMonths: number; sources: LawSource[] } {
-  const threshold = vigilanceThreshold({ asOf: today, contractAmountCents: 0 })
-  const documents = vigilanceDocuments({ asOf: today, registrationRequired: true })
-  if (!threshold.applicable || !documents.applicable) throw new Error(`No version of C. trav. R8222-1 or D8222-5 held by @kledg/law on ${today}`)
-  const sources = [...threshold.sources, ...documents.sources]
+export function vigilanceSummaryFigures(today: string): { thresholdCents: number; renewalMonths: number; certificateMaxAgeMonths: number; sources: TextSource[] } {
+  if (!textInForce(Travail_l8222_1, today) || !textInForce(Travail_r8222_1, today) || !textInForce(Travail_d8222_5, today)) throw new Error(`No version of C. trav. R8222-1 or D8222-5 held by @kledg/law on ${today}`)
+  const threshold = Travail_r8222_1.seuilVerifications({ dateAppreciationIn: date(today), montantOperationIn: money(0) })
+  const documents = Travail_d8222_5.documentsARemettre({ dateAppreciationIn: date(today), particulierD8222_4In: false, immatriculationObligatoireOuProfessionReglementeeIn: true })
+  const months = (d: { years: number; months: number }) => d.years * 12 + d.months
   return {
-    thresholdCents: threshold.thresholdCents,
-    renewalMonths: documents.renewalMonths,
-    certificateMaxAgeMonths: documents.certificateMaxAgeMonths,
-    sources: sources.filter((s, i) => sources.findIndex((o) => o.url === s.url) === i),
+    thresholdCents: cents(threshold.seuil),
+    renewalMonths: months(documents.periodicite),
+    certificateMaxAgeMonths: months(documents.ancienneteMaximaleAttestation),
+    sources: textSources(today, [
+      ['Code du travail, art. L8222-1', Travail_l8222_1],
+      ['Code du travail, art. R8222-1', Travail_r8222_1],
+      ['Code du travail, art. D8222-5', Travail_d8222_5],
+    ]),
   }
 }

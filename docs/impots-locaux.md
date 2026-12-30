@@ -384,6 +384,14 @@ Exemple : valeur ajoutée 1 000 000 € en 2026, plafond 15 310 € ; CFE
 20 000 € et CVAE 800 € : 5 490 € de dégrèvement possible ; 2 800 € avec une
 cotisation minimum de 18 000 € (20 800 € moins 18 000 €).
 
+Une domiciliation est imposée sur la seule base minimum, un local dont la
+société dispose, même mis à disposition gratuitement, sur sa valeur
+locative (`cfeBaseKindOf` de `establishments.ts`, CGI, art. 1647 D, II et
+1467, `Cgi_1647_d.cotisationMinimumSansLocal`). L'année de référence du
+chiffre d'affaires, N-2 ou la première année d'activité après une création,
+vient de `cfeReferenceYear` de `cfe.ts` (CGI, art. 1467 A,
+`Cgi_1467_a.periodeDeReference`).
+
 ## LAW-MISSING
 
 Valeurs provisoires de `lib/local-taxes/law-missing.ts`, que `@kledg/law`
@@ -393,16 +401,12 @@ Valeurs provisoires de `lib/local-taxes/law-missing.ts`, que `@kledg/law`
   15 décembre que `cfeRollPaymentDeadline` calcule (BOI-IF-CFE-40-10 § 110,
   CGI, art. 1731 B, 1°), et report d'une date de paiement tombant un
   samedi, un dimanche ou un jour férié (CGI, ann. IV, art. 199-0) ;
-- imposition d'une domiciliation ou d'un local prêté sur la seule base
-  minimum (CGI, art. 1647 D, II, 1 ; BOI-IF-CFE-20-20-40-10 § 70) ;
 - réduction de moitié appliquée au plancher de la base minimum l'année qui
   suit la création (CGI, art. 1478, II) ;
 - borne du contrôle : une CFE ne dépasse pas sa base (taux plafonnés, CGI,
   art. 1636 B septies) ;
 - local pris dans une nouvelle commune : 1447-C ; pris ou quitté à côté
   d'un autre : 1447-M (CGI, art. 1477 ; BOI-IF-CFE-30) ;
-- année de référence du chiffre d'affaires après une création (CGI, art.
-  1467 A, 1647 D) ;
 - liste des cases des formulaires 1447-C-SD et 1447-M-SD (notices).
 
 ## API et MCP

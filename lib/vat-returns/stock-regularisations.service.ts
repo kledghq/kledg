@@ -21,10 +21,10 @@
  */
 
 import { z } from 'zod'
-import { vatAccountsFor } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { chartAccount, listedAccount } from '@/lib/accounting/pcg-labels'
+import { vatAccount } from '@/lib/invoices/law-accounts'
 import { calendarDay, optionalText } from '@/lib/api/zod-fields'
 import { writeAuditLog } from '@/lib/audit'
 import { resolveCodes, writeDraft, type Planned } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
@@ -156,10 +156,10 @@ export interface StockRegularisationEntryResult {
   message: string
 }
 
+/** 44566, the subdivision of the list `Pcg_1214_44.compteDeTaxe` names (`vatAccount`). */
 function deductibleGoodsAndServices(): { number: string; label: string } {
-  const { subdivision } = vatAccountsFor('deductibleGoodsAndServices')
-  if (!subdivision) throw new Error('PCG art. 1214-44 names no subdivision for deductibleGoodsAndServices')
-  return subdivision
+  const { root, label } = vatAccount('DeductibleSurAutresBiensEtServices')
+  return { number: root, label }
 }
 
 /** The draft entry of the regularisation of an event (see the module header). */

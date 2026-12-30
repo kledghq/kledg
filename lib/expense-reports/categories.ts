@@ -16,8 +16,15 @@
  * - 6234 Cadeaux à la clientèle.
  */
 
-import { fuelVatDeduction, lowValueGift, pcgAccount, restaurantBillTolerance } from '@kledg/law'
+import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
+import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
+import * as Cibs_l221_38 from '@kledg/law/Cibs_l221_38'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { UNIT, cents, date, money, textInForce, type Decimal } from '@kledg/law/valeurs'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import { accountNumberIn } from '@/lib/accounting/pcg-labels'
 import { isAccountCode } from '@/lib/accounting/account-code'
+import { percentCut } from '@/lib/law/numbers'
 
 export type ExpenseCategory =
   | 'TRANSPORT'
@@ -61,32 +68,36 @@ const today = () => new Date().toISOString().slice(0, 10)
 /** First day of the list of accounts of PCG art. 1121-1 that Kledg reads. */
 const PCG_LIST_DAY = '2025-01-01'
 
-/** An account of the list of PCG art. 1121-1 (@kledg/law pcgAccount); throws on a number the list does not hold. */
+/** An account of the list of PCG art. 1121-1 (`Pcg_1121_1.compteDuPlan`); throws on a number the list does not hold. */
 function listed(code: string): string {
-  const account = pcgAccount(code, PCG_LIST_DAY)
-  if (!account.applicable || !account.inList) throw new Error(`${code} is not in the list of PCG art. 1121-1`)
-  return account.number
+  const account = Pcg_1121_1.compteDuPlan({ dateAppreciationIn: date(PCG_LIST_DAY), numeroIn: accountNumberIn(code) })
+  if (!account.applicable || !account.dansLaListe) throw new Error(`${code} is not in the list of PCG art. 1121-1`)
+  return code
 }
 
 /** Whole euros in French. */
 const euros = (cents: number) => `${Math.round(cents / 100)}\u00a0€`
 
-/** Today's ceiling of a restaurant bill, HT (@kledg/law restaurantBillTolerance). */
+/** Today's ceiling of a restaurant bill, HT (BOI-TVA-DECLA-30-20-20-20, @kledg/law Cgian2_242_nonies_a.toleranceRestauration). */
 function restaurantCeiling(): string {
-  const law = restaurantBillTolerance({ asOf: today(), amountExclVatCents: 0, customerIdentifiedThemselves: true })
-  return law.applicable ? `${euros(law.ceilingCents)} HT` : 'au plafond'
+  const law = Cgian2_242_nonies_a.toleranceRestauration({ dateAppreciationIn: date(today()), montantHorsTaxeIn: money(0), identificationInscriteParLeClientIn: true })
+  return law.applicable ? `${euros(cents(law.seuil))} HT` : 'au plafond'
 }
 
-/** Today's deductible share of the VAT on a fuel of a passenger car, in percent (@kledg/law fuelVatDeduction). */
+/** Today's deductible share of the VAT on a fuel of a passenger car, in percent (CGI art. 298, 4, 1°; CIBS art. L221-38 from 2027). */
 function fuelShare(fuel: 'petrol' | 'lpg'): string {
-  const law = fuelVatDeduction({ asOf: today(), fuel, excludedVehicle: true, vatCents: 10_000 })
-  return law.applicable ? `à ${100 - law.nonDeductiblePercent}\u00a0%` : 'en partie'
+  const asOf = date(today())
+  const share = (d: Decimal) => `à ${100 - percentCut(d)}\u00a0%`
+  const C = Cibs_l221_38.CategorieCarburant
+  const r = Ordonnance_2025_1247_49.deductionCarburant({ dateAppreciationIn: asOf, categorieIn: (fuel === 'petrol' ? C.Essences : C.GazDePetrolesLiquefies)(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) })
+  return r.code.tag === 'AucunCode' ? 'en partie' : share(r.fractionNonDeductible)
 }
 
-/** Today's ceiling of gifts of very low value, TTC (@kledg/law lowValueGift). */
+/** Today's ceiling of gifts of very low value, TTC (CGI ann. IV art. 28-00 A, @kledg/law Cgian4_28_00_a). */
 function giftCeiling(): string {
-  const law = lowValueGift({ asOf: today(), valueInclVatCents: 0 })
-  return law.applicable ? `${euros(law.ceilingCents)} TTC` : 'le plafond'
+  const asOf = date(today())
+  if (!textInForce(Cgian4_28_00_a, asOf)) return 'le plafond'
+  return `${euros(cents(Cgian4_28_00_a.cadeauTresFaibleValeur({ dateAppreciationIn: asOf, valeurToutesTaxesComprisesIn: money(0) }).plafond))} TTC`
 }
 
 export const EXPENSE_CATEGORIES: Record<ExpenseCategory, CategoryDefinition> = {

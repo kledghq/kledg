@@ -54,12 +54,15 @@ import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-wit
 import { plural, pluralWord } from '@/lib/utils/plural'
 import { docsUrl } from '@/lib/docs-links'
 import { defaultFiscalYearDates } from '@/lib/accounting/default-fiscal-year-dates'
-import { fiscalYearLength, resultAllocationAccounts } from '@kledg/law'
+import * as Pcg_1211_12 from '@kledg/law/Pcg_1211_12'
+import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
+import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** Result accounts the closing credits or debits (PCG art. 1211-12), through @kledg/law. */
-const PROFIT_ACCOUNT = resultAllocationAccounts({ form: 'company', profit: true }).result.number
-const LOSS_ACCOUNT = resultAllocationAccounts({ form: 'company', profit: false }).result.number
+const resultAccount = (beneficeIn: boolean) => String(Pcg_1211_12.soldeDuResultat({ formeIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), beneficeIn, comptes120Et129In: true, comptes110Et119In: true }).compteDuResultat)
+const PROFIT_ACCOUNT = resultAccount(true)
+const LOSS_ACCOUNT = resultAccount(false)
 
 /**
  * The page description: a fiscal year longer than a year needs an inventory
@@ -68,9 +71,9 @@ const LOSS_ACCOUNT = resultAllocationAccounts({ form: 'company', profit: false }
  */
 function fiscalYearDescription(): string {
   const [y, m] = lawToday().split('-')
-  const length = fiscalYearLength({ start: `${y}-${m}-01`, end: `${Number(y) + 1}-${m}-01` })
-  const longer = length.applicable && length.interimInventoryRequired
-    ? ` Plus long qu'une année, il demande un inventaire avant sa clôture (${length.sources[0].label}).`
+  const start = `${y}-${m}-01`
+  const longer = textInForce(Ccom_l123_12, start) && Ccom_l123_12.dureeDeLExercice({ dateAppreciationIn: date(start), premierJourIn: date(start), dernierJourIn: date(`${Number(y) + 1}-${m}-01`) }).inventaireIntermediaireRequis
+    ? " Plus long qu'une année, il demande un inventaire avant sa clôture (Code de commerce, art. L123-12)."
     : ''
   return `Un exercice est la période, une année en général, sur laquelle la société arrête ses comptes\u00a0: bilan, compte de résultat et FEC.${longer}`
 }

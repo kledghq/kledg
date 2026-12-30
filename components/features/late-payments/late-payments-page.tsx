@@ -3,7 +3,6 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import { ArrowUpRight, Info } from 'lucide-react'
-import { latePaymentPenaltyRate } from '@kledg/law'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -15,8 +14,7 @@ import { Amount, DateDisplay, EmptyState, Field, PageHeader, StatusBadge } from 
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { LatePaymentsView } from '@/lib/late-payments/load-late-payments.service'
-import { ecbRefinancingRate } from '@/lib/late-payments/law-missing'
-import { formatRateBp } from '@/lib/late-payments/rules'
+import { formatRateBp, latePenaltyRate } from '@/lib/late-payments/rules'
 import type { CompanyPaymentSettings } from '@/lib/companies/payment-terms.service'
 
 const LOAD_ERROR = 'Les retards de paiement ne se sont pas chargés. Réessayez dans un instant.'
@@ -31,21 +29,16 @@ function parseRate(text: string): number | null {
 }
 
 /**
- * What the typed rate gives on `asOf` (latePaymentPenaltyRate of
- * @kledg/law, C. com. L441-10, II): valid from three times the legal
+ * What the typed rate gives on `asOf` (latePenaltyRate, Ccom_l441_10.tauxPenalitesRetard
+ * of @kledg/law, C. com. L441-10, II): valid from three times the legal
  * interest rate, else the default rate applies. Null when the law holds no
  * rate for the day.
  */
 function typedRateCheck(asOf: string, rateBp: number): { valid: boolean; floorBp: number; defaultBp: number | null } | null {
-  const ecb = ecbRefinancingRate(asOf)
-  const law = latePaymentPenaltyRate({ asOf, agreedRate: rateBp / 10_000, ecbRate: ecb ?? 0 })
-  if (!law.applicable || law.agreedRateValid === null) return null
-  const fallback = latePaymentPenaltyRate({ asOf, agreedRate: null, ecbRate: ecb ?? 0 })
-  return {
-    valid: law.agreedRateValid,
-    floorBp: Math.round(law.floorRate * 10_000),
-    defaultBp: ecb === null || !fallback.applicable ? null : Math.round(fallback.rate * 10_000),
-  }
+  const law = latePenaltyRate({ day: asOf, agreedRateBp: rateBp })
+  if (law.agreedRateValid === null || law.floorBp === null) return null
+  const fallback = latePenaltyRate({ day: asOf, agreedRateBp: null })
+  return { valid: law.agreedRateValid, floorBp: law.floorBp, defaultBp: fallback.rateBp }
 }
 
 function AgreedRateCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: LatePaymentsView; canWrite: boolean; onSaved: () => void }) {

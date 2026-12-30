@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { SizeCategory } from '@/lib/approval/size'
-import { ACCRUED_CHARGES, ACCRUED_INCOME, annexeListOf, buildAnnexe, isHoldingActivityCode, type AccountYear, type AnnexeData } from '../build-annexe'
+import { accrualAccounts, annexeListOf, buildAnnexe, isHoldingActivityCode, type AccountYear, type AnnexeData } from '../build-annexe'
 import { buildFixedAssetReport } from '../fixed-asset-report'
 import { AnnexeDetailsSchema, emptyAnnexeDetails, type AnnexeDetails } from '../schemas'
 import { annexeDocument } from '../annexe-document'
@@ -164,8 +164,12 @@ describe('accounts of the chart in force (PCG art. 1121-1, version of 1 January 
   })
 
   it('4482 is a produit à recevoir, no longer a charge à payer; the accounts removed from the chart are not read', () => {
+    const { charges: ACCRUED_CHARGES, income: ACCRUED_INCOME } = accrualAccounts('2026-12-31')
     expect(ACCRUED_CHARGES).not.toContain('4482')
     expect(ACCRUED_INCOME).toContain('4482')
+    // The list of 2019 before 2025: 4482 a charge à payer, 4287 a produit à recevoir; 4558 in both lists
+    expect(accrualAccounts('2024-12-31')).toMatchObject({ charges: expect.arrayContaining(['4482', '4558']), income: expect.arrayContaining(['4287']) })
+    expect(ACCRUED_CHARGES).toContain('4558')
     // 4486 and 4487 are gone; a balance left on a former 4287, 4387, 4686 or 4687 falls under 428, 438 or 468, read on the credit side only
     for (const gone of ['4486', '4487']) expect([...ACCRUED_CHARGES, ...ACCRUED_INCOME].some((p) => gone.startsWith(p))).toBe(false)
     expect(noteText(withAccounts([acc('428700', 'Ancien compte de produits à recevoir', 0, 50_000, 0)]), 'accruals')).not.toContain('Charges à payer')
@@ -285,7 +289,7 @@ describe('medium company (all articles)', () => {
   })
 })
 
-describe('table of subsidiaries and participations (C. com. L233-15, participationsDisclosure of @kledg/law)', () => {
+describe('table of subsidiaries and participations (C. com. L233-15, Ccom_l233_15.tableau, Ccom_l233_13.detenteur, Ccom_l233_6.priseDeParticipation of @kledg/law)', () => {
   const row = (ownershipBp: number) => ({ name: 'Filiale', siren: '444444444', ownershipBp, capitalCents: 500_000, equityCents: 900_000, bookValueGrossCents: 400_000, bookValueNetCents: 400_000, loansCents: 0, revenueCents: 2_000_000, resultCents: 100_000, dividendsCents: 0 })
 
   it('says the table is required by L233-15 when a holding exceeds its fraction', () => {

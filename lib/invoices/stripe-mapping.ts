@@ -78,12 +78,14 @@ const percent = (bp: number) => `${(bp / 100).toLocaleString('fr-FR')}\u00a0%`
  * whose VAT it is: `country` null for French VAT, the member state for VAT
  * of another EU member state (one-stop shop), or why Kledg does not take it.
  * `customerCountry` decides for a rate created by hand without a country.
+ * `day`: the day of the document, for the member states (isOssCountry).
  */
 export function vatRateOf(
   baseCents: number,
   taxCents: number,
   rate: StripeTaxRate | null,
   customerCountry: string | null,
+  day: string,
 ): { rateBp: number; country: string | null } | { refused: string } {
   if (taxCents === 0) return { rateBp: 0, country: null }
   if (!rate) return { refused: 'taxe sans taux Stripe' }
@@ -93,7 +95,8 @@ export function vatRateOf(
   const matches = baseCents > 0 && withinCents(vatOnBaseCents(baseCents, rateBp), taxCents, 1)
   const mismatch = `taxe de ${taxCents / 100} € sur ${baseCents / 100} € qui ne correspond pas au taux de ${percent(rateBp)}`
   if (country && !FRENCH_VAT_COUNTRIES.has(country)) {
-    if (!isOssCountry(country)) return { refused: `TVA de ${country} à ${percent(rateBp)}\u00a0: pays hors de l’Union européenne, à saisir dans Kledg` }
+    // Kledg cannot tell a distance sale of goods from a service on a Stripe line (no nature mapped, the lines are imported as services): read as services, so Northern Ireland (XI) stays outside the Union here
+    if (!isOssCountry(country, day, 'SERVICES')) return { refused: `TVA de ${country} à ${percent(rateBp)}\u00a0: pays hors de l’Union européenne, à saisir dans Kledg` }
     if (rateBp <= 0 || rateBp > MAX_EU_VAT_RATE_BP) return { refused: `taux de TVA de ${percent(rateBp)} inconnu dans l’Union européenne` }
     if (!matches) return { refused: mismatch }
     return { rateBp, country }
@@ -121,7 +124,7 @@ type DocumentLine = Pick<StripeInvoiceLine, 'amount' | 'description' | 'quantity
 
 type LineResult = { kind: 'ok'; line: MappedLine; vatCents: number; country: string | null } | { kind: 'refused'; reason: string }
 
-function mapLine(line: DocumentLine, currency: string, index: number, taxRates: StripeTaxRates, customerCountry: string | null): LineResult {
+function mapLine(line: DocumentLine, currency: string, index: number, taxRates: StripeTaxRates, customerCountry: string | null, day: string): LineResult {
   const position = `ligne ${index + 1}`
   if (currency.toLowerCase() !== 'eur') return { kind: 'refused', reason: `${position}\u00a0: devise autre que l’euro` }
   const taxes = line.taxes ?? []
@@ -133,7 +136,7 @@ function mapLine(line: DocumentLine, currency: string, index: number, taxRates: 
   if (baseCents < 0) return { kind: 'refused', reason: `${position}\u00a0: montant négatif (avoir ou prorata) non repris` }
   const ref = tax ? taxRateRefOf(tax) : null
   const rate = typeof ref === 'string' ? (taxRates.get(ref) ?? null) : ref
-  const vat = vatRateOf(baseCents, vatCents, rate, customerCountry)
+  const vat = vatRateOf(baseCents, vatCents, rate, customerCountry, day)
   if ('refused' in vat) return { kind: 'refused', reason: `${position}\u00a0: ${vat.refused}` }
   const vatRateBp = vat.rateBp
   const label = (line.description ?? '').trim() || `Ligne ${index + 1}`
@@ -255,7 +258,7 @@ function mapDocument(doc: DocumentHead, lines: readonly DocumentLine[], taxRates
   // Whose VAT the taxed lines carry: France (null) or one other member state
   const countries = new Set<string | null>()
   for (const [index, line] of lines.entries()) {
-    const result = mapLine(line, doc.currency, index, taxRates, doc.customerCountry)
+    const result = mapLine(line, doc.currency, index, taxRates, doc.customerCountry, dayOf(doc.effective))
     if (result.kind === 'refused') return refuse(result.reason)
     mapped.push(result.line)
     if (result.vatCents !== 0) countries.add(result.country)

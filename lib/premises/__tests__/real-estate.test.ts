@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { commercialWastelandTax, developmentTax, tascom } from '@kledg/law'
+import { developmentTaxOf, tascomOf, wastelandTaxOf } from '../law'
 import { realEstateYear, type RealEstateCompany, type RealEstatePremises } from '../rules'
 import { RealEstateSchema } from '../schemas'
 
@@ -185,9 +185,9 @@ it('says nothing for a company that only rents an office', () => {
 describe('TASCOM, tax on commercial wastelands and taxe d’aménagement', () => {
   const shop = (over: Partial<RealEstatePremises> = {}): RealEstatePremises => ({ id: 's', label: 'Magasin', occupancy: 'lease', startOn: '2020-01-01', endOn: null, realEstate: RealEstateSchema.parse({ retail: { salesAreaM2: 1_000, openedFrom1960: true, retailTurnoverCents: 300_000_000 } }), ...over })
 
-  it('TASCOM: a shop of 1 000 m² with 3 M€ of retail sales owes the tax of tascom by 15 June', () => {
-    const law = tascom({ year: 2027, salesAreaM2: 1_000, openedFrom1960: true, turnoverCents: 300_000_000 })
-    if (!law.applicable) throw new Error('not held')
+  it('TASCOM: a shop of 1 000 m² with 3 M€ of retail sales owes the tax of tascomOf by 15 June', () => {
+    const law = tascomOf({ year: 2027, salesAreaM2: 1_000, openedFrom1960: true, turnoverCents: 300_000_000 })
+    if (!law) throw new Error('not held')
     const year = realEstateYear(2027, [shop()], company({ today: '2027-02-01' }))
     expect(year.tascom).toEqual([expect.objectContaining({ premisesId: 's', taxCents: law.taxCents, deadline: law.deadline, turnoverFromBooks: false })])
     expect(law.taxCents).toBe(574_000)
@@ -205,8 +205,8 @@ describe('TASCOM, tax on commercial wastelands and taxe d’aménagement', () =>
   })
 
   it('friches: owned premises without activity for two years in a commune that instituted it, 10 % of the rental value the first year', () => {
-    const law = commercialWastelandTax({ asOf: '2027-01-01', instituted: true, valuedUnder1498: true, yearsWithoutActivity: 2, unoccupied: true, vacancyBeyondControl: false, taxYearRank: 1, baseCents: 1_000_000 })
-    if (!law.applicable) throw new Error('not held')
+    const law = wastelandTaxOf({ asOf: '2027-01-01', instituted: true, valuedUnder1498: true, yearsWithoutActivity: 2, unoccupied: true, vacancyBeyondControl: false, taxYearRank: 1, baseCents: 1_000_000 })
+    if (!law) throw new Error('not held')
     const p = office({ startOn: '2015-01-01', realEstate: RealEstateSchema.parse({ rentalValueCents: 1_000_000, wasteland: { inactiveSince: '2024-06-01', instituted: true } }) })
     const year = realEstateYear(2027, [p], company({ today: '2027-02-01' }))
     expect(year.wastelandTax).toEqual([expect.objectContaining({ premisesId: 'o', taxYearRank: 1, ratePercent: law.ratePercent, taxCents: law.taxCents })])
@@ -217,10 +217,10 @@ describe('TASCOM, tax on commercial wastelands and taxe d’aménagement', () =>
     expect(realEstateYear(2027, [free], company()).wastelandTax).toEqual([])
   })
 
-  it('taxe d’aménagement: the tax of each part is the base of developmentTax by the rate voted (developmentTaxAmount), beyond 2^31 cents', () => {
+  it('taxe d’aménagement: the tax of each part is the base of developmentTaxOf by the rate voted (developmentTaxAmountOf), beyond 2^31 cents', () => {
     // A logistics hub of 900 000 m² in Île-de-France: a base far beyond 2^31 cents
-    const law = developmentTax({ permitDate: '2026-03-01', completionDate: '2026-11-15', ileDeFrance: true, areaM2: 900_000, premises: 'other', communalRatePercent: 5, departmentalRatePercent: 2.5, regionRatePercent: 1, affectsSubsoil: false })
-    if (!law.applicable) throw new Error('not held')
+    const law = developmentTaxOf({ permitDate: '2026-03-01', completionDate: '2026-11-15', ileDeFrance: true, areaM2: 900_000, premises: 'other', communalRatePercent: 5, departmentalRatePercent: 2.5, regionRatePercent: 1, affectsSubsoil: false })
+    if (!law) throw new Error('not held')
     expect(law.baseCents).toBeGreaterThan(2 ** 31)
     const hub = (permit: Record<string, unknown>) =>
       realEstateYear(2026, [office({ startOn: '2015-01-01', realEstate: RealEstateSchema.parse({ changes: [{ label: 'Hub', completedOn: '2026-11-15', permit: { permitDate: '2026-03-01', areaM2: 900_000, premises: 'other', ileDeFrance: true, departmentalRatePercent: 2.5, regionRatePercent: 1, affectsSubsoil: false, ...permit } }] }) })], company()).developmentTax[0]
@@ -242,9 +242,9 @@ describe('TASCOM, tax on commercial wastelands and taxe d’aménagement', () =>
     expect(hub({ communalRatePercent: 8, raisedSector: true })).toMatchObject({ ratesWithinBounds: true, communalMaxRateBp: 2000 })
   })
 
-  it('taxe d’aménagement: the base and archaeology tax of developmentTax, declared within ninety days of completion', () => {
-    const law = developmentTax({ permitDate: '2026-03-01', completionDate: '2026-11-15', ileDeFrance: false, areaM2: 200, premises: 'industrialWarehouseOrParking', communalRatePercent: 5, departmentalRatePercent: 2.5, affectsSubsoil: true })
-    if (!law.applicable) throw new Error('not held')
+  it('taxe d’aménagement: the base and archaeology tax of developmentTaxOf, declared within ninety days of completion', () => {
+    const law = developmentTaxOf({ permitDate: '2026-03-01', completionDate: '2026-11-15', ileDeFrance: false, areaM2: 200, premises: 'industrialWarehouseOrParking', communalRatePercent: 5, departmentalRatePercent: 2.5, affectsSubsoil: true })
+    if (!law) throw new Error('not held')
     const p = office({
       startOn: '2015-01-01',
       realEstate: RealEstateSchema.parse({ changes: [{ label: 'Entrepôt', completedOn: '2026-11-15', permit: { permitDate: '2026-03-01', areaM2: 200, premises: 'industrialWarehouseOrParking', ileDeFrance: false, communalRatePercent: 5, departmentalRatePercent: 2.5, affectsSubsoil: true } }] }),

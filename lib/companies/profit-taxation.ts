@@ -25,7 +25,7 @@
  *      not offer); an entrepreneur individuel is not a company and is
  *      taxed on the profit as his own income. An option for IS is
  *      recorded as a regime (CGI art. 206, 3 and art. 1655 sexies). Text:
- *      https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000025842591.
+ *      `Cgi_8`.
  *      A société civile that carries
  *      on a commercial activity (art. 34 and 35: habitual furnished
  *      letting, property dealing) is at IS by law (art. 206, 2): the
@@ -43,7 +43,9 @@
  * 3. no legal form: unknown.
  */
 
-import { corporateTaxLiability, microExclusion, type CompanyForm } from '@kledg/law'
+import * as Cgi_206 from '@kledg/law/Cgi_206'
+import * as Cgi_50_0 from '@kledg/law/Cgi_50_0'
+import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 
 export type ProfitTaxationKind = 'IS' | 'IR' | 'unknown'
 
@@ -83,18 +85,31 @@ const PROFIT_REGIME_LABELS: Record<string, string> = {
 const SINGLE_MEMBER_SARL_FORMS = new Set(['EURL', 'SELARL'])
 
 /** The form of CGI art. 206 for each legal form of a company (EI is no company: its profit is its own income). */
-const TAX_FORMS: Record<string, CompanyForm> = {
-  SARL: 'SARL',
-  EURL: 'SARL',
-  SELARL: 'SARL',
-  SAS: 'SAS',
-  SASU: 'SAS',
-  SELAS: 'SAS',
-  SA: 'SA',
-  SCA: 'SCA',
-  SNC: 'SNC',
-  SCS: 'SCS',
-  SCI: 'civil',
+const TAX_FORMS: Record<string, Cgi_206.Forme> = {
+  SARL: Cgi_206.Forme.SocieteAResponsabiliteLimitee(UNIT),
+  EURL: Cgi_206.Forme.SocieteAResponsabiliteLimitee(UNIT),
+  SELARL: Cgi_206.Forme.SocieteAResponsabiliteLimitee(UNIT),
+  SAS: Cgi_206.Forme.SocieteParActionsSimplifiee(UNIT),
+  SASU: Cgi_206.Forme.SocieteParActionsSimplifiee(UNIT),
+  SELAS: Cgi_206.Forme.SocieteParActionsSimplifiee(UNIT),
+  SA: Cgi_206.Forme.SocieteAnonyme(UNIT),
+  SCA: Cgi_206.Forme.SocieteEnCommanditeParActions(UNIT),
+  SNC: Cgi_206.Forme.SocieteEnNomCollectif(UNIT),
+  SCS: Cgi_206.Forme.SocieteEnCommanditeSimple(UNIT),
+  SCI: Cgi_206.Forme.SocieteCivile(UNIT),
+}
+
+/** Liability to IS of a form without option (CGI art. 206, `Cgi_206.assujettissementImpotSocietes`); null when Kledg holds no version of the article on `asOf`. */
+function liabilityOf(asOf: string, forme: Cgi_206.Forme, soleNaturalPersonPartner: boolean): Cgi_206.Assujettissement['tag'] | null {
+  if (textInForce(Cgi_206, asOf) === null) return null
+  return Cgi_206.assujettissementImpotSocietes({
+    dateAppreciationIn: date(asOf),
+    formeIn: forme,
+    optionImpotSurLesSocietesIn: false,
+    optionSocietesDePersonnesIn: false,
+    associeUniquePersonnePhysiqueIn: soleNaturalPersonPartner,
+    activiteDesArticles34Et35In: false,
+  }).assujettissement.tag
 }
 
 const SET_REGIME_HINT = 'Renseignez le régime d’imposition des bénéfices dans Informations de la société, Régimes fiscaux.'
@@ -134,13 +149,13 @@ export function profitTaxationOf(input: ProfitTaxationInput): ProfitTaxation {
     }
   }
   const soleNaturalPersonPartner = singleMember && only?.type === 'PHYSICAL'
-  // Liable to IS by law, or not, from the legal form (corporateTaxLiability of @kledg/law, CGI art. 206)
+  // Liable to IS by law, or not, from the legal form (Cgi_206.assujettissementImpotSocietes of @kledg/law, CGI art. 206)
   const asOf = input.asOf ?? new Date().toISOString().slice(0, 10)
-  const law = corporateTaxLiability({ asOf, form: taxForm, soleNaturalPersonPartner })
-  if (!law.applicable) {
+  const liability = liabilityOf(asOf, taxForm, soleNaturalPersonPartner)
+  if (liability === null) {
     return { taxation: 'unknown', micro: false, basis: 'none', explanation: `Kledg ne connaît pas la rédaction de l’article 206 du CGI en vigueur le ${asOf}. ${SET_REGIME_HINT}` }
   }
-  if (law.liability === 'limitedPartnersShare') {
+  if (liability === 'PartDesCommanditaires') {
     return {
       taxation: 'unknown',
       micro: false,
@@ -148,7 +163,7 @@ export function profitTaxationOf(input: ProfitTaxationInput): ProfitTaxation {
       explanation: `${form} : la part des bénéfices des commandités est imposée à l’impôt sur le revenu (CGI, art. 8), celle des commanditaires à l’impôt sur les sociétés, même sans option (CGI, art. 206, 4). ${SET_REGIME_HINT}`,
     }
   }
-  if (law.liability === 'none') {
+  if (liability === 'NonPassible') {
     return {
       taxation: 'IR',
       micro: false,
@@ -174,10 +189,10 @@ export function profitTaxationOf(input: ProfitTaxationInput): ProfitTaxation {
 
 /**
  * Why the micro regime (CGI art. 50-0 for the BIC, 102 ter for the BNC) is
- * refused for a company, null when it may apply: @kledg/law `microExclusion`
+ * refused for a company, null when it may apply: @kledg/law `Cgi_50_0.exclusionMicro`
  * (art. 50-0, 2, c and d) with the company's facts. Its liability to IS by
  * law, and whether it is a société de personnes of art. 8, come from
- * `corporateTaxLiability` (art. 206) on the legal form and the associés
+ * `Cgi_206.assujettissementImpotSocietes` (art. 206) on the legal form and the associés
  * recorded. An EURL or SELARL whose recorded associé is a single natural
  * person (or none recorded yet) is read as run by that associé: Kledg does
  * not hold who the gérant is. EI and unknown legal form: accepted.
@@ -191,17 +206,18 @@ export function microRegimeRefusal(input: Pick<ProfitTaxationInput, 'legalType' 
   const [only, ...others] = input.shareholders
   const singleMemberSarl = SINGLE_MEMBER_SARL_FORMS.has(form)
   const soleNaturalPerson = singleMemberSarl && others.length === 0 && (!only || only.type === 'PHYSICAL')
-  const liability = corporateTaxLiability({ asOf, form: taxForm, soleNaturalPersonPartner: soleNaturalPerson })
-  const law = liability.applicable
-    ? microExclusion({
-        asOf,
-        partnership: liability.liability !== 'byLaw',
-        singleMemberSarlRunByItsOwner: soleNaturalPerson,
-        subjectToCorporateTax: liability.liability === 'byLaw' || liability.liability === 'limitedPartnersShare',
-      })
-    : null
-  if (!law || !law.applicable) return `Kledg ne connaît pas la rédaction de l’article 50-0 du CGI en vigueur le ${asOf} : il ne peut pas dire si le régime micro-entreprise est ouvert à cette société.`
-  if (!law.excluded) return null
+  const liability = liabilityOf(asOf, taxForm, soleNaturalPerson)
+  const law =
+    liability !== null && textInForce(Cgi_50_0, asOf)
+      ? Cgi_50_0.exclusionMicro({
+          dateAppreciationIn: date(asOf),
+          societeDePersonnesIn: liability !== 'DePleinDroit',
+          sarlAssocieUniqueDirigeantIn: soleNaturalPerson,
+          passibleImpotSurLesSocietesIn: liability === 'DePleinDroit' || liability === 'PartDesCommanditaires',
+        })
+      : null
+  if (!law) return `Kledg ne connaît pas la rédaction de l’article 50-0 du CGI en vigueur le ${asOf} : il ne peut pas dire si le régime micro-entreprise est ouvert à cette société.`
+  if (!law.exclue) return null
   if (singleMemberSarl) {
     return `Le régime micro-entreprise n’est ouvert à une ${form} que si son associé unique est une personne physique qui la dirige (CGI, art. 50-0, 2, c) : les associés enregistrés ne le permettent pas.`
   }

@@ -35,7 +35,7 @@
  * - the delivery date (the day the goods were delivered or the service
  *   performed) is optional; a sales invoice carries it as a mention when it
  *   differs from the invoice date (CGI ann. II art. 242 nonies A, I, 10°,
- *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000050811276:
+ *   `Cgian2_242_nonies_a`:
  *   deliveryMention), and it dates the self-assessed VAT of a reverse
  *   charged purchase (reverse-charge.ts);
  * - a deposit invoice (type 386) never carries the reverse charge of an
@@ -43,7 +43,10 @@
  *   due (CGI art. 269, 2, d, second paragraph).
  */
 
-import { invoiceVatTotals, purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
+import { date, optional, UNIT } from '@kledg/law/valeurs'
+import * as Pcg_1214_40 from '@kledg/law/Pcg_1214_40'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
 import { vatAccount } from './law-accounts'
 import { Prisma, type InvoiceDirection, type InvoiceOrigin } from '@prisma/client'
 import { z } from 'zod'
@@ -66,7 +69,8 @@ import { assertOutsideRunningSeries, loadNumberingSettings, lockInvoiceNumbers, 
 import { VAT_EXEMPTION_CODES, invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
 import { zeroRatedMention, zeroRatedOperationsOf } from './zero-rated'
 import { isFrenchVatRateOn, vatRateTerritoryWarning, vatTerritoryOf } from './vat-rates'
-import { foreignVatNote, isEuVatRate, isForeignVatCountry } from './foreign-vat'
+import { foreignVatNote, isEuVatRate, foreignVatCountriesOn } from './foreign-vat'
+import { natureOfLines } from './oss'
 import { intraEuDueDayOfMonth, REVERSE_CHARGE_KINDS, reverseChargeDefaultRateBp, reverseChargeNote, reverseChargeVatCents } from './reverse-charge'
 import { DEPOSIT_INVOICE_TYPE } from './posting-plan'
 import { ossThresholdOn } from './oss-threshold.service'
@@ -171,7 +175,6 @@ const invoiceFields = {
   foreignVatCountry: z
     .string({ error: 'État membre invalide' })
     .regex(/^[A-Z]{2}$/, { error: 'État membre invalide' })
-    .refine(isForeignVatCountry, { error: 'Choisissez un autre État de l’Union européenne que la France.' })
     .nullish(),
 }
 
@@ -224,12 +227,17 @@ function reverseChargeData(
 /**
  * The member state whose VAT a purchase bears (foreign-vat.ts), stored in
  * Invoice.vatCountry: a purchase only, not reverse charged, not a deposit
- * invoice. A sale keeps the column the one-stop shop import sets.
+ * invoice, of a member state on the day of the invoice. A sale keeps the
+ * column the one-stop shop import sets.
  */
-function foreignVatData(direction: InvoiceDirection, input: { reverseCharge?: string | null; typeCode?: string }, country: string | null): { vatCountry: string | null } {
+function foreignVatData(direction: InvoiceDirection, input: { reverseCharge?: string | null; typeCode?: string; issueDate: string; lines: ReadonlyArray<{ nature: string }> }, country: string | null): { vatCountry: string | null } {
   if (!country) return { vatCountry: null }
   if (direction !== 'PURCHASE') throw new ValidationError('Seule une facture d’achat porte la TVA d’un autre État membre à se faire rembourser.')
-  if (!isForeignVatCountry(country)) throw new ValidationError('Choisissez un autre État de l’Union européenne que la France.')
+  // A member state on the day of the invoice for the nature of its lines (isVatMemberState, natureOfLines: Northern Ireland for goods only); none before the first version of TUE art. 52 held
+  if (!foreignVatCountriesOn(input.issueDate, natureOfLines(input.lines)).includes(country)) {
+    const goodsOnly = foreignVatCountriesOn(input.issueDate, 'GOODS').includes(country)
+    throw new ValidationError(goodsOnly ? 'La TVA d’Irlande du Nord ne se demande que sur des biens\u00a0: passez toutes les lignes en biens, ou choisissez un autre État de l’Union européenne.' : 'Choisissez un autre État de l’Union européenne que la France.')
+  }
   if (input.reverseCharge) throw new ValidationError('Une facture portant la TVA d’un autre État membre n’est pas en autoliquidation : retirez l’une des deux.')
   if (input.typeCode === DEPOSIT_INVOICE_TYPE) throw new ValidationError('Kledg ne comptabilise pas une facture d’acompte portant la TVA d’un autre État membre.')
   return { vatCountry: country }
@@ -252,17 +260,18 @@ function deliveryDay(issueDay: string, typed: string | null | undefined): string
 
 /**
  * The mention of a sales invoice whose delivery date differs from its date
- * (CGI ann. II art. 242 nonies A, I, 10°, operationDateRequired of
- * @kledg/law invoiceVatTotals: the date of the delivery, of the service or
+ * (CGI ann. II art. 242 nonies A, I, 10°, dateOperationAMentionner of
+ * @kledg/law Cgian2_242_nonies_a.mentionsDeLaFacture: the date of the delivery, of the service or
  * of the deposit, when it is determined and differs from the issue date).
  * Null: no date, or the invoice date. Throws for an issue date before the
  * first wording @kledg/law holds.
  */
 export function deliveryMention(input: { typeCode: string; issueDay: string; deliveryDay: string | null }): string | null {
   if (!input.deliveryDay) return null
-  const law = invoiceVatTotals({ issueDate: input.issueDay, lines: [], operationDate: input.deliveryDay })
-  if (!law.applicable) throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${formatIsoDateFr(input.issueDay)}.`)
-  if (!law.operationDateRequired) return null
+  const dateAppreciationIn = date(input.issueDay)
+  if (Cgian2_242_nonies_a.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${formatIsoDateFr(input.issueDay)}.`)
+  const law = Cgian2_242_nonies_a.mentionsDeLaFacture({ dateAppreciationIn, lignesIn: [], dateOperationDetermineeIn: true, dateOperationIn: date(input.deliveryDay) })
+  if (!law.dateOperationAMentionner) return null
   return input.typeCode === DEPOSIT_INVOICE_TYPE
     ? `Date de versement de l’acompte : ${formatIsoDateFr(input.deliveryDay)}`
     : `Date de livraison ou de fin d’exécution de la prestation : ${formatIsoDateFr(input.deliveryDay)}`
@@ -273,11 +282,12 @@ export function deliveryMention(input: { typeCode: string; issueDay: string; del
  * VAT is due, and what is left to do by hand on the final invoice.
  */
 export function depositInvoiceNote(direction: InvoiceDirection, day: string): string {
-  const advances = purchaseInvoiceAccounts('goodsOrServices').advancesPaid
-  const received = salesInvoiceAccounts().advancesReceived
-  const collected = vatAccount('collected').root
-  const tangible = purchaseInvoiceAccounts('tangibleAsset').advancesAtYearEnd
-  const intangible = purchaseInvoiceAccounts('intangibleAsset').advancesAtYearEnd
+  // PCG art. 1214-40 and 1214-41 (Pcg_1214_40.factureDAchat, Pcg_1214_41.factureDeVente)
+  const advances = { number: String(Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees) }
+  const received = { number: String(Pcg_1214_41.factureDeVente({}).compteDesAvancesRecues) }
+  const collected = vatAccount('Collectee').root
+  const tangible = { number: optional(Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.ImmobilisationCorporelle(UNIT) }).compteDesAvancesEnFinDExercice) }
+  const intangible = { number: optional(Pcg_1214_40.factureDAchat({ natureIn: Pcg_1214_40.NatureDeLAchat.ImmobilisationIncorporelle(UNIT) }).compteDesAvancesEnFinDExercice) }
   const due = `la TVA d’un acompte sur une livraison de biens est exigible à son encaissement (${vatCitation('goodsDue', day)}), comme celle d’un acompte sur une prestation`
   return direction === 'SALE'
     ? `Facture d’acompte : l’acompte est comptabilisé au compte ${received.number} (avances et acomptes reçus), pas en produits ; ${due}. Kledg la passe au compte ${collected} quand le règlement est enregistré. Sur la facture définitive, déduisez l’acompte : Kledg ne le fait pas, passez une écriture qui solde le compte ${received.number} et reprend la TVA déjà collectée sur l’acompte.`
@@ -584,7 +594,7 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
   const zeroRatedBuyer =
     sale && row.lines.some((l) => l.vatRateBp === 0 && !l.vatExemption) ? await db.tiers.findFirst({ where: { id: row.tiers.id, companyId }, select: { vatNumber: true, address: { select: { country: true } } } }) : null
   const zeroRatedMentions = zeroRatedBuyer
-    ? zeroRatedOperationsOf({ lines: row.lines, tiers: { vatNumber: row.buyerVatNumber ?? zeroRatedBuyer.vatNumber, address: zeroRatedBuyer.address } }).flatMap((operation) => zeroRatedMention(operation, day) ?? [])
+    ? zeroRatedOperationsOf({ lines: row.lines, tiers: { vatNumber: row.buyerVatNumber ?? zeroRatedBuyer.vatNumber, address: zeroRatedBuyer.address } }, day).flatMap((operation) => zeroRatedMention(operation, day) ?? [])
     : []
   const foreignSupplier =
     withholdingInvoice !== null && establishedAbroad(supplierCountryOf({ country: withholdingInvoice.tiers.address?.country, vatNumber: withholdingInvoice.sellerVatNumber ?? withholdingInvoice.tiers.vatNumber }))
@@ -690,7 +700,7 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
     })),
     /** Mentions the invoice carries for its exempt lines (CGI ann. II art. 242 nonies A, I, 12°). */
     vatExemptionMentions: row.direction === 'SALE' ? invoiceExemptionMentions(row.lines, companyMention, day) : [],
-    /** The reference of the exemption of an intra-Community supply or an export the invoice carries (12°, exemptionReference of @kledg/law). */
+    /** The reference of the exemption of an intra-Community supply or an export the invoice carries (12°, Cgian2_242_nonies_a.referenceDeLExoneration of @kledg/law). */
     zeroRatedMentions,
     vatBreakdown: row.vatBreakdown.map((b) => ({ vatRateBp: b.vatRateBp, baseCents: cents(b.baseAmount), vatCents: cents(b.vatAmount) })),
     payments: row.payments.map((p) => ({

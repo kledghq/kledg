@@ -6,8 +6,9 @@
  * report, and whether the annexe carries the table of subsidiaries and
  * participations.
  *
- * The fractions and the outcome are the rule of @kledg/law
- * `participationsDisclosure`, named import. Kledg gives it the stakes it
+ * The fractions and the outcome are the Catala of @kledg/law, module
+ * subpaths: `Ccom_l233_6.priseDeParticipation`, `Ccom_l233_13.detenteur`,
+ * `Ccom_l233_15.tableau`. Kledg gives it the stakes it
  * holds: those entered on the approval form with the share at the opening
  * and the closing (stakes.ts), and the holdings at the closing of the
  * register of the group, of the participations of a holding and of the
@@ -17,8 +18,35 @@
  * the closing, read as unchanged during the year). Pure and client-safe.
  */
 
-import { participationsDisclosure, type HolderThreshold, type LawSource, type StakeThreshold } from '@kledg/law'
+import * as Ccom_l233_6 from '@kledg/law/Ccom_l233_6'
+import * as Ccom_l233_13 from '@kledg/law/Ccom_l233_13'
+import * as Ccom_l233_15 from '@kledg/law/Ccom_l233_15'
+import { date } from '@kledg/law/valeurs'
+import { bpRate } from '@/lib/law/numbers'
+import { textSource, type TextSource } from '@/lib/law/text-source'
 import { basisPointsOf } from './stakes'
+
+/** Highest fraction of L233-6 the share held at the closing exceeds. */
+export type StakeThreshold = 'none' | 'twentieth' | 'tenth' | 'fifth' | 'third' | 'half'
+
+/** Highest fraction of L233-13 a holder exceeds. */
+export type HolderThreshold = 'none' | 'twentieth' | 'tenth' | 'three-twentieths' | 'fifth' | 'quarter' | 'third' | 'half' | 'two-thirds' | 'eighteen-twentieths' | 'nineteen-twentieths'
+
+const STAKE_THRESHOLD: Record<Ccom_l233_6.Seuil['tag'], StakeThreshold> = { AucunSeuil: 'none', Vingtieme: 'twentieth', Dixieme: 'tenth', Cinquieme: 'fifth', Tiers: 'third', Moitie: 'half' }
+
+const HOLDER_THRESHOLD: Record<Ccom_l233_13.Seuil['tag'], HolderThreshold> = {
+  AucunSeuil: 'none',
+  Vingtieme: 'twentieth',
+  Dixieme: 'tenth',
+  TroisVingtiemes: 'three-twentieths',
+  Cinquieme: 'fifth',
+  Quart: 'quarter',
+  Tiers: 'third',
+  Moitie: 'half',
+  DeuxTiers: 'two-thirds',
+  DixHuitVingtiemes: 'eighteen-twentieths',
+  DixNeufVingtiemes: 'nineteen-twentieths',
+}
 
 export interface DisclosureStake {
   name: string
@@ -36,10 +64,10 @@ export interface DisclosureHolder {
 
 export interface ParticipationsDisclosureView {
   stakesToMention: Array<{ name: string; thresholdExceeded: StakeThreshold; controlTaken: boolean }>
-  holdersToMention: Array<{ name: string; thresholdExceeded: HolderThreshold; changedDuringYear: boolean; mention: string }>
+  holdersToMention: Array<{ name: string; thresholdExceeded: HolderThreshold; changedDuringYear: boolean; controlledCompanyShareMentioned: boolean; mention: string }>
   /** Null when the library holds no version of L233-15 on the closing day. */
   annexTableRequired: boolean | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const HOLDER_FRACTIONS: Record<Exclude<HolderThreshold, 'none'>, string> = {
@@ -78,20 +106,56 @@ export function disclosureHolders(holders: ReadonlyArray<{ name: string; shares:
   })
 }
 
-/** The disclosures of the exercice closed on `asOf`, or null when @kledg/law holds no version of the articles that day. */
+/** The disclosures of the exercice closed on `asOf` (`Ccom_l233_6.participationsDeLExercice`: L233-6 al. 1, L233-15, L233-13), or null when @kledg/law holds no version of L233-6 that day. Kledg names each result after the stake or holder of the same rank. */
 export function participationsDisclosureOf(input: { asOf: string; stakes: DisclosureStake[]; holders: DisclosureHolder[] }): ParticipationsDisclosureView | null {
-  const law = participationsDisclosure({ asOf: input.asOf, stakes: input.stakes, holders: input.holders })
-  if (!law.applicable) return null
-  return {
-    stakesToMention: law.stakesToMention,
-    holdersToMention: law.holdersToMention.map((h) => ({
-      ...h,
-      mention:
-        h.thresholdExceeded === 'none'
-          ? `${h.name}\u00a0: position modifiée au cours de l’exercice.`
-          : `${h.name} détient plus ${HOLDER_FRACTIONS[h.thresholdExceeded]} du capital social ou des droits de vote${h.changedDuringYear ? '\u00a0; sa position a changé au cours de l’exercice' : ''}.`,
+  const law = Ccom_l233_6.participationsDeLExercice({
+    dateAppreciationIn: date(input.asOf),
+    participationsIn: input.stakes.map((s) => ({
+      fractionALOuverture: bpRate(s.openingBasisPoints, 'openingBasisPoints'),
+      fractionALaCloture: bpRate(s.closingBasisPoints, 'closingBasisPoints'),
+      siegeEnFrance: s.seatInFrance,
+      controlePris: s.controlTaken ?? false,
     })),
-    annexTableRequired: law.annexTableRequired,
-    sources: law.sources,
+    detenteursIn: input.holders.map((h) => ({
+      fractionALOuverture: bpRate(h.openingBasisPoints, 'openingBasisPoints'),
+      fractionALaCloture: bpRate(h.closingBasisPoints, 'closingBasisPoints'),
+    })),
+  })
+  if (!law.applicable) return null
+  const sources: TextSource[] = []
+  const cite = (label: string, module: Parameters<typeof textSource>[1]) => {
+    const s = textSource(label, module, input.asOf)
+    if (s) sources.push(s)
   }
+  cite('Code de commerce, art. L233-6', Ccom_l233_6)
+  const stakesToMention: ParticipationsDisclosureView['stakesToMention'] = []
+  law.prisesDeParticipation.forEach((r, i) => {
+    const s = input.stakes[i]
+    if (r.mentionRequise) stakesToMention.push({ name: s.name, thresholdExceeded: STAKE_THRESHOLD[r.seuilDepasse.tag], controlTaken: s.controlTaken ?? false })
+  })
+  let annexTableRequired: boolean | null = null
+  if (law.tableauApplicable) {
+    annexTableRequired = law.tableauRequis
+    cite('Code de commerce, art. L233-15', Ccom_l233_15)
+  }
+  const holdersToMention: ParticipationsDisclosureView['holdersToMention'] = []
+  if (law.detenteursApplicable) {
+    for (const [i, r] of law.detentions.entries()) {
+      const h = input.holders[i]
+      if (!(r.identiteMentionnee || r.modification || r.partDeLaSocieteControleeMentionnee)) continue
+      const thresholdExceeded = HOLDER_THRESHOLD[r.seuilDepasse.tag]
+      holdersToMention.push({
+        name: h.name,
+        thresholdExceeded,
+        changedDuringYear: r.modification,
+        controlledCompanyShareMentioned: r.partDeLaSocieteControleeMentionnee,
+        mention:
+          thresholdExceeded === 'none'
+            ? `${h.name}\u00a0: position modifiée au cours de l’exercice.`
+            : `${h.name} détient plus ${HOLDER_FRACTIONS[thresholdExceeded]} du capital social ou des droits de vote${r.modification ? '\u00a0; sa position a changé au cours de l’exercice' : ''}.`,
+      })
+    }
+    if (input.holders.length > 0) cite('Code de commerce, art. L233-13', Ccom_l233_13)
+  }
+  return { stakesToMention, holdersToMention, annexTableRequired, sources }
 }

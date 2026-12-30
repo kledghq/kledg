@@ -15,18 +15,21 @@
  */
 
 import { z } from 'zod'
-import { otherTaxAccounts } from '@kledg/law'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { prisma } from '@/lib/prisma'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatLawDay, formatPercent, lawToday } from '@/lib/utils/law-format'
 
-/** The first day of CGI art. 231 A (@kledg/law `payrollTaxVatGroupExemption` inForceFrom, read on today's version), formatted. */
+/** The first day of CGI art. 231 A (@kledg/law `Cgi_231_a.exonerationMembre` premierJour, read on today's version), formatted. */
 function vatGroupExemptionFrom(): string {
-  const law = payrollTaxVatGroupExemption({ asOf: lawToday(), liableOnItsOwn: false, deductibleTurnoverCents: 0, taxableTurnoverCents: 0 })
-  return law.applicable ? formatLawDay(law.inForceFrom) : 'son entrée en vigueur'
+  if (!textInForce(Cgi_231_a, lawToday())) return 'son entrée en vigueur'
+  return formatLawDay(isoDate(Cgi_231_a.exonerationMembre({ dateAppreciationIn: date(lawToday()), redevableHorsAssujettiUniqueIn: false, chiffreAffairesOuvrantDroitADeductionIn: money(0), chiffreAffairesImposableIn: money(0) }).premierJour))
 }
-import { payAccount, payrollTaxVatGroupExemption, payrollTaxVatGroupShare } from '@kledg/law'
+import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
+import * as Pcg_1221_64 from '@kledg/law/Pcg_1221_64'
+import { date, isoDate, money, textInForce, UNIT } from '@kledg/law/valeurs'
+import { percentOf4 } from '@/lib/law/numbers'
 import { deductionModeOn, taxationOf } from '@/lib/vat-deduction/coefficient'
 import { parsePayrollTaxData, type PayrollTaxComputed, type PayrollTaxData } from './schemas'
 import {
@@ -88,7 +91,7 @@ export interface PayrollTaxView {
   vatGroup: { deductibleSharePercent: number | null; applies: boolean; exempt: boolean } | null
   computation: PayrollTaxComputation | null
   /**
-   * Distinct sectors (BOI-TPS-TS-20-30 § 190, @kledg/law payrollTaxSectorBase): the rapport of each sector from its
+   * Distinct sectors (BOI-TPS-TS-20-30 § 190, @kledg/law Cgi_231.assietteParSecteurs): the rapport of each sector from its
    * receipts (exact and truncated), the pay of its staff and its base; `applied` false when the doctrine is not held
    * for the year (the general rapport then applies to all the pay). Null: one sector.
    */
@@ -124,9 +127,9 @@ const day = (value: Date) => calendarDayOf(value) as string
 const utc = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
 
-/** The pay accounts (PCG art. 1221-64, @kledg/law `payAccount`): 641 for the staff, 644 for the exploitant of a sole trader. */
-const STAFF_PAY_ACCOUNT = payAccount({ soleTrader: false, exploitantWork: false }).account.number
-const EXPLOITANT_PAY_ACCOUNT = payAccount({ soleTrader: true, exploitantWork: true, useAccount644: true }).account.number
+/** The pay accounts (PCG art. 1221-64, @kledg/law `Pcg_1221_64.remuneration`): 641 for the staff, 644 for the exploitant of a sole trader. */
+const STAFF_PAY_ACCOUNT = String(Pcg_1221_64.remuneration({ entrepriseIndividuelleIn: false, travailDeLExploitantIn: false, choixDuCompte644In: false }).compte)
+const EXPLOITANT_PAY_ACCOUNT = String(Pcg_1221_64.remuneration({ entrepriseIndividuelleIn: true, travailDeLExploitantIn: true, choixDuCompte644In: true }).compte)
 
 async function salariesOf(companyId: string, year: number): Promise<number> {
   const staffPrefix = `${STAFF_PAY_ACCOUNT}%`
@@ -144,7 +147,8 @@ async function salariesOf(companyId: string, year: number): Promise<number> {
 }
 
 // PCG art. 1214-44 and the list of accounts: the taxe sur les salaires is charged to 6311, credited to 447.
-const PAYROLL_TAX_ACCOUNTS = otherTaxAccounts('payrollTax')
+const PAYROLL_TAX = Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.TaxeSurLesSalaires(UNIT) })
+const PAYROLL_TAX_ACCOUNTS = { charge: String(PAYROLL_TAX.compteDeCharge), credit: String(PAYROLL_TAX.compteCredite) }
 /** A payment that names a relevé of the taxe sur les salaires, and not the annual return and balance (2502). */
 const NAMES_RELEVE = /taxe sur les salaires|\b2501\b|\bTS\b/i
 const NAMES_BALANCE = /2502|solde|annuel/i
@@ -163,7 +167,7 @@ export async function payrollTaxInstalmentsPaidOf(companyId: string, year: numbe
   const lines = await prisma.entryLine.findMany({
     where: {
       debit: { gt: 0 },
-      account: { companyId, OR: [{ code: { startsWith: PAYROLL_TAX_ACCOUNTS.charge.number } }, { code: { startsWith: PAYROLL_TAX_ACCOUNTS.credit.number } }] },
+      account: { companyId, OR: [{ code: { startsWith: PAYROLL_TAX_ACCOUNTS.charge } }, { code: { startsWith: PAYROLL_TAX_ACCOUNTS.credit } }] },
       accountingEntry: {
         companyId,
         status: 'validated',
@@ -215,12 +219,12 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData, emp
   // created this year, or books kept elsewhere) proves nothing about its turnover.
   const receipts = booksOfYearBefore > 0 ? receiptsOf(revenue.accounts, `${year - 1}-12-31`) : null
   const reference = { year: year - 1, nonDeductibleCents: nonDeductible, totalCents: total, toClassifyCents: revenue.toClassifyCents, receipts }
-  const fromBooks = appliedRatio(nonDeductible, total)
+  const fromBooks = appliedRatio(nonDeductible, total, `${year}-12-31`)
   let ratio: PayrollTaxView['ratio']
   let liability: Liability
   if (receipts ? withinFranchiseCeilings(year, receipts) : mode === 'franchise') {
     // Art. 231, 1, second alinéa: the turnover of the year before within the VAT franchise ceilings (art. 293 B,
-    // CIBS L233-9 from 2027, @kledg/law franchiseEligibility), whether or not the company applies the franchise:
+    // CIBS L233-9 from 2027, @kledg/law Cibs_l233_3.entrepriseFranchisee, Cibs_l233_21.operationFranchisee, Cgi_293_b.entrepriseFranchisee), whether or not the company applies the franchise:
     // not liable. The books of that year decide; without them, a company that records the franchise regime at
     // its end is taken as within the ceilings (Kledg's assumption: the franchise goes on up to the higher
     // ceilings of 293 B, so it does not prove the turnover under the ceilings of art. 231).
@@ -229,7 +233,7 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData, emp
   } else if (data.ratioPercent !== null) {
     // Entered with its decimals: 10,4 % is above 10 %, liable (CGI art. 231, 1), whatever the rapport's rounding
     const basisPoints = Math.round(data.ratioPercent * 100)
-    ratio = { source: 'entered', ...appliedRatio(basisPoints, 10_000)! }
+    ratio = { source: 'entered', ...appliedRatio(basisPoints, 10_000, `${year}-12-31`)! }
     liability = liabilityOf(isLiable(year, basisPoints, 10_000))
   } else if (fromBooks) {
     ratio = { source: 'books', ...fromBooks }
@@ -385,9 +389,8 @@ export async function buildPayrollTax(
   }
   if (core.vatGroup) {
     const share = core.vatGroup.deductibleSharePercent === null ? 'non renseignée' : `${core.vatGroup.deductibleSharePercent}\u00a0%`
-    // CGI art. 231 A (@kledg/law `payrollTaxVatGroupShare`): the least deductible share of the group's turnover
-    const groupShareLaw = payrollTaxVatGroupShare({ asOf: `${year}-12-31` })
-    const groupShareMin = groupShareLaw.applicable ? formatPercent(groupShareLaw.deductibleShareMinPercent) : 'la part légale'
+    // CGI art. 231 A (@kledg/law `Cgi_231_a.exonerationMembre` partMinimale): the least deductible share of the group's turnover
+    const groupShareMin = textInForce(Cgi_231_a, `${year}-12-31`) ? formatPercent(percentOf4(Cgi_231_a.exonerationMembre({ dateAppreciationIn: date(`${year}-12-31`), redevableHorsAssujettiUniqueIn: false, chiffreAffairesOuvrantDroitADeductionIn: money(0), chiffreAffairesImposableIn: money(0) }).partMinimale)) : 'la part légale'
     if (core.liability === 'group-exempt') {
       hints.push(`Membre d’un assujetti unique\u00a0: la société ne serait pas redevable seule et ${share} du chiffre d’affaires imposable du groupe en ${year - 1} ouvre droit à déduction (${groupShareMin} au moins). Les rémunérations ${year} sont exonérées (CGI, art. 231 A).`)
     } else if (core.memberOwnRatio) {

@@ -16,7 +16,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { EmptyState, Field, HelpTip } from '@/components/shared'
 import { commonVatRatesBp, formatVatRate } from '@/lib/invoices/amounts'
-import { vatRates } from '@kledg/law'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, UNIT } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 import {
   ALLOCATION_KEY_LABELS,
@@ -34,6 +35,7 @@ import {
   type ManagementFeePricing,
 } from '@/lib/management-fees/rules'
 import { request, type ConventionView, type SubsidiaryCandidate } from './api'
+import { bpCut } from '@/lib/law/numbers'
 
 interface PartyForm {
   subsidiaryId: string
@@ -81,10 +83,10 @@ function initialState(convention?: ConventionView): FormState {
       excludedPrefixes: DEFAULT_EXCLUDED_PREFIXES.map((e) => e.prefix).join(', '),
       fixedAmountCents: null,
       allocationKey: 'EQUAL',
-      // The normal rate of mainland France today (vatRates of @kledg/law); empty, to choose, when no rule is held
+      // The normal rate of mainland France today (CGI art. 278; CIBS art. L213-151 from 2027); empty, to choose, when no rule is held
       vatRateBp: (() => {
-        const rates = vatRates({ asOf: lawToday(), territory: 'mainland' })
-        return rates.applicable ? String(rates.normalBp) : ''
+        const bp = normalRateBp(lawToday())
+        return bp === null ? '' : String(bp)
       })(),
       revenueAccountCode: DEFAULT_REVENUE_ACCOUNT,
       expenseAccountCode: DEFAULT_EXPENSE_ACCOUNT,
@@ -117,6 +119,14 @@ function initialState(convention?: ConventionView): FormState {
       endDate: s.endDate ?? '',
     })),
   }
+}
+
+/** The normal VAT rate of mainland France on `day`, basis points; null on a day no rule is held for. */
+function normalRateBp(day: string): number | null {
+  const d = date(day)
+  const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
+  const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
+  return rate === null ? null : bpCut(rate)
 }
 
 /** Creates or edits a convention of the holding. */

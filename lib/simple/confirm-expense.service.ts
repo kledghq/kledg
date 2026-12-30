@@ -56,7 +56,9 @@
  */
 
 import { z } from 'zod'
-import { franchiseEligibility } from '@kledg/law'
+import * as Cibs_l233_3 from '@kledg/law/Cibs_l233_3'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { UNIT, absent, date, money } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { calendarDay } from '@/lib/api/zod-fields'
 import { AccountingError } from '@/lib/accounting/errors'
@@ -202,7 +204,7 @@ const SERVICE_DAY_BOUNDS = { before: -3653, after: 366 } as const
  * entry can be written on it (an open fiscal year, a period not locked).
  */
 async function vatDueTarget(companyId: string, serviceDay: string | null, paymentDay: string): Promise<{ day: string; fiscalYearId: string; year: number } | null> {
-  // Due when the service is performed (vatDueRule of @kledg/law, through selfAssessedVatDueDay)
+  // Due when the service is performed (Cgi_269.exigibilite, Cibs_l214_2.exigibiliteLivraison, Cibs_l214_6.exigibilitePrestation of @kledg/law, through selfAssessedVatDueDay)
   const dueDay = earlierVatDueDay(selfAssessedVatDueDay({ kind: 'FOREIGN_SERVICES', invoiceDay: paymentDay, supplyDay: serviceDay }), paymentDay)
   if (!dueDay) return null
   const years = await prisma.fiscalYear.findMany({ where: { companyId }, select: GUARDED_FISCAL_YEAR_SELECT, orderBy: { startDate: 'asc' } })
@@ -234,18 +236,19 @@ async function deductionFor(companyId: string, day: string): Promise<VatDeductio
 
 /**
  * Whether a company under the franchise en base collects no VAT on `day`:
- * @kledg/law `franchiseEligibility` (`vatPaymentWaived`: the « dispense du
- * paiement de la taxe » of CGI art. 293 B until 2026, the exonération
- * dérogatoire of CIBS art. L233-21 from 2027). The ceilings are checked
- * elsewhere (lib/vat-returns/franchise.ts), so no turnover is passed here.
+ * the « dispense du paiement de la taxe » of CGI art. 293 B until 2026
+ * , the exonération dérogatoire of CIBS art. L233-21 from 2027
+ * (`Ordonnance_2025_1247_49.franchise`). The ceilings are checked elsewhere
+ * (lib/vat-returns/franchise.ts), so no turnover is passed here.
  */
 function franchiseCollectsNoVat(day: string): boolean {
-  const law = franchiseEligibility({ asOf: day, activity: 'general', previousYear: NO_TURNOVER, currentYear: NO_TURNOVER })
-  // LAW-MISSING: CGI art. 293 B before 1 March 2025 (franchiseEligibility holds the versions from then): the franchise collects no VAT
-  return law.applicable ? law.vatPaymentWaived : true
+  const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
+  const facts = { dateAppreciationIn: date(day), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, chiffreAffairesPenultiemeAnneeIn: none, activiteOcculteIn: false, outreMerIn: false, debutActiviteIn: absent }
+  const r = Ordonnance_2025_1247_49.franchise({ ...facts, activiteIn: Cibs_l233_3.Activite.Generale(UNIT) })
+  // LAW-MISSING: CGI art. 293 B before 2002-03-31: the versions in francs are not written (LEGI has none from 2002-01-01 to 2002-03-30); the franchise collects no VAT
+  if (r.code.tag === 'AucunCode') return true
+  return r.dispenseDuPaiement
 }
-
-const NO_TURNOVER = { allCents: 0, servicesCents: 0 }
 
 /** A category books the same way every time, so a rule can repeat it. */
 function canLearn(category: SimpleCategory, posting: Posting, franchise: boolean, day: string): boolean {

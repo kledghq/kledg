@@ -21,26 +21,36 @@ import { GRANT_ACCOUNT_CODES, GRANT_SPREADINGS } from '@/lib/investment-grants/s
 import { prepareYearEndEntries } from '@/lib/year-end/prepare-year-end-entries.service'
 import { setClosingRate } from '@/lib/year-end/set-closing-rate.service'
 import { CONVERSION_ACCOUNTS } from '@/lib/year-end/foreign-currency'
-import { currentChartDay } from '@/lib/accounting/pcg-labels'
+import { currentChartDay, pcgCitation, roleAccount } from '@/lib/accounting/pcg-labels'
 import { fromCents, parseCents } from '@/lib/utils/money'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { draftTool, type RegisterDraftTool } from './define'
-import { assetImpairment, conversionDifferenceAccount, depreciationAllowanceAccounts, impairmentMovement, investmentGrantTransfer, listedAccountFor, reversalAccounts, type AllowanceLevel } from '@kledg/law'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
+import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
+import * as Pcg_1221_68 from '@kledg/law/Pcg_1221_68'
+import * as Pcg_1222_78 from '@kledg/law/Pcg_1222_78'
+import * as Pcg_420_8 from '@kledg/law/Pcg_420_8'
+import { date, optional, UNIT } from '@kledg/law/valeurs'
 
 /** Accounts and articles the descriptions name, from the PCG in @kledg/law. */
-const LEVELS: AllowanceLevel[] = ['operating', 'financial', 'exceptional']
-const PROVISION_CHARGES = LEVELS.map((level) => depreciationAllowanceAccounts({ element: 'provision', level }).debit.number).join('/')
-const PROVISION_REVERSALS = LEVELS.map((level) => reversalAccounts({ element: 'provision', level }).credit.number).join('/')
-const CONVERSION_ASSET = conversionDifferenceAccount({ item: 'receivable', increase: false }).account?.number ?? ''
-const CONVERSION_LIABILITY = conversionDifferenceAccount({ item: 'receivable', increase: true }).account?.number ?? ''
-const articles = (sources: ReadonlyArray<{ label: string }>) => sources.map((source) => source.label).join(', ')
-const goodwillImpairmentRule = listedAccountFor('goodwillImpairment', currentChartDay())
+const LEVELS: Pcg_1212_28.Rubrique['tag'][] = ['Exploitation', 'Financiere', 'Exceptionnelle']
+const PROVISION_CHARGES = LEVELS.map((level) => String(Pcg_1221_68.dotation({ elementIn: Pcg_1221_68.Element.Provision(UNIT), rubriqueIn: Pcg_1212_28.Rubrique[level](UNIT) }).compteDebite)).join('/')
+const PROVISION_REVERSALS = LEVELS.map((level) => String(Pcg_1222_78.reprise({ elementIn: Pcg_1221_68.Element.Provision(UNIT), rubriqueIn: Pcg_1212_28.Rubrique[level](UNIT) }).compteCredite)).join('/')
+const conversionAccount = (increase: boolean) => optional(Pcg_420_8.ecartDeConversion({ elementIn: Pcg_420_8.ElementEnDevises.Creance(UNIT), augmentationIn: increase }).compte)?.toString() ?? ''
+const CONVERSION_ASSET = conversionAccount(false)
+const CONVERSION_LIABILITY = conversionAccount(true)
+const goodwillImpairmentRule = (() => {
+  const asOf = date(currentChartDay())
+  return roleAccount(Pcg_1121_1.compteDuRole({ dateAppreciationIn: asOf, roleIn: Pcg_1121_1.Role.DepreciationDuFondsCommercial(UNIT) }), () => Pcg2019_932_1.compteDuRole({ dateAppreciationIn: asOf, roleIn: Pcg2019_932_1.Role.DepreciationDuFondsCommercial(UNIT) }))
+})()
 /** The account of the impairments of goodwill in the list of the PCG of today (2907, PCG art. 214-19 and 1121-1). */
-const GOODWILL_IMPAIRMENT = goodwillImpairmentRule.applicable ? goodwillImpairmentRule.account.number : 'unknown to @kledg/law today'
+const GOODWILL_IMPAIRMENT = goodwillImpairmentRule?.number ?? 'unknown to @kledg/law today'
 const { provision: EXCHANGE_PROVISION, exchangeLoss: EXCHANGE_LOSS, exchangeGain: EXCHANGE_GAIN } = CONVERSION_ACCOUNTS
-const GOODWILL_NEVER_REVERSED = articles(impairmentMovement({ bookedCents: 0, requiredCents: 0, goodwill: true }).sources)
-const ASSET_IMPAIRMENT = articles(assetImpairment({ netBookValueBeforeImpairmentCents: 0, currentValueCents: 0, depreciable: true }).sources)
-const GRANT_TRANSFER = articles(investmentGrantTransfer({ amountCents: 0, asset: null, inalienabilityYears: null, yearsElapsed: 1 }).sources)
+// The articles of Pcg_214_19 (impairment of goodwill, never reversed), Pcg_214_17 (impairment of an asset) and Pcg_312_1 (transfer of a grant)
+const GOODWILL_NEVER_REVERSED = pcgCitation('214-19', 26).label
+const ASSET_IMPAIRMENT = pcgCitation('214-17', 25).label
+const GRANT_TRANSFER = pcgCitation('312-1', 32).label
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format AAAA-MM-JJ')
 const fiscalYearId = z.string().min(1, "L'exercice est requis").max(64).describe('Fiscal year id, from list_fiscal_years.')
@@ -65,7 +75,7 @@ const createProvisionTool = draftTool({
       .describe(`Allowance account, a subdivision of: ${PROVISION_CATEGORIES.map((c) => allowanceAccountsOf(c).join(' or ')).join(', ')} (PCG art. 1221-68).`),
     nature: z.enum(PROVISION_NATURES).optional().describe('OPERATING, FINANCIAL or EXCEPTIONAL; defaults to the usual nature of the account.'),
     taxDeductible: z.boolean().optional().describe('The conditions of CGI art. 39, 1, 5° are met (loss or charge precise and probable); defaults to true.'),
-    // LAW-MISSING: usual tax nature of a provision by account (1514 fines, 1521 retirement, 1516 losses on contracts), a Kledg mapping onto CGI art. 39, 1, 5° and 2 (provisionDeductibility takes the nature, not the account)
+    // PRODUCT: usual tax nature of a provision by account (1514 fines, 1521 retirement, 1516 losses on contracts), a Kledg mapping onto CGI art. 39, 1, 5° and 2 (provisionDeductibility takes the nature, not the account)
     taxNature: z.enum(PROVISION_TAX_NATURES).optional().describe('What the provision covers for its deductibility (CGI art. 39, 1, 5° and 2); defaults to the usual nature of the account (1514 fines, 1521 retirement, 1516 losses on contracts in progress).'),
     fixedAssetId: z.string().max(64).optional().describe('Fixed asset impaired (FIXED_ASSET only).'),
     customer: z.string().max(40).optional().describe('Customer auxiliary account (RECEIVABLE only), from list_doubtful_receivables.'),

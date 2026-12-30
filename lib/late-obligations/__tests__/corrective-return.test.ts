@@ -91,7 +91,7 @@ describe('assessCorrection', () => {
   it('a 1447-C: the fine of CGI 1729 B, none for a first error repaired, 15 € an omission with its minimum otherwise; the CFE claim of R*196-2', () => {
     const f = { ...CA3, deadlineId: 'cfe-1447c:2026', ruleId: 'cfe-1447c', filedCents: null, correctedCents: null, periodEnd: '2026-12-31', omissions: 3, rollCollectionDate: '2027-10-31' }
     const first = assessCorrection(f, TODAY)
-    expect(first).toMatchObject({ direction: 'no-duties', correctBy: { date: '2030-12-31', law: { text: 'LPF, art. L174 (version June-December 2026)' } }, claimBy: { date: '2028-12-31', law: { text: 'LPF, art. R*196-2' } } })
+    expect(first).toMatchObject({ direction: 'no-duties', correctBy: { date: '2030-12-31', law: { text: 'LPF, art. L174' } }, claimBy: { date: '2028-12-31', law: { text: 'LPF, art. R*196-2' } } })
     expect(amounts(first)).toEqual([['fine', 0]])
     expect(amounts(assessCorrection({ ...f, firstOffence: false }, TODAY))).toEqual([['fine', 6_000]])
   })

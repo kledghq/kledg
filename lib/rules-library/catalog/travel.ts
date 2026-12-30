@@ -11,10 +11,15 @@
  * template).
  */
 
-import { cateringVatRate, fuelVatDeduction, vatDeductionExclusion, type ExcludedExpense } from '@kledg/law'
+import * as Cgi_279 from '@kledg/law/Cgi_279'
+import * as Cgian2_206 from '@kledg/law/Cgian2_206'
+import * as Cibs_l221_38 from '@kledg/law/Cibs_l221_38'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, money, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
 import { DEBIT, frenchPercent, labelMatches, noVatLine, reducedVatLine, standardVatLine, TEMPLATE_VAT_ACCOUNTS, type RuleTemplate, type RuleTemplateLine, templateVatRates } from '../template'
 import { UBER_RIDES_PATTERN } from './label-patterns'
 import { SOURCES } from './sources'
+import { bpCut, percentCut } from '@/lib/law/numbers'
 
 const FUEL_STATIONS = labelMatches(
   '\\b(totalenergies (relais|access|station)|total (mkt|access|relais)|esso|shell|avia|agip|carburants?|station service)\\b',
@@ -22,38 +27,40 @@ const FUEL_STATIONS = labelMatches(
 )
 const FUEL_SAMPLES = { match: ['CB TOTAL MKT FR 12/03', 'TOTALENERGIES RELAIS A6', 'ESSO EXPRESS'], noMatch: ['PRLV SEPA TOTALENERGIES ELECTRICITE ET GAZ', 'TOTAL REMBOURSEMENT'] }
 
-/** Today's mainland rates (vatRates of @kledg/law, read when the catalogue loads): the fixed rates and the copy. */
+/** Today's mainland rates (templateVatRates, read when the catalogue loads): the fixed rates and the copy. */
 const RATES = templateVatRates()
 const NORMAL = frenchPercent(RATES.normal)
 const INTERMEDIATE = frenchPercent(RATES.intermediate)
 
+/** A Catala rate in basis points (0.1 is 1000). */
+
 /**
- * Rates of a meal served on the premises today (cateringVatRate of
- * @kledg/law: CGI art. 279, m; CIBS art. L213-262 from 2027): the food, and
- * the alcoholic drinks, with the article that sets them.
+ * Rates of a meal served on the premises today (CGI art. 279, m; CIBS art.
+ * L213-262 from 2027): the food, and the alcoholic drinks, with the article
+ * that sets them.
  */
 const RESTAURANT = (() => {
   const asOf = new Date().toISOString().slice(0, 10)
-  const [food, alcohol] = [false, true].map((alcoholicDrink) => {
-    const rule = cateringVatRate({ asOf, sale: 'on_premises', alcoholicDrink })
-    if (!rule.applicable) throw new Error(`Kledg ne connaît pas le taux de TVA de la restauration le ${asOf}.`)
-    return rule
-  })
-  return { foodRate: food.rateBp / 100, foodPercent: frenchPercent(food.rateBp / 100), alcoholPercent: frenchPercent(alcohol.rateBp / 100), article: food.sources[0].label }
+  const d = date(asOf)
+  const [foodRule, alcoholRule] = [false, true].map((alcoholicDrink) => Ordonnance_2025_1247_49.tauxRestauration({ dateAppreciationIn: d, venteIn: Cgi_279.VenteDeRestauration.AConsommerSurPlace(UNIT), boissonAlcooliqueIn: alcoholicDrink }))
+  if (foodRule.code.tag === 'AucunCode') throw new Error(`Kledg ne connaît pas le taux de TVA de la restauration le ${asOf}.`)
+  const cibs = foodRule.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
+  const [food, alcohol] = [bpCut(foodRule.taux), bpCut(alcoholRule.taux)]
+  return { foodRate: food / 100, foodPercent: frenchPercent(food / 100), alcoholPercent: frenchPercent(alcohol / 100), article: cibs ? 'CIBS, art. L213-262' : 'CGI, art. 279, m' }
 })()
 
 /**
  * Deductible share, in percent, of the VAT of diesel or petrol for a
- * vehicle excluded from deduction (fuelVatDeduction of @kledg/law: CGI art.
- * 298, 4, 1° until 2026-12-31, CIBS art. L221-38 from 2027-01-01), today.
+ * vehicle excluded from deduction (CGI art. 298, 4, 1° until 2026-12-31,
+ * CIBS art. L221-38 from 2027-01-01), today.
  */
 const FUEL_DEDUCTIBLE_PERCENT = (() => {
   const asOf = new Date().toISOString().slice(0, 10)
-  const shares = (['diesel', 'petrol'] as const).map((fuel) => {
-    const rule = fuelVatDeduction({ asOf, fuel, excludedVehicle: true, vatCents: 0 })
-    if (!rule.applicable) throw new Error(`Kledg ne connaît pas la déduction de la TVA sur les carburants le ${asOf}.`)
-    return 100 - rule.nonDeductiblePercent
-  })
+  const d = date(asOf)
+  const percent = (f: Decimal) => 100 - percentCut(f)
+  const results = [Cibs_l221_38.CategorieCarburant.Gazoles, Cibs_l221_38.CategorieCarburant.Essences].map((c) => Ordonnance_2025_1247_49.deductionCarburant({ dateAppreciationIn: d, categorieIn: c(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(0) }))
+  const shares = results[0].code.tag === 'AucunCode' ? null : results.map((r) => percent(r.fractionNonDeductible))
+  if (!shares) throw new Error(`Kledg ne connaît pas la déduction de la TVA sur les carburants le ${asOf}.`)
   if (shares[0] !== shares[1]) throw new Error('Diesel and petrol have different deductible shares: one template no longer fits both')
   return shares[0]
 })()
@@ -80,21 +87,23 @@ const FUEL_PARTIAL: RuleTemplateLine[] = [
 
 /**
  * The case of CGI ann. II art. 206, IV, 2 that excludes an expense from the
- * right of deduction today (vatDeductionExclusion of @kledg/law, read when
- * the catalogue loads), as "5°". Throws when the law no longer excludes it:
- * the template, booked without VAT, would then be wrong.
+ * right of deduction today (Cgian2_206.admissionNulle of @kledg/law, read
+ * when the catalogue loads), as "5°". Throws when the law no longer
+ * excludes it: the template, booked without VAT, would then be wrong.
  */
-function exclusionCase(expense: ExcludedExpense, relatedService = false): string {
+function exclusionCase(depense: Cgian2_206.Depense, name: string, relatedService = false): string {
   const asOf = new Date().toISOString().slice(0, 10)
-  const law = vatDeductionExclusion({ asOf, expense, relatedService })
-  if (!law.applicable || !law.excluded) throw new Error(`CGI ann. II art. 206, IV, 2: ${expense.kind} is not excluded from deduction on ${asOf}`)
-  return `${law.exclusionCase}°`
+  const d = date(asOf)
+  const exclusion = textInForce(Cgian2_206, d) ? Number(Cgian2_206.admissionNulle({ dateAppreciationIn: d, depenseIn: depense, serviceAfferentIn: relatedService }).cas) : 0
+  if (exclusion === 0) throw new Error(`CGI ann. II art. 206, IV, 2: ${name} is not excluded from deduction on ${asOf}`)
+  return `${exclusion}°`
 }
-const TRANSPORT_CASE = exclusionCase({ kind: 'passenger_transport' })
-const LODGING_CASE = exclusionCase({ kind: 'free_lodging' })
-const CAR_CASE = exclusionCase({ kind: 'passenger_vehicle' })
-const CAR_PART_CASE = exclusionCase({ kind: 'passenger_vehicle_part' })
-const CAR_SERVICE_CASE = exclusionCase({ kind: 'passenger_vehicle' }, true)
+const NO_EXCEPTION = Cgian2_206.ExceptionVehicule.AucuneException(UNIT)
+const TRANSPORT_CASE = exclusionCase(Cgian2_206.Depense.TransportDePersonnes(false), 'passenger_transport')
+const LODGING_CASE = exclusionCase(Cgian2_206.Depense.LogementGratuitDirigeantsOuPersonnel(false), 'free_lodging')
+const CAR_CASE = exclusionCase(Cgian2_206.Depense.VehiculeTransportDePersonnes(NO_EXCEPTION), 'passenger_vehicle')
+const CAR_PART_CASE = exclusionCase(Cgian2_206.Depense.ElementDeVehicule(NO_EXCEPTION), 'passenger_vehicle_part')
+const CAR_SERVICE_CASE = exclusionCase(Cgian2_206.Depense.VehiculeTransportDePersonnes(NO_EXCEPTION), 'passenger_vehicle', true)
 
 const PASSENGER_TRANSPORT_WHY =
   `Transport de personnes : TVA à ${INTERMEDIATE} % (CGI art. 279, b quater) mais exclue de la déduction (CGI ann. II art. 206, IV, 2, ${TRANSPORT_CASE}) : le billet est une charge pour son montant TTC.`

@@ -1,10 +1,13 @@
 /**
  * Official sources cited by the templates, each read on its official page
- * (BOFiP, Légifrance) when the template was written. One constant per
+ * (BOFiP) when the template was written; an article @kledg/law holds in its
+ * version in force (currentTextSource). One constant per
  * source, so a moved page is fixed once.
  */
 
+import * as Cgian2_206 from '@kledg/law/Cgian2_206'
 import { vatCitationBoth } from '@/lib/invoices/vat-citations'
+import { currentTextSource } from '@/lib/law/text-source'
 import type { RuleTemplate } from '../template'
 
 type Source = RuleTemplate['sources'][number]
@@ -13,7 +16,7 @@ const bofip = (label: string, id: number): Source => ({ label, url: `https://bof
 
 export const SOURCES = {
   /** CGI ann. II art. 206: exclusions from the right to deduct (IV, 2°: 2° free lodging of staff, 3° gifts, 5° passenger transport, 6° and 7° passenger cars). */
-  cgiAnnex2Art206: { label: 'CGI, annexe II, art. 206 (exclusions du droit à déduction)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049904359/' },
+  cgiAnnex2Art206: currentTextSource('CGI, annexe II, art. 206 (exclusions du droit à déduction)', Cgian2_206),
   /** Reverse charge for services of a supplier not established in France, EU and third countries (CGI art. 283, 2 until 2026-12-31, CIBS art. L215-5 from 2027-01-01; §130). */
   reverseCharge: bofip(`BOI-TVA-DECLA-10-10-20 (autoliquidation, ${vatCitationBoth('customerLiable')})`, 3218),
   /** Passenger transport at 10 % (CGI art. 279, b quater): trains, taxis, chauffeur-driven hire, domestic flights. */

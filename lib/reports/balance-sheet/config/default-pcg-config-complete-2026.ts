@@ -61,8 +61,8 @@ export function createConfig(
     children?: DefaultBalanceSheetConfigEntry[] // Nested children
     /**
      * The postes of the PCG model the line shows: its accounts (and its
-     * depreciation accounts) come from @kledg/law (balanceSheetPlacement,
-     * abridgedBalanceSheetPlacement), `accountCodes` and
+     * depreciation accounts) come from @kledg/law (Pcg_821_1.posteDuCompte,
+     * Pcg_822_1.posteDuCompte), `accountCodes` and
      * `amortissementAccountCodes` add the accounts the IR4 table leaves to
      * the preparer (Kledg choices).
      */
@@ -113,7 +113,7 @@ export function createConfig(
  * Uses nested structure with children arrays instead of linePath
  *
  * Account mapping: the accounts of each line come from @kledg/law
- * (balanceSheetPlacement: PCG art. 821-1 with the table of the ANC
+ * (Pcg_821_1.posteDuCompte: PCG art. 821-1 with the table of the ANC
  * commentary IR4, "à titre indicatif"), through `law: { postes }`. Where the
  * table leaves a choice (an account it names on several postes, an account
  * or a two-digit parent it does not name), the line lists the accounts in

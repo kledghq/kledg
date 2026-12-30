@@ -4,8 +4,11 @@
  * Pure: built from the simulation, so every output shows the same figures.
  */
 
-import { dividendAbatementRate, dividendFlatTaxRate, selfEmployedDividendThreshold } from '@kledg/law'
-import { held } from '@/lib/corporate-tax/rules'
+import * as Cgi_158 from '@kledg/law/Cgi_158'
+import * as Cgi_200_a from '@kledg/law/Cgi_200_a'
+import { date, money, percentOf } from '@kledg/law/valeurs'
+import { heldScope } from '@/lib/law/held'
+import { selfEmployedDividendThresholdPercent } from './dividend-share'
 import { householdOf, taxDay } from './income-tax'
 import { dividendLevies, RULES_YEAR } from './rules'
 import type { RemunerationInputs } from './schemas'
@@ -62,8 +65,7 @@ export function breakdownRows(simulation: Simulation): BreakdownRow[] {
   const asOf = `${year}-12-31`
   // The rates of the year on the dividends of the simulation (CSG, CRDS, prélèvement de solidarité of CGI art. 235 ter)
   const levies = `Prélèvements sociaux (${percentText(dividendLevies(year, simulatedDividendsCents(simulation)).totalBp)})`
-  const threshold = held(selfEmployedDividendThreshold({ asOf }), 'le seuil des dividendes d’un non salarié (CSS, art. L136-3, II, 2°)', asOf)
-  const tnsDividends = `Cotisations sur la part des dividendes au-delà de ${percentText(threshold.thresholdPercent * 100)}`
+  const tnsDividends = `Cotisations sur la part des dividendes au-delà de ${percentText(selfEmployedDividendThresholdPercent(asOf) * 100)}`
   return ROWS.filter((r) => !OPTIONAL_ROWS.has(r.id) || SCENARIO_ORDER.some((id) => r.value(simulation.scenarios[id]) !== 0)).map((r) => ({
     id: r.id,
     label: r.id === 'net' && family ? 'Net pour votre foyer, après impôt' : r.id === 'levies' ? levies : r.id === 'tns-dividends' ? tnsDividends : r.label,
@@ -83,11 +85,12 @@ const percentText = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maxi
  */
 export function taxationLabels(year: number, dividendsCents = 0): { pfu: string; bareme: string } {
   const asOf = `${year}-12-31`
-  const flatBp = Math.round(held(dividendFlatTaxRate({ asOf }), 'le prélèvement forfaitaire unique (CGI, art. 200 A)', asOf).ratePercent * 100)
-  const abatement = held(dividendAbatementRate({ asOf }), 'l’abattement sur les dividendes (CGI, art. 158, 3, 2°)', asOf)
+  const day = date(asOf)
+  const flatBp = Math.round(heldScope(Cgi_200_a, 'le prélèvement forfaitaire unique (CGI, art. 200 A)', asOf, () => percentOf(Cgi_200_a.impositionForfaitaire({ dateAppreciationIn: day, revenusBrutsIn: money(0) }).taux)) * 100)
+  const abatementPercent = heldScope(Cgi_158, 'l’abattement sur les dividendes (CGI, art. 158, 3, 2°)', asOf, () => percentOf(Cgi_158.abattementDividendes({ dateAppreciationIn: day, dividendesIn: money(0) }).tauxAbattement))
   return {
     pfu: `Prélèvement forfaitaire unique (${percentText(flatBp + dividendLevies(year, dividendsCents).totalBp)})`,
-    bareme: `Barème progressif après abattement de ${percentText(abatement.ratePercent * 100)}`,
+    bareme: `Barème progressif après abattement de ${percentText(abatementPercent * 100)}`,
   }
 }
 

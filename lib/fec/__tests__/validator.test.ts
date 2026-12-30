@@ -99,7 +99,7 @@ describe('validateFec', () => {
     expect(report.stats.totalDebit).toBe('200,00')
     const digits = [header, line('1', '512000', '+1'), line('1', '706000', '-1')].join('\r\n') + '\r\n'
     expect(validateFec(digits).errors).toEqual([])
-    // One convention for the whole file (X, fecDirectionConvention, #144)
+    // One convention for the whole file (X, Lpf_a47_a_1.conventionDeSens, #144)
     const mixed = [header, line('1', '512000', 'D'), line('1', '706000', 'C'), line('2', '512000', '+1'), line('2', '706000', '-1')].join('\r\n') + '\r\n'
     expect(validateFec(mixed).errors).toEqual([expect.objectContaining({ line: null, field: 'Sens', message: expect.stringContaining('mêle D/C et +1/-1') })])
     const wrong = [header, line('1', '512000', 'X'), line('1', '706000', 'C')].join('\r\n') + '\r\n'

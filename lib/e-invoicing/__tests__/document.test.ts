@@ -59,13 +59,13 @@ describe('buildOutboundInvoice', () => {
     ])
     expect(doc.totals).toEqual({ lineTotalCents: 25_000, taxBasisCents: 25_000, taxCents: 4_275, grandTotalCents: 29_275, prepaidCents: 0, dueCents: 29_275 })
     expect(doc.notes.map((n) => n.subject)).toEqual(['PMT', 'PMD', 'AAB'])
-    // The default rate of C. com. L441-10, II: the margin over the ECB rate from latePaymentPenaltyRate of @kledg/law
+    // The default rate of C. com. L441-10, II: the margin over the ECB rate from Ccom_l441_10.tauxPenalitesRetard of @kledg/law
     expect(doc.notes.find((n) => n.subject === 'PMD')?.text).toContain('majoré de 10 points')
     expect(validateOutbound(doc)).toEqual([])
   })
 
   it('writes the mention of the option for debits (11° bis) on services only', () => {
-    // The wording of 11° bis from reformMentions of @kledg/law, as load-document.service.ts reads it
+    // The wording of 11° bis from Cgian2_242_nonies_a.mentionsAjoutees, Decret_2022_1299_3.datesDApplication, Loi_2022_1157_26.calendrierDeLaReforme of @kledg/law, as load-document.service.ts reads it
     const mention = reformMentions({ issueDate: '2027-09-15', category: 'pme', goods: true, services: true, debitsOption: true })?.mentions.find((m) => m.id === 'debitsOption')?.label ?? null
     expect(mention).toBe("Option pour le paiement de la taxe d'après les débits")
     const doc = buildOutboundInvoice(record({ debitsOption: true, mentions: { ...record().mentions, debitsOption: mention } }))

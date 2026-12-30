@@ -58,7 +58,9 @@ import { AccountCombobox } from '@/components/features/accounting/account-combob
 import { PageHeader, StatusBadge } from '@/components/shared'
 import { docsUrl } from '@/lib/docs-links'
 import { ACCOUNT_CODE_MESSAGE, isAccountCode } from '@/lib/accounting/account-code'
-import { accountNumber, isSubdivisionOf } from '@kledg/law'
+import * as Pcg_1111_1 from '@kledg/law/Pcg_1111_1'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
+import { classAccounts, subdivisionOfIn } from '@/lib/accounting/pcg-labels'
 
 interface Account {
   id: string
@@ -83,7 +85,8 @@ type AccountFormData = z.infer<typeof accountSchema>
 
 /** Classes of a kind (PCG art. 1111-1, through @kledg/law): "1 à 5", "6 et 7". */
 function classesOf(kind: 'balanceSheet' | 'incomeStatement'): string {
-  const classes = [1, 2, 3, 4, 5, 6, 7, 8].filter((n) => accountNumber(String(n)).kind === kind)
+  const accounts = kind === 'balanceSheet' ? 'Bilan' : 'Gestion'
+  const classes = [1, 2, 3, 4, 5, 6, 7, 8].filter((n) => classAccounts(Pcg_1111_1.classeDeCompte({ classeIn: BigInt(n) })) === accounts)
   if (classes.length === 0) return ''
   if (classes.length === 1) return String(classes[0])
   if (classes.length === 2) return `${classes[0]} et ${classes[1]}`
@@ -407,8 +410,8 @@ export default function ChartOfAccountsPage() {
       const parentAccount = accounts.find(acc => acc.id === data.parentId)
       // PCG art. 1131-1 through @kledg/law: a subdivision starts with its parent's number and is longer;
       // under a one-digit class (art. 1111-1, not subdivided by 1131-1) the number only starts with it
-      const subdivision = parentAccount ? isSubdivisionOf(data.code, parentAccount.code) : null
-      const fits = subdivision ? (subdivision.parentSubdivisible ? subdivision.subdivision : subdivision.startsWithParent) : true
+      const subdivisionRule = parentAccount ? Pcg_1131_1.subdivision(subdivisionOfIn(data.code, parentAccount.code)) : null
+      const fits = subdivisionRule ? (subdivisionRule.subdivisable ? subdivisionRule.subdivision : subdivisionRule.commenceParLeCompteSubdivise) : true
       if (parentAccount && !fits) {
         setError(`Le code du compte enfant doit commencer par le code du parent (${parentAccount.code})`)
         toast.error(`Le code doit commencer par ${parentAccount.code}`)

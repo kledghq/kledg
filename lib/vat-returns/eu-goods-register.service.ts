@@ -11,7 +11,7 @@ import { prisma } from '@/lib/prisma'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { calendarDay, optionalText } from '@/lib/api/zod-fields'
-import { isForeignVatCountry } from '@/lib/invoices/foreign-vat'
+import { foreignVatCountriesOn } from '@/lib/invoices/foreign-vat'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { EU_REGISTER_SITUATIONS, euGoodsRegisterEntries, euGoodsRegisterFines, type EuGoodsRegisterEntry, type EuGoodsRegisterFines } from './eu-goods-register'
@@ -19,20 +19,22 @@ import { EU_REGISTER_SITUATIONS, euGoodsRegisterEntries, euGoodsRegisterFines, t
 /** Movements read at most. */
 const MAX_MOVEMENTS = 2000
 
-export const EuGoodsMovementBodySchema = z.object({
-  situation: z.enum(EU_REGISTER_SITUATIONS, { error: 'Situation inconnue' }),
-  memberState: z
-    .string({ error: 'État membre invalide' })
-    .regex(/^[A-Z]{2}$/, { error: 'État membre invalide' })
-    .refine(isForeignVatCountry, { error: 'Choisissez un autre État de l’Union européenne que la France.' }),
-  movedOn: calendarDay('Date du mouvement invalide'),
-  description: z.string({ error: 'Désignation requise' }).trim().min(1, 'Désignation requise').max(500, '500 caractères au maximum'),
-  quantity: optionalText(100),
-  /** Value excluding VAT, in cents; null: not known. */
-  valueCents: z.number({ error: 'Valeur invalide' }).int().min(0).max(Number.MAX_SAFE_INTEGER).nullish(),
-  counterparty: optionalText(200),
-  closedOn: calendarDay('Date de fin invalide').nullish(),
-})
+export const EuGoodsMovementBodySchema = z
+  .object({
+    situation: z.enum(EU_REGISTER_SITUATIONS, { error: 'Situation inconnue' }),
+    memberState: z
+      .string({ error: 'État membre invalide' })
+      .regex(/^[A-Z]{2}$/, { error: 'État membre invalide' }),
+    movedOn: calendarDay('Date du mouvement invalide'),
+    description: z.string({ error: 'Désignation requise' }).trim().min(1, 'Désignation requise').max(500, '500 caractères au maximum'),
+    quantity: optionalText(100),
+    /** Value excluding VAT, in cents; null: not known. */
+    valueCents: z.number({ error: 'Valeur invalide' }).int().min(0).max(Number.MAX_SAFE_INTEGER).nullish(),
+    counterparty: optionalText(200),
+    closedOn: calendarDay('Date de fin invalide').nullish(),
+  })
+  // Another member state on the day the goods move (isVatMemberState for goods, Northern Ireland included); none before the first version of TUE art. 52 held
+  .refine((body) => foreignVatCountriesOn(body.movedOn, 'GOODS').includes(body.memberState), { error: 'Choisissez un autre État de l’Union européenne que la France.', path: ['memberState'] })
 export type EuGoodsMovementBody = z.infer<typeof EuGoodsMovementBodySchema>
 
 export interface EuGoodsRegisterView {

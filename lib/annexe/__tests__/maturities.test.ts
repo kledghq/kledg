@@ -3,8 +3,8 @@
  * 832-15; form 2057) from the books and the loan register; the schedule of a
  * loan at a closing (lib/loans/rules.ts loanMaturities); the average
  * headcount of the year from the payroll contracts (PCG art. 837-1, C. com.
- * D123-200, CSS R130-1 through @kledg/law annualHeadcount and
- * monthlyHeadcountShare).
+ * D123-200, CSS R130-1 through @kledg/law Securite_sociale_r130_1.effectifAnnuel and
+ * Securite_sociale_r130_1.partDuSalarie).
  */
 
 import { describe, expect, it } from 'vitest'

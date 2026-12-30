@@ -4,7 +4,7 @@
  * carries on and the quantities it recorded (companies.tgapFacts), computed
  * by @kledg/law:
  *
- * - tgapLiability: whether the company owes each component (C. douanes art.
+ * - Cgi_299.redevable, Douanes_266_sexies.redevable: whether the company owes each component (C. douanes art.
  *   266 sexies until 30 March 2026, CGI art. 299 from 31 March 2026);
  * - tgap: the rate and the amount of each operation (C. douanes art. 266
  *   nonies, CGI art. 299 quater). An indexed rate the text does not give
@@ -15,15 +15,15 @@
  * - tgapCalendar: where and by when the year is declared, by the VAT regime
  *   of the company (C. douanes art. 266 undecies, CGI art. 299 septies), and
  *   the instalments the text dates;
- * - tgapInstalment: from 2020 the single instalment of the year, the amount
+ * - tgapInstalmentOf: from 2020 the single instalment of the year, the amount
  *   of each component of the year before raised by the indexation rate the
  *   user types (décret n° 2020-442, art. 5 to 7), and its day; the
  *   reduction of a component the user declares (art. 6, III), checked
  *   against the amount of the year recorded, with the late interest
- *   (lateInterest, CGI art. 1727) and the surcharge (latePaymentSurcharge,
- *   art. 1731) on the gap when it is not admitted; no instalment on a
+ *   (CGI art. 1727, Cgi_1727.interetDeRetard) and the surcharge (CGI
+ *   art. 1731, Cgi_1731.majoration) on the gap when it is not admitted; no instalment on a
  *   cessation before its day (art. 5), the tax of the year then declared
- *   with the VAT return of the cessation (vatCessation, CGI art. 287, 4) or,
+ *   with the VAT return of the cessation (vatCessationLaw, CGI art. 287, 4) or,
  *   without VAT, within the days the decree gives;
  * - tgapOperationComponents: which component of the year before each
  *   operation counts in;
@@ -36,11 +36,17 @@
  */
 
 import { z } from 'zod'
-import { lateInterest, latePaymentSurcharge, tgap, tgapCalendar, tgapInstalment, tgapLiability, tgapOperationComponents, vatCessation, wasteTax, wasteTaxCalendar, type CibsWasteRegime, type LawSource, type TgapComponent, type TgapReturn } from '@kledg/law'
+import { tgapCalendarOf, tgapInstalmentOf, tgapLiabilityOf, tgapOf, tgapOperationComponentsOf, wasteTaxCalendarOf, wasteTaxOf, type CibsWasteRegime, type TgapComponent, type TgapReturn } from './tgap-law'
+import { vatCessationLaw } from '@/lib/registration-duties/law'
+import * as Cgi_1727 from '@kledg/law/Cgi_1727'
+import * as Cgi_1731 from '@kledg/law/Cgi_1731'
+import { UNIT, cents, date, money, percentOf, textInForce } from '@kledg/law/valeurs'
 import { calendarDay, centsField } from '@/lib/api/zod-fields'
 import { formatCentsFr } from '@/lib/utils/money'
 import { addIsoDays } from '@/lib/utils/date'
 import { TGAP_COMPONENTS, TGAP_OPERATIONS } from './tgap-kinds'
+import type { TextSource } from '@/lib/law/text-source'
+import { bpRound } from '@/lib/law/numbers'
 
 export { TGAP_COMPONENTS, TGAP_OPERATIONS }
 
@@ -194,14 +200,14 @@ export interface TgapYear {
     maxInstalments: number
     instalmentsByRegulation: boolean
   } | null
-  /** The single instalment of the year from 2020 (tgapInstalment); null when the law gives none for the year. */
+  /** The single instalment of the year from 2020 (tgapInstalmentOf); null when the law gives none for the year. */
   instalment: TgapInstalmentView | null
   /** The cessation of the activity in the year and what it changes (décret n° 2020-442, art. 5); null when none is recorded. */
   cessation: TgapCessationView | null
   /** By when the taxes on waste of each period are declared and paid (wasteTaxCalendar), by kind and period. */
   wasteCalendar: WasteDeclarationView[]
   notices: string[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export interface TgapInstalmentView {
@@ -285,7 +291,7 @@ const RETURN_LABELS: Record<TgapReturn, (year: number) => string> = {
   'collection-office': () => 'Au service de recouvrement du siège',
 }
 
-const addSources = (into: LawSource[], list: LawSource[]) => {
+const addSources = (into: TextSource[], list: TextSource[]) => {
   for (const s of list) if (!into.some((o) => o.url === s.url && o.label === s.label)) into.push(s)
 }
 
@@ -306,9 +312,9 @@ export function tgapYear(input: {
   if (facts.components.length === 0 && facts.lines.length === 0 && facts.waste.length === 0) {
     // No activity recorded for the year: the instalment of the year is still due on the amounts of the year before, unless the activity ceased that year
     if (!input.previous?.active || input.previous.facts.cessationOn) return empty
-    const cal = tgapCalendar({ asOf: `${year}-12-31`, vatRegime: input.vatRegime, waste: false })
-    if (!cal.applicable || !cal.instalmentsByRegulation) return empty
-    const sources: LawSource[] = []
+    const cal = tgapCalendarOf({ asOf: `${year}-12-31`, vatRegime: input.vatRegime, waste: false })
+    if (!cal || !cal.instalmentsByRegulation) return empty
+    const sources: TextSource[] = []
     const settled = instalmentOf(year, facts, input.vatRegime, input.previous, null, input.instalmentDue, sources)
     if (!settled) return empty
     const { instalment, cessation } = settled
@@ -323,15 +329,15 @@ export function tgapYear(input: {
   const first = `${year}-01-01`
   const last = `${year}-12-31`
   const notices: string[] = []
-  const sources: LawSource[] = []
+  const sources: TextSource[] = []
 
   const components = facts.components.map((c): TgapComponentView => {
-    const at = (asOf: string) => tgapLiability({ asOf, component: c.component, active: true, aboveThresholds: c.aboveThresholds, ownWasteOnly: c.ownWasteOnly })
+    const at = (asOf: string) => tgapLiabilityOf({ asOf, component: c.component, active: true, aboveThresholds: c.aboveThresholds, ownWasteOnly: c.ownWasteOnly })
     const start = at(first)
     const end = at(last)
-    if (start.applicable) addSources(sources, start.sources)
-    if (end.applicable) addSources(sources, end.sources)
-    return { ...c, liable: (start.applicable && start.liable) || (end.applicable && end.liable), providedAtYearEnd: end.applicable && end.componentProvided }
+    if (start) addSources(sources, start.sources)
+    if (end) addSources(sources, end.sources)
+    return { ...c, liable: (start?.liable ?? false) || (end?.liable ?? false), providedAtYearEnd: end?.componentProvided ?? false }
   })
 
   // The operations of the TGAP, by day of taxable event
@@ -342,8 +348,8 @@ export function tgapYear(input: {
   for (const l of facts.lines) byDay.set(l.on ?? last, [...(byDay.get(l.on ?? last) ?? []), l])
   const lineViews = new Map<string, TgapLineView>()
   for (const [on, group] of byDay) {
-    const law = tgap({ asOf: on, components: group.map((l) => ({ operation: l.operation, quantity: l.quantity })) })
-    if (!law.applicable) {
+    const law = tgapOf({ asOf: on, components: group.map((l) => ({ operation: l.operation, quantity: l.quantity })) })
+    if (!law) {
       notices.push(`Aucune règle de la TGAP n’est fournie par la loi pour le ${on.split('-').reverse().join('/')} : les lignes de ce jour ne sont pas calculées.`)
       for (const l of group) lineViews.set(l.id, { ...l, on, provided: false, rateGiven: false, rateCents: 0, unit: 'tonne', amountCents: null, amountFrom: 'missing', baseAmountCents: 0 })
       continue
@@ -371,12 +377,12 @@ export function tgapYear(input: {
   const wasteViews = new Map<string, WasteLineView>()
   for (const [key, group] of wasteGroups) {
     const [kind, on] = key.split('|') as ['storage' | 'thermal', string]
-    const law = wasteTax({
+    const law = wasteTaxOf({
       asOf: on,
       kind,
       operations: group.map((w) => ({ tonnes: w.tonnes, transfer: w.transfer, hazardous: w.hazardous, irregular: w.irregular, exempt: w.exempt, performancePercent: w.performancePercent, sortingResidue: w.sortingResidue })),
     })
-    if (!law.applicable) {
+    if (!law) {
       notices.push(`Aucune taxe sur les déchets n’est fournie par la loi pour le ${on.split('-').reverse().join('/')} : avant leur entrée en vigueur, ces opérations relèvent de la TGAP (composante déchets).`)
       for (const w of group) wasteViews.set(w.id, { ...w, on, provided: false, taxed: false, rateGiven: false, rateCents: 0, surchargeCents: 0, amountCents: null, amountFrom: 'missing' })
       continue
@@ -399,11 +405,11 @@ export function tgapYear(input: {
 
   // The return and its day, by the VAT regime of the company
   const hasWaste = facts.waste.length > 0 || facts.components.some((c) => c.component === 'waste-reception' || c.component === 'waste-transfer')
-  const cal = tgapCalendar({ asOf: last, vatRegime: input.vatRegime, waste: hasWaste })
+  const cal = tgapCalendarOf({ asOf: last, vatRegime: input.vatRegime, waste: hasWaste })
   let calendar: TgapYear['calendar'] = null
   let instalment: TgapInstalmentView | null = null
   let cessation: TgapCessationView | null = null
-  if (!cal.applicable) notices.push(`La loi ne fournit pas le calendrier de déclaration de la TGAP de ${year}.`)
+  if (!cal) notices.push(`La loi ne fournit pas le calendrier de déclaration de la TGAP de ${year}.`)
   else {
     addSources(sources, cal.sources)
     const own = cal.dueOn === null ? input.returnDue(cal.return, year) : null
@@ -440,20 +446,20 @@ export function tgapYear(input: {
       if (!w.provided) continue
       const periodEnd = wastePeriodEnd(w.on, regime)
       if (wasteCalendar.some((d) => d.kind === w.kind && d.periodEnd === periodEnd)) continue
-      const law = wasteTaxCalendar({ asOf: w.on, kind: w.kind, regime: regime.regime, periodEnd, exerciceEnd: regime.regime === 'simplified' ? periodEnd : undefined, filingDay: regime.filingDay })
-      if (!law.applicable) {
+      const law = wasteTaxCalendarOf({ asOf: w.on, kind: w.kind, regime: regime.regime, periodEnd, exerciceEnd: regime.regime === 'simplified' ? periodEnd : undefined, filingDay: regime.filingDay })
+      if (!law) {
         notices.push(`La loi ne fournit pas le calendrier de la taxe sur les déchets du ${w.on.split('-').reverse().join('/')}.`)
         continue
       }
       addSources(sources, law.sources)
       wasteCalendar.push({ kind: w.kind, period: law.period, periodEnd, dueOn: law.dueOn, estimated: regime.estimated ?? false })
       if (law.instalmentsByRegulation && !notices.some((n) => n.startsWith('Taxes sur les déchets : payées par acomptes'))) {
-        notices.push('Taxes sur les déchets : payées par acomptes dont le nombre, les dates et les montants sont fixés par décret (CIBS, art. L172-3), que la loi ne fournit pas.')
+        notices.push(`Taxes sur les déchets : payées par acomptes${law.maxInstalments !== null ? `, ${law.maxInstalments} au plus` : ''}, dont les dates et les montants sont fixés par décret (CIBS, art. L172-3), que la loi ne fournit pas.`)
       }
     }
     wasteCalendar.sort((a, b) => a.periodEnd.localeCompare(b.periodEnd) || a.kind.localeCompare(b.kind))
   }
-  if (facts.cessationOn && cal.applicable && !cal.instalmentsByRegulation) notices.push(`Cessation le ${frDay(facts.cessationOn)}\u00a0: la loi ne fournit pas d’acompte unique de la TGAP pour ${year}, la cessation ne change pas le calendrier calculé.`)
+  if (facts.cessationOn && cal && !cal.instalmentsByRegulation) notices.push(`Cessation le ${frDay(facts.cessationOn)}\u00a0: la loi ne fournit pas d’acompte unique de la TGAP pour ${year}, la cessation ne change pas le calendrier calculé.`)
   return { year, active: true, facts, components, lines, waste, totalCents, complete, minimumPerInstallationCents, calendar, instalment, cessation, wasteCalendar, notices, sources }
 }
 
@@ -467,27 +473,54 @@ function cessationNotices(year: number, c: TgapCessationView): string[] {
 }
 
 /**
- * The late interest (CGI art. 1727, `lateInterest`) and the surcharge (CGI
- * art. 1731, `latePaymentSurcharge`) on the base of the penalties of a
+ * The late interest (CGI art. 1727, `Cgi_1727.interetDeRetard`) and the
+ * surcharge (CGI art. 1731, `Cgi_1731.majoration`) on the base of the penalties of a
  * reduced instalment (décret n° 2020-442, art. 6, III), counted from its day
  * to the day the balance of the year is paid.
  */
-function withPenalties(instalment: TgapInstalmentView, balanceDueOn: string | null, sources: LawSource[]): void {
+function withPenalties(instalment: TgapInstalmentView, balanceDueOn: string | null, sources: TextSource[]): void {
   const r = instalment.reduction
   if (!r) return
   r.balanceDueOn = balanceDueOn
   if (!balanceDueOn || r.penaltyBaseCents <= 0) return
-  const interest = lateInterest({ asOf: balanceDueOn, dueDate: instalment.dueOn, paidOn: balanceDueOn, baseCents: r.penaltyBaseCents, correction: 'none' })
-  if (interest.applicable) {
-    r.interestCents = interest.interestCents
-    r.monthlyInterestRateBp = interest.monthlyRateBp
-    addSources(sources, interest.sources)
+  const day = date(balanceDueOn)
+  const base = money(r.penaltyBaseCents)
+  const law1727 = textInForce(Cgi_1727, balanceDueOn)
+  if (law1727) {
+    const interest = Cgi_1727.interetDeRetard({
+      dateAppreciationIn: day,
+      dateExigibiliteIn: date(instalment.dueOn),
+      dateArretIn: day,
+      montantIn: base,
+      indicationExpresseIn: false,
+      impotSurLeRevenuOuLesSocietesIn: true,
+      manquementDelibereIn: false,
+      insuffisanceIn: money(0),
+      baseImpositionIn: money(0),
+      declarationRectificativeSpontaneeIn: false,
+      avantExpirationDuDroitDeRepriseIn: true,
+      droitsPayesOuPlanAccepteIn: true,
+    })
+    if (!interest.horsVersions) {
+      r.interestCents = cents(interest.interet)
+      r.monthlyInterestRateBp = bpRound(interest.tauxMensuel)
+      if (law1727.text?.url) addSources(sources, [{ label: 'CGI, art. 1727', url: law1727.text.url }])
+    }
   }
-  const surcharge = latePaymentSurcharge({ asOf: balanceDueOn, tax: 'other', dueDate: instalment.dueOn, paidOn: balanceDueOn, unpaidCents: r.penaltyBaseCents })
-  if (surcharge.applicable) {
-    r.surchargeCents = surcharge.surchargeCents
-    r.surchargeRatePercent = surcharge.ratePercent
-    addSources(sources, surcharge.sources)
+  const law1731 = textInForce(Cgi_1731, balanceDueOn)
+  if (law1731) {
+    const surcharge = Cgi_1731.majoration({
+      dateAppreciationIn: day,
+      versementIn: Cgi_1731.Versement.ImpositionAutreQueLArticle1730(UNIT),
+      dateLimiteIn: date(instalment.dueOn),
+      datePaiementIn: day,
+      montantIn: base,
+      depotTardifAvecPaiementIntegralIn: false,
+      inexactsDePlusDuDixiemeIn: false,
+    })
+    r.surchargeCents = cents(surcharge.majoration)
+    r.surchargeRatePercent = percentOf(surcharge.taux)
+    if (law1731.text?.url) addSources(sources, [{ label: 'CGI, art. 1731', url: law1731.text.url }])
   }
 }
 
@@ -518,8 +551,8 @@ function componentAmounts(previous: Pick<TgapYear, 'lines' | 'components'>): { a
       partial = true
       continue
     }
-    const of = tgapOperationComponents({ asOf: l.on, operation: l.operation })
-    if (!of.applicable || of.components.length === 0) continue
+    const of = tgapOperationComponentsOf(l.on, l.operation)
+    if (!of || of.components.length === 0) continue
     const component = of.components.find((c) => declared.has(c)) ?? of.components[0]
     amounts.set(component, (amounts.get(component) ?? 0) + l.amountCents)
   }
@@ -528,7 +561,7 @@ function componentAmounts(previous: Pick<TgapYear, 'lines' | 'components'>): { a
 
 /**
  * The single instalment of `year` (décret n° 2020-442, art. 5 to 7, @kledg/law
- * `tgapInstalment`): the components of the year before, the reductions the
+ * `tgapInstalmentOf`): the components of the year before, the reductions the
  * company declares checked against the amounts of the year (`current`, when
  * it records quantities and every amount is known), and a cessation before
  * its day. Null when the law gives none.
@@ -540,7 +573,7 @@ function instalmentOf(
   previous: TgapYear | null,
   current: { lines: TgapLineView[]; components: TgapComponentView[]; complete: boolean } | null,
   instalmentDue: TgapInstalmentDue | undefined,
-  sources: LawSource[],
+  sources: TextSource[],
 ): { instalment: TgapInstalmentView; cessation: TgapCessationView | null } | null {
   const { amounts, partial } = previous?.active ? componentAmounts(previous) : { amounts: new Map<TgapComponent, number>(), partial: false }
   const indexation = facts.instalmentIndexationPercent ?? null
@@ -553,9 +586,9 @@ function instalmentOf(
     ...(finals ? { finalCents: finals.get(component) ?? 0 } : {}),
   }))
   const ask = (cessationBeforeInstalment: boolean) =>
-    tgapInstalment({ asOf: `${year}-10-01`, year, vatRegime, inflationRate: (indexation ?? 0) / 100, components: componentsIn, cessationBeforeInstalment })
+    tgapInstalmentOf({ asOf: `${year}-10-01`, year, vatRegime, inflationRate: (indexation ?? 0) / 100, components: componentsIn, cessationBeforeInstalment })
   let law = ask(false)
-  if (!law.applicable) return null
+  if (!law) return null
   // The normal regime pays it with the VAT return filed in October: its day is the company's
   const own = law.dayFixed ? null : (instalmentDue?.(year) ?? null)
   const dueOn = own?.legalDate ?? law.dueBy
@@ -567,13 +600,13 @@ function instalmentOf(
     cessation = { on: facts.cessationOn, beforeInstalment, how: null, days: null, dueOn: null }
     if (beforeInstalment) {
       const ceased = ask(true)
-      if (ceased.applicable && ceased.establishedAtOnce) {
+      if (ceased && ceased.establishedAtOnce) {
         law = ceased
         if (vatRegime === 'none') cessation = { ...cessation, how: 'within-days', days: ceased.fallbackDays, dueOn: addIsoDays(facts.cessationOn, ceased.fallbackDays) }
         else {
-          const vat = vatCessation({ asOf: facts.cessationOn, simplifiedRegime: vatRegime === 'simplified' })
-          cessation = { ...cessation, how: 'vat-cessation-return', days: vat.applicable ? vat.returnDays : null, dueOn: vat.applicable ? vat.returnDeadline : null }
-          if (vat.applicable) addSources(sources, vat.sources)
+          const vat = vatCessationLaw(facts.cessationOn, vatRegime === 'simplified')
+          cessation = { ...cessation, how: 'vat-cessation-return', days: vat ? vat.returnDays : null, dueOn: vat ? vat.returnDeadline : null }
+          if (vat) addSources(sources, vat.sources)
         }
       }
     }
@@ -628,10 +661,10 @@ function instalmentOf(
   }
 }
 
-/** A deadline of the TGAP, as the calendar engine takes it (lib/deadlines, rules tgap and tgap-acompte). */
+/** A deadline of the TGAP or of the taxes on waste, as the calendar engine takes it (lib/deadlines, rules tgap, tgap-acompte and taxes-dechets). */
 export interface TgapDeadline {
   key: string
-  ruleId: 'tgap' | 'tgap-acompte'
+  ruleId: 'tgap' | 'tgap-acompte' | 'taxes-dechets'
   legalDate: string
   label: string
   form: string
@@ -648,6 +681,7 @@ export function tgapDeadlines(view: TgapYear): TgapDeadline[] {
     const inst = view.instalment
     if (inst && inst.amountCents > 0) out.push(instalmentDeadline(year, inst))
     if (ceased?.dueOn) out.push(cessationDeadline(year, ceased, 'Aucune activité enregistrée pour l’année.'))
+    out.push(...wasteDeadlines(view.wasteCalendar))
     return out
   }
   const amount = view.complete ? `Montant calculé\u00a0: ${formatCentsFr(view.totalCents)}.` : `Montant partiel\u00a0: ${formatCentsFr(view.totalCents)}, des taux indexés restent à saisir.`
@@ -661,7 +695,20 @@ export function tgapDeadlines(view: TgapYear): TgapDeadline[] {
   // From 2020 the single instalment (décret n° 2020-442, art. 5), when the year before leaves one to pay
   const inst = view.instalment
   if (inst && inst.amountCents > 0) out.push(instalmentDeadline(year, inst))
+  out.push(...wasteDeadlines(view.wasteCalendar))
   return out
+}
+
+const WASTE_KINDS = { storage: 'stockage', thermal: 'traitement thermique' } as const
+const WASTE_PERIODS = { calendar_month: 'du mois', calendar_quarter: 'du trimestre', calendar_year: 'de l’année', exercice: 'de l’exercice' } as const
+
+/** The returns of the taxes on waste (CIBS art. L433-70, L433-103), one per kind and period with a due date. */
+function wasteDeadlines(calendar: readonly WasteDeclarationView[]): TgapDeadline[] {
+  return calendar.flatMap((d) =>
+    d.dueOn === null
+      ? []
+      : [{ key: `taxes-dechets-${d.kind}-${d.periodEnd}`, ruleId: 'taxes-dechets' as const, legalDate: d.dueOn, label: `Taxe sur le ${WASTE_KINDS[d.kind]} des déchets\u00a0: période close le ${frDay(d.periodEnd)}`, form: 'CIBS', note: `Avec la déclaration commune des taxes sur les biens et services ${WASTE_PERIODS[d.period]} (CIBS, art. L433-70, L433-103, D161-27 et A161-28).`, estimated: d.estimated || undefined }],
+  )
 }
 
 function cessationDeadline(year: number, c: TgapCessationView, amount: string): TgapDeadline {

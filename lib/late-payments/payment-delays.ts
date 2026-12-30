@@ -5,9 +5,10 @@
  * by band of delay, with their number, their amount and its share of the
  * purchases or of the turnover of the exercice. Whether the report gives
  * them, the presentation (I), the bands, the tax basis and the reference
- * of the delays come from paymentDelaysReport of @kledg/law; the bands
- * themselves are those of the model of the arrêté (A441-2, annexes 4-1
- * and 4-2), which the law does not hold yet.
+ * of the delays come from Ccom_d441_6.rapport
+ * of @kledg/law (paymentDelaysLaw); the bands
+ * themselves are those of the model tables of the arrêté (C. com. A441-2,
+ * annexe 4-1), from Ccom_a441_2.tranches and trancheDeRetard.
  *
  * Read from the invoices Kledg holds: posted ones (a draft has no due date
  * the books know), credit notes taken off the year's total, amounts
@@ -15,21 +16,74 @@
  * on a day Kledg does not know: it is counted apart (B of the model). Pure.
  */
 
-import type { PaymentDelaysReport } from '@kledg/law'
+import * as Ccom_a441_2 from '@kledg/law/Ccom_a441_2'
+import * as Ccom_d441_6 from '@kledg/law/Ccom_d441_6'
+import * as Ccom_l441_14 from '@kledg/law/Ccom_l441_14'
+import { date, int, integer, optional } from '@kledg/law/valeurs'
+import { textSource, type TextSource } from '@/lib/law/text-source'
+
+/** What the law asks of the management report on the payment delays, on the closing day. */
+export interface PaymentDelaysLaw {
+  /** L441-14: the management report gives the payment delays of suppliers and customers. */
+  required: boolean
+  /** L441-14: the statutory auditor attests their sincerity. */
+  auditorAttestation: boolean
+  /** D441-6: invoices due and unpaid at closing (I), or invoices paid late during the exercice (II, by choice); none before D441-6. */
+  presentation: 'none' | 'unpaid-at-closing' | 'late-during-exercice'
+  delayBands: boolean
+  shareOfPurchasesOrTurnover: boolean
+  /** Reference of the delays: contractual (when specific) or legal. */
+  delaysReference: 'contractual' | 'legal'
+  sources: TextSource[]
+}
 
 /**
- * LAW-MISSING: bands of delay of the model tables, C. com. A441-2, annexes 4-1 and 4-2 (arrêté du 20 mars 2017):
- * 0 jour (indicatif), 1 à 30, 31 à 60, 61 à 90, 91 jours et plus.
+ * The payment delays of the management report of a company whose accounts
+ * are certified (`certifiedAccounts`) or not, on the closing day
+ * `closingDay` (`Ccom_d441_6.rapport`, which reads L441-14 the same day);
+ * null before L441-14 (2019-04-26).
  */
-export const PAYMENT_DELAY_BANDS = [
-  { id: 'd0', label: '0 jour (indicatif)', from: 0, to: 0 },
-  { id: 'd1', label: '1 à 30 jours', from: 1, to: 30 },
-  { id: 'd31', label: '31 à 60 jours', from: 31, to: 60 },
-  { id: 'd61', label: '61 à 90 jours', from: 61, to: 90 },
-  { id: 'd91', label: '91 jours et plus', from: 91, to: null },
-] as const
+export function paymentDelaysLaw(closingDay: string, certifiedAccounts: boolean, options: { derogatoryPresentation?: boolean; specificContractualDelays?: boolean } = {}): PaymentDelaysLaw | null {
+  const r = Ccom_d441_6.rapport({ dateAppreciationIn: date(closingDay), comptesCertifiesIn: certifiedAccounts, choixDerogationIn: options.derogatoryPresentation ?? false, delaisContractuelsSpecifiquesIn: options.specificContractualDelays ?? false })
+  if (!r.l441_14Applicable) return null
+  const l441_14 = textSource('Code de commerce, art. L441-14', Ccom_l441_14, closingDay)
+  const base = { required: r.informationsRequises, auditorAttestation: r.attestationDuCommissaire }
+  if (!r.applicable) return { ...base, presentation: 'none', delayBands: false, shareOfPurchasesOrTurnover: false, delaysReference: 'legal', sources: l441_14 ? [l441_14] : [] }
+  const d441_6 = textSource('Code de commerce, art. D441-6', Ccom_d441_6, closingDay)
+  const tag = r.presentation.tag
+  return {
+    ...base,
+    presentation: tag === 'AucuneInformation' ? 'none' : tag === 'FacturesEchuesNonRegleesALaCloture' ? 'unpaid-at-closing' : 'late-during-exercice',
+    delayBands: r.tranchesDeRetard,
+    shareOfPurchasesOrTurnover: r.rapportAuxAchatsEtAuChiffreDAffaires,
+    delaysReference: r.referenceDesRetards.tag === 'DelaisContractuels' ? 'contractual' : 'legal',
+    sources: [l441_14, d441_6].filter((x): x is TextSource => x !== null),
+  }
+}
 
-export type PaymentDelayBandId = (typeof PAYMENT_DELAY_BANDS)[number]['id']
+/**
+ * The id and the label Kledg prints for each band of the model tables (C. com. A441-2, annexe 4-1);
+ * which bands there are, their order and their days come from Ccom_a441_2.
+ */
+const BAND_LABELS = {
+  ZeroJour: { id: 'd0', label: '0 jour (indicatif)' },
+  De1A30Jours: { id: 'd1', label: '1 à 30 jours' },
+  De31A60Jours: { id: 'd31', label: '31 à 60 jours' },
+  De61A90Jours: { id: 'd61', label: '61 à 90 jours' },
+  De91JoursEtPlus: { id: 'd91', label: '91 jours et plus' },
+} as const satisfies Record<Ccom_a441_2.Tranche['tag'], { id: string; label: string }>
+
+/** The bands of the model tables in force on `day`, in their order, with their first and last day (null for the last band). */
+export function paymentDelayBands(day: string) {
+  const { colonnes } = Ccom_a441_2.tranches({ dateAppreciationIn: date(day) })
+  if (colonnes.length === 0) throw new Error(`No model table of the payment delays on ${day} (C. com. A441-2)`)
+  return colonnes.map((c) => {
+    const last = optional(c.dernierJour)
+    return { ...BAND_LABELS[c.tranche.tag], from: int(c.premierJour), to: last === null ? null : int(last) }
+  })
+}
+
+export type PaymentDelayBandId = (typeof BAND_LABELS)[keyof typeof BAND_LABELS]['id']
 
 export interface DelayInvoice {
   direction: 'SALE' | 'PURCHASE'
@@ -67,8 +121,8 @@ export interface PaymentDelays {
   closingDate: string
   received: PaymentDelaysTable
   issued: PaymentDelaysTable
-  /** C of the model: the reference of the delays (paymentDelaysReport delaysReference). */
-  delaysReference: PaymentDelaysReport['delaysReference']
+  /** C of the model: the reference of the delays (Ccom_d441_6.rapport referenceDesRetards). */
+  delaysReference: PaymentDelaysLaw['delaysReference']
   /** The amounts are said including tax (statesTaxBasis of the law). */
   taxBasis: 'TTC'
   /** Invoices Kledg read, all directions: 0 when Kledg holds none, the tables are then empty. */
@@ -77,9 +131,10 @@ export interface PaymentDelays {
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
 
-function bandOf(daysLate: number): PaymentDelayBandId {
-  const band = PAYMENT_DELAY_BANDS.find((b) => daysLate >= b.from && (b.to === null || daysLate <= b.to))
-  return (band ?? PAYMENT_DELAY_BANDS[PAYMENT_DELAY_BANDS.length - 1]).id
+function bandOf(daysLate: number, closingDate: string): PaymentDelayBandId {
+  const colonne = optional(Ccom_a441_2.trancheDeRetard({ dateAppreciationIn: date(closingDate), retardIn: integer(daysLate, 'daysLate') }).colonne)
+  if (colonne === null) throw new Error(`No model table of the payment delays on ${closingDate} (C. com. A441-2)`)
+  return BAND_LABELS[colonne.tranche.tag].id
 }
 
 const shareBp = (amountCents: number, totalCents: number) => (totalCents > 0 ? Math.round((amountCents * 10_000) / totalCents) : null)
@@ -87,7 +142,8 @@ const shareBp = (amountCents: number, totalCents: number) => (totalCents > 0 ? M
 function tableOf(direction: 'received' | 'issued', invoices: DelayInvoice[], startDate: string, closingDate: string): PaymentDelaysTable {
   const own = invoices.filter((i) => (direction === 'issued' ? i.direction === 'SALE' : i.direction === 'PURCHASE'))
   const yearTotalCents = own.filter((i) => i.issueDate >= startDate && i.issueDate <= closingDate).reduce((s, i) => s + (i.creditNote ? -Math.abs(i.totalInclTaxCents) : i.totalInclTaxCents), 0)
-  const sums = new Map<PaymentDelayBandId, { count: number; amountCents: number }>(PAYMENT_DELAY_BANDS.map((b) => [b.id, { count: 0, amountCents: 0 }]))
+  const bands = paymentDelayBands(closingDate)
+  const sums = new Map<PaymentDelayBandId, { count: number; amountCents: number }>(bands.map((b) => [b.id, { count: 0, amountCents: 0 }]))
   const excluded = { count: 0, amountCents: 0 }
   for (const invoice of own) {
     if (invoice.creditNote || invoice.issueDate > closingDate) continue
@@ -99,11 +155,11 @@ function tableOf(direction: 'received' | 'issued', invoices: DelayInvoice[], sta
       continue
     }
     // Days past the due date at the closing; not due yet: the indicative column of 0 day
-    const sum = sums.get(bandOf(Math.max(daysBetween(invoice.dueDate, closingDate), 0)))!
+    const sum = sums.get(bandOf(Math.max(daysBetween(invoice.dueDate, closingDate), 0), closingDate))!
     sum.count += 1
     sum.amountCents += unpaid
   }
-  const cells: PaymentDelayCell[] = PAYMENT_DELAY_BANDS.map((b) => {
+  const cells: PaymentDelayCell[] = bands.map((b) => {
     const sum = sums.get(b.id)!
     return { band: b.id, label: b.label, count: sum.count, amountCents: sum.amountCents, shareBp: shareBp(sum.amountCents, yearTotalCents) }
   })
@@ -117,10 +173,10 @@ function tableOf(direction: 'received' | 'issued', invoices: DelayInvoice[], sta
 /**
  * The tables of D441-6, I at `closingDate` for the exercice opened on
  * `startDate`, as the law describes them on that day (`law`, from
- * paymentDelaysReport). Throws when the law asks for another presentation
+ * paymentDelaysLaw). Throws when the law asks for another presentation
  * than the invoices unpaid at the closing: Kledg does not draw it.
  */
-export function paymentDelaysTables(input: { startDate: string; closingDate: string; invoices: DelayInvoice[]; law: PaymentDelaysReport }): PaymentDelays {
+export function paymentDelaysTables(input: { startDate: string; closingDate: string; invoices: DelayInvoice[]; law: PaymentDelaysLaw }): PaymentDelays {
   if (input.law.presentation !== 'unpaid-at-closing') throw new Error(`No table of the payment delays for the presentation ${input.law.presentation} (C. com. D441-6)`)
   if (!input.law.delayBands || !input.law.shareOfPurchasesOrTurnover) throw new Error('The tables of C. com. D441-6, I are by band of delay and share of the purchases or turnover')
   return {

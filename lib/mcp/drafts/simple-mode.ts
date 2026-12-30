@@ -18,22 +18,44 @@ import { CATEGORY_IDS } from '@/lib/simple/categories'
 import { confirmExpense } from '@/lib/simple/confirm-expense.service'
 import { fromCents } from '@/lib/utils/money'
 import { draftTool, type RegisterDraftTool } from './define'
-import { bankBalances, fuelVatDeduction, lowValueGift, salesInvoiceAccounts, vatAccountsFor, vatDeductionExclusion } from '@kledg/law'
+import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
+import * as Cgian2_206 from '@kledg/law/Cgian2_206'
+import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
+import * as Cibs_l221_38 from '@kledg/law/Cibs_l221_38'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { UNIT, cents, date, int, money, textInForce, type CDate, type Versioned, optional } from '@kledg/law/valeurs'
+import * as Pcg_1214_41 from '@kledg/law/Pcg_1214_41'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { vatDueText } from '@/lib/mcp/law-copy'
-import { formatBp, formatEuros, inForce, lawToday } from '@/lib/utils/law-format'
+import { formatBp, formatEuros, lawToday } from '@/lib/utils/law-format'
 
 /** Figures and accounts of the descriptions, from @kledg/law on the day the server starts. */
 const LAW_DAY = lawToday()
-const BANK_ACCOUNT = bankBalances([]).account.number
-const COLLECTED_VAT = vatAccountsFor('collected')
-const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
+/** The day as a Catala date when `module` holds a version on it, else an error naming the rule (copy never falls back to an old figure). */
+function held<Tag extends string>(module: Versioned<Tag>, day: string, rule: string): CDate {
+  if (!textInForce(module, day)) throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
+  return date(day)
+}
+/** The deductible VAT on 10 000 cents of VAT on diesel for an excluded car on `day`. */
+function dieselDeductibleCents(day: string): number {
+  const r = Ordonnance_2025_1247_49.deductionCarburant({ dateAppreciationIn: date(day), categorieIn: Cibs_l221_38.CategorieCarburant.Gazoles(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) })
+  if (r.code.tag === 'AucunCode') throw new Error(`CGI art. 298, 4: aucune règle de @kledg/law au ${day}`)
+  return cents(r.taxeDeductible)
+}
+const BANK_ACCOUNT = String(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)
+const COLLECTED_VAT = Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe.Collectee(UNIT) })
+const CUSTOMER_ACCOUNT = String(Pcg_1214_41.factureDeVente({}).compteClient)
 // The deductible share of 10 000 cents of VAT on diesel for an excluded car reads as basis points
-/** The cases of CGI ann. II art. 206, IV, 2 excluding passenger transport, staff lodging and the services of passenger vehicles today (vatDeductionExclusion). */
+/** The cases of CGI ann. II art. 206, IV, 2 excluding passenger transport, staff lodging and the services of passenger vehicles today (Cgian2_206.admissionNulle). */
 const EXCLUDED_CASES = (
-  [[{ kind: 'passenger_transport' }, false], [{ kind: 'free_lodging' }, false], [{ kind: 'passenger_vehicle' }, true]] as const
-).map(([expense, relatedService]) => `${inForce(vatDeductionExclusion({ asOf: LAW_DAY, expense, relatedService }), 'CGI ann. II art. 206').exclusionCase}°`)
-const FUEL_SHARE = formatBp(inForce(fuelVatDeduction({ asOf: LAW_DAY, fuel: 'diesel', excludedVehicle: true, vatCents: 10_000 }), 'CGI art. 298, 4').deductibleCents)
-const GIFT_CEILING = formatEuros(inForce(lowValueGift({ asOf: LAW_DAY, valueInclVatCents: 0 }), 'CGI ann. IV art. 28-00 A').ceilingCents)
+  [
+    [Cgian2_206.Depense.TransportDePersonnes(false), false],
+    [Cgian2_206.Depense.LogementGratuitDirigeantsOuPersonnel(false), false],
+    [Cgian2_206.Depense.VehiculeTransportDePersonnes(Cgian2_206.ExceptionVehicule.AucuneException(UNIT)), true],
+  ] as const
+).map(([expense, relatedService]) => `${int(Cgian2_206.admissionNulle({ dateAppreciationIn: held(Cgian2_206, LAW_DAY, 'CGI ann. II art. 206'), depenseIn: expense, serviceAfferentIn: relatedService }).cas)}°`)
+const FUEL_SHARE = formatBp(dieselDeductibleCents(LAW_DAY))
+const GIFT_CEILING = formatEuros(cents(Cgian4_28_00_a.cadeauTresFaibleValeur({ dateAppreciationIn: held(Cgian4_28_00_a, LAW_DAY, 'CGI ann. IV art. 28-00 A'), valeurToutesTaxesComprisesIn: money(0) }).plafond))
 const REVERSE_CHARGE_DUE = vatDueText('reverse_charged_services', LAW_DAY)
 
 export function registerSimpleModeDraftTools(register: RegisterDraftTool): void {
@@ -42,8 +64,8 @@ export function registerSimpleModeDraftTools(register: RegisterDraftTool): void 
       name: 'accept_expense_suggestion',
       title: 'Classer une dépense ou une recette à vérifier',
       summary:
-        // LAW-MISSING: the meal split accounts 6256 / 62568, BOI-BNC-BASE-40-60-60
-        `Confirms one bank transaction of list_expenses_to_review as a DRAFT entry reconciled with it: the bank line on ${BANK_ACCOUNT}, the charge or product of the category and its VAT (recoverable VAT per the category rule: none on passenger transport, staff lodging and passenger vehicles, CGI ann. II art. 206, IV, 2, ${EXCLUDED_CASES.join(', ')}; ${FUEL_SHARE} on passenger car fuel, gifts up to ${GIFT_CEILING} TTC), in the BQ journal, on the accounts of the fiscal year of the transaction date. Money in (side credit) works the same way: an income category (sale with its collected VAT on ${COLLECTED_VAT.subdivision?.number ?? COLLECTED_VAT.account.number}, subsidy, interest...), a movement (loan received, partner current account, VAT refund) or the refund of an expense (the charge and its VAT reversed); or, with invoiceId (suggestion.invoice.invoiceId), the payment of an open sales invoice: bank line and customer line (${CUSTOMER_ACCOUNT} of the invoice, customer auxiliary account), the payment being recorded on the invoice and lettered by the invoices module once a person validates the entry. Without categoryId, ruleId nor invoiceId it confirms the suggestion as proposed; with categoryId, that category of the catalogue (answers: { questionId: answerId } when the category asks a question; for a company taxed at the impôt sur le revenu, the meal answer alone means the exploitant or an associé: the charge is split, only the frais supplémentaires on 6256, the rest on 62568 to add back, BOI-BNC-BASE-40-60-60, explained in mealNote; alone-employee keeps it whole); with ruleId, the entry that transaction rule produces. Returns the entry id and its lines. 409 when the transaction is already reconciled or the invoice already paid; 404 for an invoice of another company.`,
+        // PRODUCT: the meal split accounts 6256 / 62568, BOI-BNC-BASE-40-60-60
+        `Confirms one bank transaction of list_expenses_to_review as a DRAFT entry reconciled with it: the bank line on ${BANK_ACCOUNT}, the charge or product of the category and its VAT (recoverable VAT per the category rule: none on passenger transport, staff lodging and passenger vehicles, CGI ann. II art. 206, IV, 2, ${EXCLUDED_CASES.join(', ')}; ${FUEL_SHARE} on passenger car fuel, gifts up to ${GIFT_CEILING} TTC), in the BQ journal, on the accounts of the fiscal year of the transaction date. Money in (side credit) works the same way: an income category (sale with its collected VAT on ${optional(COLLECTED_VAT.subdivision) ?? COLLECTED_VAT.compte}, subsidy, interest...), a movement (loan received, partner current account, VAT refund) or the refund of an expense (the charge and its VAT reversed); or, with invoiceId (suggestion.invoice.invoiceId), the payment of an open sales invoice: bank line and customer line (${CUSTOMER_ACCOUNT} of the invoice, customer auxiliary account), the payment being recorded on the invoice and lettered by the invoices module once a person validates the entry. Without categoryId, ruleId nor invoiceId it confirms the suggestion as proposed; with categoryId, that category of the catalogue (answers: { questionId: answerId } when the category asks a question; for a company taxed at the impôt sur le revenu, the meal answer alone means the exploitant or an associé: the charge is split, only the frais supplémentaires on 6256, the rest on 62568 to add back, BOI-BNC-BASE-40-60-60, explained in mealNote; alone-employee keeps it whole); with ruleId, the entry that transaction rule produces. Returns the entry id and its lines. 409 when the transaction is already reconciled or the invoice already paid; 404 for an invoice of another company.`,
       never: 'validates the entry (it stays a draft whatever the company setting, a person validates it in Kledg), creates a transaction rule, or sends a receipt to the bank.',
       amounts: 'euros',
       units: 'Line amounts returned in euros.',

@@ -23,7 +23,7 @@
  * Pure and client-safe.
  */
 
-import type { FinedDocument, OfficialAssessmentReturn, ReassessedWithholding, RecoveredTax, StatementFineDocument } from '@kledg/law'
+import type { FinedDocument, OfficialAssessmentReturn, ReassessedWithholding, RecoveredTax, StatementFineDocument } from './law'
 
 export type PenaltyRegime =
   | 'tax-return'
@@ -141,7 +141,7 @@ const REGIMES: Record<string, RegimeOf> = {
   // VAT additions: the OSS return is filed on the one-stop shop; the coefficient regularisation goes on a CA3.
   'tva-oss': other('CGI, art. 298 sexdecies G (déclaration OSS)', { label: 'Guichet unique OSS (impots.gouv.fr)', url: 'https://www.impots.gouv.fr/professionnel' }),
   'tva-coefficient': other('CGI, ann. II, art. 206 (régularisation sur la déclaration de TVA)'),
-  // Real-estate taxes: their surcharges and fines are computed on the Locaux page (rollTaxLatePayment, housingOccupancyFine, propertyDeclarationFine).
+  // Real-estate taxes: their surcharges and fines are computed on the Locaux page (Cgi_1730.majoration, Cgi_1770_terdecies.amende, Cgi_1729_c.amende).
   'taxe-fonciere': other('CGI, art. 1730 (majoration de 10 %, page Locaux)'),
   'taxe-habitation-rs': other('CGI, art. 1730 (majoration de 10 %, page Locaux)'),
   'taxe-logements-vacants': other('CGI, art. 1730 (majoration de 10 %, page Locaux)'),
@@ -163,6 +163,8 @@ const REGIMES: Record<string, RegimeOf> = {
   // The TGAP is recovered under the procedures and sanctions of the taxes on turnover (CGI art. 299 septies, II).
   tgap: taxReturn('vat', 'vat'),
   'tgap-acompte': taxPayment('vat'),
+  // The taxes on waste of the CIBS go on the common return of the taxes on goods and services (D161-27): Kledg does not compute their sanctions.
+  'taxes-dechets': other('CIBS, art. L433-70, L433-103 et D161-27 (taxes sur les déchets)'),
   // The last VAT return after a cessation is a VAT return (CGI 287); registration declarations bear the interest and surcharges of CGI 1727 and 1728 on the duty, not computed here yet.
   'tva-cessation': taxReturn('vat', 'vat'),
   'enregistrement-cession-titres': other('CGI, art. 1727 et 1728 (droits d’enregistrement, formulaire 2759)'),

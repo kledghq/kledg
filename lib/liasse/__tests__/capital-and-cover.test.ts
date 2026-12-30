@@ -112,7 +112,7 @@ describe('form 2033-G-SD, filiales et participations', () => {
     const form = subsidiaries()
     expect(cellByBox(form, '905')).toMatchObject({ source: 'record', value: { kind: 'count', value: 1 } })
     expect(form.sections.find((s) => s.id === 'subsidiaries')!.rows.map((r) => r.label)).toEqual(['Lumen Lyon'])
-    // The share in the copy is form2033GListingThreshold of @kledg/law
+    // The share in the copy is that of F2033_<millésime>_2033_g of @kledg/law
     expect(form.sections.find((s) => s.id === 'subsidiaries')!.title).toBe('Filiales et participations (10\u202f% du capital ou plus)')
     expect(subsidiaries({ form: { id: '2059-G', number: '2059-G-SD', title: 'Filiales et participations' }, subsidiaries: [] }).sections.find((s) => s.id === 'subsidiaries')!.note).toBe("Aucune société dont l'entreprise détient directement 10\u202f% ou plus du capital.")
     expect(form.checks.every((c) => c.ok)).toBe(true)
@@ -151,7 +151,7 @@ describe('form 2065-SD', () => {
   it('splits the tax result by rate with form2065Boxes, and fills what Kledg knows of the company', () => {
     const form = cover({ taxResultCents: 5_250_000, turnoverCents: 50_000_000, capitalPaidUp: true, naturalPersons75: true, reliable: true })
     const byLabel = (label: string) => cellsOf(form).find((x) => x.cell.label === label)?.cell
-    // The rates in the labels are those of @kledg/law at the closing (corporateTaxRates, longTermGainRate, dividendAbatementRate)
+    // The rates in the labels are those of @kledg/law at the closing (corporateTaxRates, Cgi_219.tauxPlusValueLongTerme, Cgi_158.abattementDividendes)
     expect(byLabel('Bénéfice imposable à 15\u202f%')).toMatchObject({ source: 'worksheet', value: { kind: 'amount', euros: 42_500 } })
     expect(byLabel('Bénéfice imposable au taux normal')).toMatchObject({ value: { kind: 'amount', euros: 10_000 } })
     expect(byLabel("Régime simplifié d'imposition")?.value).toEqual({ kind: 'flag', value: true })

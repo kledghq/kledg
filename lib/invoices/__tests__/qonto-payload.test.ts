@@ -30,11 +30,17 @@ describe('payload of a Qonto client invoice (GAPS 148)', () => {
     const goods = (position: number) => ({ ...(line(position, 0, null) as object), nature: 'GOODS' }) as never
     const payload = payloadOf(invoice({ lines: [goods(1)] }), 'c', 'FR76', { franchise: false, professionalCustomer: false, zeroRated: ['intra-eu-supply', 'export', 'service-outside-france'] })
     expect(payload.terms_and_conditions).toBe('Exonération de TVA, CGI, art. 262 ter, I (livraison intracommunautaire)\nExonération de TVA, CGI, art. 262, I (exportation)')
-    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'GOODS' }, { vatRateBp: 0, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: 'DE123456789', address: { country: 'DE' } } })).toEqual(['intra-eu-supply'])
-    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: null, address: { country: 'US' } } })).toEqual(['export'])
+    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'GOODS' }, { vatRateBp: 0, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: 'DE123456789', address: { country: 'DE' } } }, '2026-06-01')).toEqual(['intra-eu-supply'])
+    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: null, address: { country: 'US' } } }, '2026-06-01')).toEqual(['export'])
     // Goods to a customer of another member state without a VAT number, or to a French customer: none
-    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: null, address: { country: 'DE' } } })).toEqual([])
-    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 2000, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: null, address: { country: 'FR' } } })).toEqual([])
+    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: null, address: { country: 'DE' } } }, '2026-06-01')).toEqual([])
+    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 2000, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: null, address: { country: 'FR' } } }, '2026-06-01')).toEqual([])
+
+    // A customer of Northern Ireland (address in GB, VAT prefix XI): an intra-Community supply of goods from 2021-01-01 (Protocol on Ireland and Northern Ireland art. 8 and 13), an export without the XI number
+    const xi = { vatNumber: 'XI123456789', address: { country: 'GB' } }
+    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'GOODS' }], tiers: xi }, '2026-06-01')).toEqual(['intra-eu-supply'])
+    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: 'GB123456789', address: { country: 'GB' } } }, '2026-06-01')).toEqual(['export'])
+    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'SERVICES' }], tiers: xi }, '2026-06-01')).toEqual(['service-outside-france'])
   })
 
   it('gives the legal basis and the mention of an exempt line', () => {
@@ -59,10 +65,11 @@ describe('payload of a Qonto client invoice (GAPS 148)', () => {
 
   it('carries the franchise mention, and the recovery indemnity for a professional customer (GAPS 166, CO-073)', () => {
     const franchise = payloadOf(invoice({ lines: [line(1, 0, null)] }), 'c', 'FR76', { franchise: true, professionalCustomer: false })
-    // CGI art. 293 E, II word for word (franchiseConsequences of @kledg/law)
+    // CGI art. 293 E, II word for word (Cgi_293_e.consequencesFranchise of @kledg/law)
     expect(franchise.terms_and_conditions).toBe('TVA non applicable, article 293 B du CGI')
     const in2027 = payloadOf(invoice({ issueDate: new Date('2027-02-01T00:00:00Z'), lines: [line(1, 0, null)] }), 'c', 'FR76', { franchise: true, professionalCustomer: false })
-    expect(in2027.terms_and_conditions).toBe('TVA non applicable, article L. 233-21 du CIBS')
+    // From 2027 too: ordonnance n° 2025-1247, art. 15 defers the repeal of CGI art. 293 E, II and CIBS art. L233-21 prescribes no mention (GAPS 276)
+    expect(in2027.terms_and_conditions).toBe('TVA non applicable, article 293 B du CGI')
     const professional = payloadOf(invoice({ lines: [line(1, 2000, null)] }), 'c', 'FR76', { franchise: false, professionalCustomer: true })
     expect(professional.terms_and_conditions).toBe('Indemnité forfaitaire pour frais de recouvrement en cas de retard de paiement\u00a0: 40\u00a0€ (C. com. art. L. 441-10 et D. 441-5).')
   })

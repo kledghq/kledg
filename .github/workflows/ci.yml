@@ -28,6 +28,10 @@ jobs:
       - run: pnpm lint
       - name: Every test file in exactly one test group
         run: node scripts/test-groups.mjs check
+      - name: Compliance inventory and support matrix up to date
+        run: |
+          python3 -I compliance/matrix.py inventory-check
+          python3 -I compliance/support.py check
 
   # The production build (next build), as Vercel runs it: bundling errors such as
   # a dependency requiring a module that is not installed only show up here.

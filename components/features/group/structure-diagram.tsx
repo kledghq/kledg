@@ -24,7 +24,7 @@ import { ownership } from './space'
  * is written as a list for screen readers ("Lire l'organigramme en texte").
  */
 
-/** The kind of a holding in a few words; below a participation, the bound of C. com. L233-2 read today (@kledg/law participationKind). */
+/** The kind of a holding in a few words; below a participation, the bound of C. com. L233-2 read today (@kledg/law Ccom_l233_1.filiale, Ccom_l233_2.participation). */
 function kindShort(kind: ParticipationKind): string {
   if (kind !== 'autre') return kind
   const bounds = participationThresholds(lawToday())

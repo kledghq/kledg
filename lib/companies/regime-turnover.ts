@@ -9,15 +9,16 @@
  * ceiling was passed. In the calendar year of a creation or a cessation the
  * ceiling, not the turnover, is prorated to the days of activity (CIBS art.
  * L162-6 until 2026, III, c from 2027; BOI-BIC-DECLA-10-10-20 § 30): the
- * caller gives the prorated ceilings (simplifiedRegimeProratedThreshold). Until 2026 the ceiling is the one of
- * CIBS art. L162-4 (indexed, art. A162-7); from 2027 the article sets it
+ * caller gives the prorated ceilings (Cibs_l162_6.seuilCorrige, Cgi_302_septies_a_bis.seuilAjuste). Until 2026 the ceiling is the one of
+ * CIBS art. L162-4 (its own amounts in 2022, the values revised by art.
+ * A162-7 when Cgi_302_septies_a.seuilsDuRegime says `indexe`); from 2027 the article sets it
  * (840 000 € for sales and lodging, 254 000 € for the other activities).
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054374027
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051221167
+ * `Cgi_302_septies_a_bis`
+ * `Cgi_302_septies_a_bis`
  *
  * Micro regime (CGI art. 50-0, 1): turnover of the previous year or of the
  * year before within the ceilings of each category.
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373853
+ * `Cgi_50_0`
  *
  * The main activity ("commerce principal": selling goods, food and drink or
  * providing lodging, or another business) is typed with the regime in the
@@ -30,7 +31,10 @@
  */
 
 import { z } from 'zod'
-import { microRegime, simplifiedRegime, simplifiedRegimeCeilings, simplifiedVatRegimeThresholds, type MicroTurnover } from '@kledg/law'
+import * as Cgi_50_0 from '@kledg/law/Cgi_50_0'
+import * as Cgi_302_septies_a_bis from '@kledg/law/Cgi_302_septies_a_bis'
+import * as Cgi_302_septies_a from '@kledg/law/Cgi_302_septies_a'
+import { UNIT, cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
 import { eur } from '@/lib/approval/documents/model'
 
 /** Main activity of CGI art. 302 septies A bis, III, b and art. 50-0, 1: sales of goods and lodging, or another business. */
@@ -57,6 +61,13 @@ const YearTurnover = z.object({
  * that one, each adjusted to a full year ("ajusté s'il y a lieu au prorata
  * du temps d'exploitation").
  */
+/** Turnover of a calendar year by category of CGI art. 50-0, 1, in cents. */
+export interface MicroTurnover {
+  salesCents: number
+  touristLettingsCents?: number
+  otherCents: number
+}
+
 export const MicroTurnoverSchema = z.object({ previousYear: YearTurnover, yearBefore: YearTurnover })
 export type MicroTurnoverInput = z.infer<typeof MicroTurnoverSchema>
 
@@ -87,12 +98,24 @@ export interface SimplifiedRegimeCheck {
 
 /** Ceilings of III, b on a day: the article itself from 2027, CIBS art. L162-4 before. */
 export function simplifiedRegimeCeilingsOn(asOf: string): { salesCents: number; otherCents: number } | null {
-  const own = simplifiedRegimeCeilings({ asOf })
-  if (own.applicable && own.salesCeilingCents !== null && own.otherCeilingCents !== null) return { salesCents: own.salesCeilingCents, otherCents: own.otherCeilingCents }
-  const sales = simplifiedVatRegimeThresholds({ asOf, activity: 'sales_lodging' })
-  const other = simplifiedVatRegimeThresholds({ asOf, activity: 'other' })
-  if (!sales.applicable || !other.applicable) return null
-  return { salesCents: sales.previousYearCents, otherCents: other.previousYearCents }
+  const own = textInForce(Cgi_302_septies_a_bis, asOf) ? Cgi_302_septies_a_bis.seuilsRegimeSimplifie({ dateAppreciationIn: date(asOf) }) : null
+  if (own?.seuilsFixesParLArticle) return { salesCents: cents(own.seuilVentes), otherCents: cents(own.seuilAutres) }
+  const salesCents = vatRegimeThreshold(asOf, true)
+  const otherCents = vatRegimeThreshold(asOf, false)
+  if (salesCents === null || otherCents === null) return null
+  return { salesCents, otherCents }
+}
+
+/**
+ * Threshold of the régime simplifié of VAT for the previous year's turnover on `asOf`: CGI art. 302 septies A, I
+ * until 2021 (the text of the day), CIBS art. L162-4 for the thresholds of the year of `asOf` from 2022 to 2026 (null
+ * while the threshold of the year is not in the code, the article's own or revised by art. A162-7, or the threshold of L162-5 is not); null
+ * from 2027 (repealed).
+ */
+function vatRegimeThreshold(asOf: string, salesLodging: boolean): number | null {
+  const d = date(asOf)
+  const r = Cgi_302_septies_a.seuilsDuRegime({ dateAppreciationIn: d, anneeIn: integer(Number(asOf.slice(0, 4))), activiteIn: salesLodging ? Cgi_302_septies_a.Activite.VenteOuLogement(UNIT) : Cgi_302_septies_a.Activite.Autres(UNIT) })
+  return r.seuilConnu ? cents(r.seuil) : null
 }
 
 /** Whether the turnover of the books still allows the régime simplifié the company declares. */
@@ -103,17 +126,18 @@ export function simplifiedRegimeCheck(input: SimplifiedRegimeTurnover): Simplifi
   const ofPrevious = input.previousYearCeilings ?? ceilings
   const ofBefore = input.yearBeforeCeilings ?? ceilings
   // Without the year before in Kledg, the grace year of IV cannot be ruled out: the turnover of that year counts as within the ceiling.
-  // simplifiedRegime reads one ceiling for the two years: when the ceiling of the year before is prorated apart, its turnover is put
+  // Cgi_302_septies_a_bis.regimeSimplifie reads one ceiling for the two years: when the ceiling of the year before is prorated apart, its turnover is put
   // on the same side of the ceiling of the previous year as it is of its own.
   const open = (kind: keyof Ceilings) => {
     const ceilingCents = ofPrevious[kind]
     const before = input.yearBeforeCents ?? 0
     const yearBeforeTurnoverCents = before <= ofBefore[kind] ? Math.min(before, ceilingCents) : Math.max(before, ceilingCents + 1)
-    return simplifiedRegime({ asOf: input.asOf, ceilingCents, previousYearTurnoverCents: previous, yearBeforeTurnoverCents })
+    const r = Cgi_302_septies_a_bis.regimeSimplifie({ dateAppreciationIn: date(input.asOf), seuilIn: money(ceilingCents, 'ceilingCents'), chiffreAffairesAnneePrecedenteIn: money(previous, 'previousYearCents'), chiffreAffairesPenultiemeAnneeIn: money(yearBeforeTurnoverCents, 'yearBeforeCents'), changementDActiviteIn: false })
+    return { open: r.regimeOuvert, keptAfterExcess: r.maintienApresDepassement }
   }
+  if (!textInForce(Cgi_302_septies_a_bis, input.asOf)) return { ceilings, status: 'unknown', warning: null }
   const sales = open('salesCents')
   const other = open('otherCents')
-  if (!sales.applicable || !other.applicable) return { ceilings, status: 'unknown', warning: null }
   const source = 'CGI, art. 302 septies A bis, III et IV'
   if (input.mainActivity) {
     const own = input.mainActivity === 'sales_lodging' ? { result: sales, ceilingCents: ofPrevious.salesCents, label: "les ventes et l'hébergement" } : { result: other, ceilingCents: ofPrevious.otherCents, label: "les activités autres que les ventes et l'hébergement" }
@@ -159,9 +183,10 @@ export function simplifiedRegimeCheck(input: SimplifiedRegimeTurnover): Simplifi
  * 31 December of the year. The turnover by category is given by the caller.
  */
 export function microRegimeTurnoverCheck(input: { asOf: string; previousYear: MicroTurnover; yearBefore: MicroTurnover }): { applies: boolean | null; warning: string | null } {
-  const result = microRegime(input)
-  if (!result.applicable) return { applies: null, warning: null }
-  if (result.applies) return { applies: true, warning: null }
+  if (!textInForce(Cgi_50_0, input.asOf)) return { applies: null, warning: null }
+  const turnover = (t: MicroTurnover, name: string) => ({ ventes: money(t.salesCents, `${name}.salesCents`), meublesDeTourisme: money(t.touristLettingsCents ?? 0, `${name}.touristLettingsCents`), autres: money(t.otherCents, `${name}.otherCents`) })
+  const result = Cgi_50_0.regimeMicro({ dateAppreciationIn: date(input.asOf), anneePrecedenteIn: turnover(input.previousYear, 'previousYear'), penultiemeAnneeIn: turnover(input.yearBefore, 'yearBefore') })
+  if (result.regimeApplicable) return { applies: true, warning: null }
   return {
     applies: false,
     warning:
@@ -172,8 +197,8 @@ export function microRegimeTurnoverCheck(input: { asOf: string; previousYear: Mi
 /**
  * Why the micro regime cannot start on `startDate` with the turnover typed,
  * or null. The regime of a year reads the two calendar years before it, with
- * the ceilings in force on 31 December of that year (microCeilings of
- * @kledg/law). Null too when the law of that day gives no ceiling.
+ * the ceilings in force on 31 December of that year (Cgi_50_0.regimeMicro
+ * of @kledg/law). Null too when the law of that day gives no ceiling.
  */
 export function microTurnoverRefusal(startDate: string, turnover: MicroTurnoverInput): string | null {
   return microRegimeTurnoverCheck({ asOf: `${startDate.slice(0, 4)}-12-31`, previousYear: turnover.previousYear, yearBefore: turnover.yearBefore }).warning

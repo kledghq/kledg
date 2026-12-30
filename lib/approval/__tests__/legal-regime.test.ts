@@ -95,7 +95,7 @@ describe('approval regime per legal form', () => {
   })
 })
 
-describe('who decides, from accountsApprovalRegime of @kledg/law (C. com. L223-26, L223-31, L225-100, L227-9)', () => {
+describe('who decides, from Ccom_l223_26.regimeApprobation, Ccom_l223_27.consultationEcrite, Ccom_l223_31.regimeApprobation of @kledg/law (C. com. L223-26, L223-31, L225-100, L227-9)', () => {
   it('reads the deciding body and the majority of each commercial form on the closing day', () => {
     expect([regimeOf('SARL', '2026-06-30', '2025-12-31'), regimeOf('EURL', '2026-06-30', '2025-12-31'), regimeOf('SAS', '2026-06-30', '2025-12-31'), regimeOf('SASU', '2026-06-30', '2025-12-31'), regimeOf('SA', '2026-06-30', '2025-12-31')].map((r) => [r.form, r.decidingBody, r.majority])).toEqual([
       ['SARL', "l'assemblée générale ordinaire des associés", 'sarl'],

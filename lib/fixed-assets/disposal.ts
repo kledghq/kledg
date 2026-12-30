@@ -20,8 +20,8 @@
  *              corporelles", the price excluding VAT;
  * for a destruction or a theft, the insurance indemnity goes to 757 like a
  * price (PCG art. 1222-75).
- * The accounts come from `disposalEntryAccounts`, `disposedAssetBookValue`
- * and `otherOperatingIncomeAccount` of @kledg/law (PCG art. 1214-46,
+ * The accounts come from `Pcg_1214_46.cession`, `Pcg_1221_65.valeurComptableCedee`
+ * and `Pcg_1222_75.produitDeGestion` of @kledg/law (PCG art. 1214-46,
  * 1221-65, 1222-75).
  * Titres de participation (261, 266) leave through 6671 "Valeurs comptables
  * des immobilisations financières cédées" and 7671 "Produits des cessions
@@ -43,7 +43,7 @@
  *   real-estate companies (a, third paragraph: 19 %) and, on option, the
  *   net income of patents of art. 238 (a, second paragraph: 10 %). Kledg
  *   computes the first; the others are not followed.
- *   CGI art. 219: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542939
+ *   CGI art. 219: `Cgi_219`
  * - impôt sur le revenu (CGI art. 39 duodecies): an asset held less than
  *   two years gives a short-term gain (2, a) or loss (4, a and b); held two
  *   years or more, a depreciable asset gives a short-term gain up to the
@@ -51,19 +51,25 @@
  *   short-term loss (4, b); a non-depreciable asset gives a long-term gain
  *   (3) or loss (5). Long-term net gains are taxed at 12.8 % (CGI art. 39
  *   quindecies, I-1).
- *   CGI art. 39 duodecies: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051203546
+ *   CGI art. 39 duodecies: `Cgi_39_duodecies`
  * - two years: counted day to day; an asset acquired on 29 February has
  *   been held two years on 28 February two years later (no 29th that year:
  *   the last day of the month).
- * The split and the rates come from `disposalGainRegime` and
- * `longTermGainTax` of @kledg/law.
+ * The split and the rates come from Cgi_39_duodecies.regimePlusOuMoinsValue
+ * and Cgi_219.tauxPlusValueLongTerme and impositionPlusValueLongTerme.
  * Exemptions (CGI art. 151 septies, 238 quindecies...) depend on facts
  * Kledg does not hold: they are flagged, never applied.
  */
 
-import { disposalEntryAccounts, disposalGainRegime, disposedAssetBookValue, longTermGainTax, otherOperatingIncomeAccount } from '@kledg/law'
-import { chartAccount } from '@/lib/accounting/pcg-labels'
+import * as Cgi_219 from '@kledg/law/Cgi_219'
+import * as Cgi_39_duodecies from '@kledg/law/Cgi_39_duodecies'
+import * as Pcg_1214_46 from '@kledg/law/Pcg_1214_46'
+import * as Pcg_1221_65 from '@kledg/law/Pcg_1221_65'
+import * as Pcg_1222_75 from '@kledg/law/Pcg_1222_75'
+import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
+import { chartAccount, listed } from '@/lib/accounting/pcg-labels'
 import { formatIsoDateFr } from '@/lib/utils/date'
+import { bpRound } from '@/lib/law/numbers'
 
 export const DISPOSAL_KINDS = ['sale', 'scrap', 'destruction', 'theft'] as const
 export type DisposalKind = (typeof DISPOSAL_KINDS)[number]
@@ -79,31 +85,31 @@ export function isDisposalKind(value: unknown): value is DisposalKind {
   return typeof value === 'string' && (DISPOSAL_KINDS as readonly string[]).includes(value)
 }
 
-const intangibleOrTangible = disposalEntryAccounts({ asset: 'intangibleOrTangible' })
-const financial = disposalEntryAccounts({ asset: 'financial' })
+const intangibleOrTangible = Pcg_1214_46.cession({ actifIn: Pcg_1214_46.ActifCede.ImmobilisationIncorporelleOuCorporelle(UNIT), profitIn: false })
+const financial = Pcg_1214_46.cession({ actifIn: Pcg_1214_46.ActifCede.ImmobilisationFinanciere(UNIT), profitIn: false })
 
-/** Accounts of the exit entry of an intangible or tangible asset (PCG art. 1214-46, 1221-65, 1222-75: `disposalEntryAccounts` of @kledg/law). */
+/** Accounts of the exit entry of an intangible or tangible asset (PCG art. 1214-46, 1221-65, 1222-75: `Pcg_1214_46.cession` of @kledg/law). */
 export const DISPOSAL_ACCOUNTS = {
-  bookValue: chartAccount(intangibleOrTangible.exit),
-  proceeds: chartAccount(intangibleOrTangible.price),
-  receivable: chartAccount(intangibleOrTangible.receivable),
+  bookValue: chartAccount(listed(intangibleOrTangible.compteDeLaSortie)),
+  proceeds: chartAccount(listed(intangibleOrTangible.compteDuPrix)),
+  receivable: chartAccount(listed(intangibleOrTangible.compteDeCreance)),
 } as const
 
 /**
  * Income of an insurance indemnity for the total destruction or theft of a
  * fixed asset: 757, like a disposal price (PCG art. 1222-75,
- * `otherOperatingIncomeAccount` of @kledg/law; GAPS 123 of kledg-law).
+ * `Pcg_1222_75.produitDeGestion` of @kledg/law; GAPS 123 of kledg-law).
  */
-export const INSURANCE_TOTAL_LOSS_ACCOUNT = chartAccount(otherOperatingIncomeAccount('insuranceTotalLossOrTheft').account)
+export const INSURANCE_TOTAL_LOSS_ACCOUNT = chartAccount(listed(Pcg_1222_75.produitDeGestion({ produitIn: Pcg_1222_75.Produit.IndemniteDestructionTotaleOuVol(UNIT) }).compte))
 
-// LAW-MISSING: the account of the receivable on the insurer for an indemnity of total destruction or theft (art. 1222-75 names no counterpart; Kledg uses 462 as for a disposal price), PCG art. 1222-75
+// PRODUCT: the account of the receivable on the insurer for an indemnity of total destruction or theft (art. 1222-75 names no counterpart; Kledg uses 462 as for a disposal price), PCG art. 1222-75
 const INSURANCE_RECEIVABLE = DISPOSAL_ACCOUNTS.receivable
 
-/** Accounts of the exit entry of titres de participation (PCG art. 1214-46: `disposalEntryAccounts` of @kledg/law, financial assets). */
+/** Accounts of the exit entry of titres de participation (PCG art. 1214-46: `Pcg_1214_46.cession` of @kledg/law, financial assets). */
 export const SECURITIES_DISPOSAL_ACCOUNTS = {
-  bookValue: chartAccount(financial.exit),
-  proceeds: chartAccount(financial.price),
-  receivable: chartAccount(financial.receivable),
+  bookValue: chartAccount(listed(financial.compteDeLaSortie)),
+  proceeds: chartAccount(listed(financial.compteDuPrix)),
+  receivable: chartAccount(listed(financial.compteDeCreance)),
 } as const
 
 /** Titres de participation (261) and other forms of participation (266): "revêtant ce caractère sur le plan comptable" (CGI art. 219, I, a quinquies). */
@@ -161,21 +167,38 @@ export interface DisposalResult {
   participationLongTerm?: ParticipationLongTerm
 }
 
-const euroWord = (cents: number) => (cents >= 0 ? 'plus-value' : 'moins-value')
+const euroWord = (amountCents: number) => (amountCents >= 0 ? 'plus-value' : 'moins-value')
+
+/** A rate of the Catala in basis points (12 % is 1 200). */
+
+/**
+ * The separate taxation of a net long-term gain of `nature` on `asOf`
+ * (Cgi_219.impositionPlusValueLongTerme, the gross gains being the net gain
+ * when positive), or null when @kledg/law holds no version of art. 219.
+ */
+function longTermGainTaxOf(asOf: string, nature: Cgi_219.NatureGain, netGainCents: number) {
+  if (!textInForce(Cgi_219, asOf)) return null
+  const d = date(asOf)
+  const rate = Cgi_219.tauxPlusValueLongTerme({ dateAppreciationIn: d, natureIn: nature })
+  const r = Cgi_219.impositionPlusValueLongTerme({ dateAppreciationIn: d, natureIn: nature, montantNetIn: money(netGainCents), plusValuesBrutesIn: money(Math.max(netGainCents, 0)) })
+  return { longTermRegime: r.regimeLongTerme, rateBp: bpRound(r.taux), costShareBp: bpRound(rate.tauxQuotePart), costShareCents: cents(r.quotePartFraisEtCharges) }
+}
 
 export function computeDisposal(input: DisposalInput): DisposalResult {
   const netBookValueCents = input.grossCents - input.depreciationCents
   const gainCents = input.priceCents - netBookValueCents
   const day = formatIsoDateFr(input.disposalDate)
   // Two years counted day to day, short and long term (CGI art. 39 duodecies; art. 219, I, a quinquies refers to it)
-  const regime = disposalGainRegime({
-    asOf: input.disposalDate,
-    acquiredOn: input.acquisitionDate,
-    depreciable: input.depreciable,
-    resultCents: gainCents,
-    depreciationDeductedCents: Math.max(0, input.depreciationCents),
-  })
-  const heldTwoYears = regime.applicable ? regime.heldTwoYears : null
+  const regime = textInForce(Cgi_39_duodecies, input.disposalDate)
+    ? Cgi_39_duodecies.regimePlusOuMoinsValue({
+        dateAppreciationIn: date(input.disposalDate),
+        dateAcquisitionIn: date(input.acquisitionDate),
+        bienAmortissableIn: input.depreciable,
+        resultatDeCessionIn: money(gainCents),
+        amortissementsDeduitsIn: money(Math.max(0, input.depreciationCents)),
+      })
+    : null
+  const heldTwoYears = regime ? regime.detenuDeuxAns : null
   const base = { netBookValueCents, gainCents, heldTwoYears }
   const unknown = (text: string): DisposalResult => ({
     ...base,
@@ -185,8 +208,8 @@ export function computeDisposal(input: DisposalInput): DisposalResult {
   })
 
   if (input.taxation === 'IS' && input.participation) {
-    if (!regime.applicable) return unknown('du CGI, art. 39 duodecies')
-    if (!regime.heldTwoYears) {
+    if (!regime) return unknown('du CGI, art. 39 duodecies')
+    if (!regime.detenuDeuxAns) {
       return {
         ...base,
         shortTermCents: gainCents,
@@ -194,8 +217,8 @@ export function computeDisposal(input: DisposalInput): DisposalResult {
         explanation: `Titres de participation détenus moins de deux ans : la ${euroWord(gainCents)} est à court terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '2, a' : '4, a'}), dans le résultat imposé au taux normal.`,
       }
     }
-    const tax = longTermGainTax({ asOf: input.disposalDate, kind: 'participation_shares', netGainCents: gainCents })
-    if (!tax.applicable || !tax.longTermRegime) return unknown('du CGI, art. 219, I, a quinquies')
+    const tax = longTermGainTaxOf(input.disposalDate, Cgi_219.NatureGain.TitresDeParticipation(UNIT), gainCents)
+    if (!tax || !tax.longTermRegime) return unknown('du CGI, art. 219, I, a quinquies')
     const rate = `${(tax.rateBp / 100).toLocaleString('fr-FR')} %`
     const share = `${(tax.costShareBp / 100).toLocaleString('fr-FR')} %`
     return {
@@ -216,8 +239,8 @@ export function computeDisposal(input: DisposalInput): DisposalResult {
     }
   }
   if (input.taxation === 'IS') {
-    const tax = longTermGainTax({ asOf: input.disposalDate, kind: 'other_asset', netGainCents: gainCents })
-    if (!tax.applicable || tax.longTermRegime) return unknown('du CGI, art. 219, I')
+    const tax = longTermGainTaxOf(input.disposalDate, Cgi_219.NatureGain.AutreElementActif(UNIT), gainCents)
+    if (!tax || tax.longTermRegime) return unknown('du CGI, art. 219, I')
     return {
       ...base,
       shortTermCents: gainCents,
@@ -226,9 +249,9 @@ export function computeDisposal(input: DisposalInput): DisposalResult {
     }
   }
   if (input.taxation === 'IR') {
-    if (!regime.applicable) return unknown('du CGI, art. 39 duodecies')
-    const split = { ...base, shortTermCents: regime.shortTermCents, longTermCents: regime.longTermCents }
-    if (!regime.heldTwoYears) return { ...split, explanation: `Bien détenu moins de deux ans : la ${euroWord(gainCents)} est à court terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '2, a' : input.depreciable ? '4, b' : '4, a'}).` }
+    if (!regime) return unknown('du CGI, art. 39 duodecies')
+    const split = { ...base, shortTermCents: cents(regime.courtTerme), longTermCents: cents(regime.longTerme) }
+    if (!regime.detenuDeuxAns) return { ...split, explanation: `Bien détenu moins de deux ans : la ${euroWord(gainCents)} est à court terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '2, a' : input.depreciable ? '4, b' : '4, a'}).` }
     if (!input.depreciable) return { ...split, explanation: `Bien non amortissable détenu au moins deux ans : la ${euroWord(gainCents)} est à long terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '3' : '5'}).` }
     if (gainCents <= 0) return { ...split, explanation: 'Bien amortissable détenu au moins deux ans : la moins-value est à court terme (CGI art. 39 duodecies, 4, b).' }
     return { ...split, explanation: 'Bien amortissable détenu au moins deux ans : la plus-value est à court terme à hauteur des amortissements déduits, à long terme au-delà (CGI art. 39 duodecies, 2, b et 3).' }
@@ -271,10 +294,10 @@ export function disposalEntryLines(input: {
       ? { ...DISPOSAL_ACCOUNTS, proceeds: INSURANCE_TOTAL_LOSS_ACCOUNT, receivable: INSURANCE_RECEIVABLE }
       : DISPOSAL_ACCOUNTS
   const lines: DisposalLine[] = []
-  // Gross value less depreciation (PCG art. 1221-65, `disposedAssetBookValue`); titres de participation have none
+  // Gross value less depreciation (PCG art. 1221-65, `Pcg_1221_65.valeurComptableCedee`); titres de participation have none
   const bookValue = input.participation
     ? input.grossCents - input.depreciationCents
-    : disposedAssetBookValue({ grossCents: input.grossCents, depreciationCents: input.depreciationCents }).bookValueCents
+    : cents(Pcg_1221_65.valeurComptableCedee({ valeurBruteIn: money(input.grossCents, 'grossCents'), amortissementsIn: money(input.depreciationCents, 'depreciationCents') }).montant)
   if (input.depreciationCents > 0 && input.depreciation) {
     lines.push({ ...input.depreciation, debitCents: input.depreciationCents, creditCents: 0 })
   }

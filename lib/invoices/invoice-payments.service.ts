@@ -32,16 +32,17 @@
  *   the payment is recorded as any other and the result carries a warning
  *   with the VAT due and its day when the two days are in different months
  *   (advancePaymentVat). Until 2026-12-31: CGI art. 269, 2, a
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827);
+ *   (`Cgi_269`);
  *   from 2027-01-01: CIBS art. L214-2, 1°
- *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525657).
+ *   (`Cibs_l214_2`).
  *   A purchase is not warned: its VAT, deductible from the same day, is
  *   deducted later, on the invoice, which the buyer must hold anyway;
  * - recording and removing run under a lock per invoice.
  */
 
 import { Prisma } from '@prisma/client'
-import { vatDueOnPayment, vatDueRule } from '@kledg/law'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { cents as centsOf, date, money, UNIT } from '@kledg/law/valeurs'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { ensureJournal } from '@/lib/accounting/fiscal-year-closure/ledger'
@@ -205,10 +206,22 @@ export async function listPaymentCandidates(companyId: string, invoiceId: string
 }
 
 /**
+ * VAT made due by a payment of part of the price: the VAT of the operation in
+ * proportion of the payment in the price including tax, rounded to the
+ * nearest cent (@kledg/law Ordonnance_2025_1247_49.taxeDUnEncaissement:
+ * CGI art. 269, 2 until 2026, CIBS art. L216-7 from 2027).
+ * Null on a day no text is held for.
+ */
+function partPaymentVatCents(day: string, vatCents: number, totalInclTaxCents: number, paymentCents: number): number | null {
+  const r = Ordonnance_2025_1247_49.taxeDUnEncaissement({ dateAppreciationIn: date(day), taxeIn: money(vatCents, 'vatCents'), prixIn: money(totalInclTaxCents, 'totalInclTaxCents'), encaissementIn: money(paymentCents, 'paymentCents') })
+  return r.code.tag === 'AucunCode' ? null : centsOf(r.taxeExigible)
+}
+
+/**
  * VAT of goods made due by a payment received before the invoice (an
  * advance payment): the VAT the invoice's entry books at once (44571), in
- * proportion of the payment in the price including tax (vatDueOnPayment of
- * @kledg/law, "à concurrence du montant encaissé"). Null when the payment
+ * proportion of the payment in the price including tax (partPaymentVatCents,
+ * "à concurrence du montant encaissé"). Null when the payment
  * is not before the invoice, when the law of the payment day does not make
  * advance payments on goods due (before 2023-01-01), or without such VAT.
  */
@@ -221,11 +234,11 @@ export function advancePaymentVat(input: {
   paymentCents: number
 }): { dueCents: number; source: string } | null {
   if (input.paymentDay >= input.invoiceDay || input.vatOnDeliveryCents <= 0 || input.totalInclTaxCents <= 0) return null
-  const rule = vatDueRule({ asOf: input.paymentDay, operation: 'goods' })
-  if (!rule.applicable || !rule.advancePaymentsDue) return null
-  const due = vatDueOnPayment({ asOf: input.paymentDay, vatCents: input.vatOnDeliveryCents, totalInclTaxCents: input.totalInclTaxCents, paymentCents: input.paymentCents })
-  if (!due.applicable || due.dueCents <= 0) return null
-  return { dueCents: due.dueCents, source: input.paymentDay >= '2027-01-01' ? 'CIBS art. L214-2, 1°' : 'CGI art. 269, 2, a' }
+  const due = Ordonnance_2025_1247_49.exigibilite({ dateAppreciationIn: date(input.paymentDay), operationIn: Ordonnance_2025_1247_49.OperationExigibilite.Livraison(UNIT), optionDebitsIn: false })
+  if (due.code.tag === 'AucunCode' || !due.acompteExigible) return null
+  const dueCents = partPaymentVatCents(input.paymentDay, input.vatOnDeliveryCents, input.totalInclTaxCents, input.paymentCents)
+  if (dueCents === null || dueCents <= 0) return null
+  return { dueCents, source: due.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS art. L214-2, 1°' : 'CGI art. 269, 2, a' }
 }
 
 /** The warning of advancePaymentVat for a sale, when the payment and the invoice are in different months (French); null otherwise. */
@@ -239,14 +252,14 @@ export function advancePaymentWarning(input: Parameters<typeof advancePaymentVat
 /**
  * The share of the VAT waiting for the payment that a part payment makes
  * due (or deductible): the VAT in proportion of the payment in the price
- * including tax, rounded to the nearest cent (vatDueOnPayment of
- * @kledg/law, CGI art. 269, 2, c; CIBS art. L216-7). The last payment takes
+ * including tax, rounded to the nearest cent (partPaymentVatCents: CGI art.
+ * 269, 2, c; CIBS art. L216-7). The last payment takes
  * what is left, so the parts sum to the VAT.
  */
 export function pendingVatShare(paymentDay: string, pendingVatCents: number, totalInclTaxCents: number, paymentCents: number): number {
-  const due = vatDueOnPayment({ asOf: paymentDay, vatCents: pendingVatCents, totalInclTaxCents, paymentCents })
-  if (!due.applicable) throw new ValidationError(`Kledg ne connaît pas la règle d’exigibilité de la TVA au ${formatIsoDateFr(paymentDay)}.`)
-  return due.dueCents
+  const due = partPaymentVatCents(paymentDay, pendingVatCents, totalInclTaxCents, paymentCents)
+  if (due === null) throw new ValidationError(`Kledg ne connaît pas la règle d’exigibilité de la TVA au ${formatIsoDateFr(paymentDay)}.`)
+  return due
 }
 
 export interface SettlementResult {

@@ -14,23 +14,25 @@ import { docsUrl } from '@/lib/docs-links'
 import { plural } from '@/lib/utils/plural'
 import type { CapitalCompositionReport } from '@/lib/reports/capital-composition/get-capital-composition.service'
 import { euros, useJson } from './shared'
-import { form2033FCapital, form2059FCapital } from '@kledg/law'
+import * as F2033_2033_f from '@kledg/law/F2033_2033_f'
+import * as F2050_2059_f from '@kledg/law/F2050_2059_f'
+import { holdsMillesime } from '@/lib/law/millesime'
+import { integer } from '@kledg/law/valeurs'
 import { formatBp, lawToday } from '@/lib/utils/law-format'
+import { bpRound } from '@/lib/law/numbers'
 
 /**
  * The share of the capital from which an associate is listed on the 2033-F
- * and 2059-F of this year's millésime (`form2033FCapital`, `form2059FCapital`
- * of @kledg/law, asked for every share from 0 to 100 %); null when the forms
- * of the millésime are not held or do not agree.
+ * and 2059-F of this year's millésime (`seuilDetention` of
+ * `compositionDuCapital` of their modules); null when the forms of the
+ * millésime are not held or do not agree.
  */
 function listingThreshold(millesime: number): string | null {
-  const holdingsHundredths = Array.from({ length: 10001 }, (_, i) => i)
-  const input = { millesime, legalHolders: 0, legalShares: 0, naturalHolders: 0, naturalShares: 0, holdingsHundredths }
-  const simplified = form2033FCapital(input)
-  const normal = form2059FCapital(input)
-  if (!simplified.available || !normal.available) return null
-  const first = simplified.listed.indexOf(true)
-  return first >= 0 && first === normal.listed.indexOf(true) ? formatBp(first) : null
+  if (!holdsMillesime(F2033_2033_f, millesime) || !holdsMillesime(F2050_2059_f, millesime)) return null
+  const simplified = F2033_2033_f.compositionDuCapital({ millesimeIn: integer(millesime), ligne901In: integer(0), ligne902In: integer(0), ligne903In: integer(0), ligne904In: integer(0), detentionsIn: [] })
+  const normal = F2050_2059_f.compositionDuCapital({ millesimeIn: integer(millesime), ligneP1In: integer(0), ligneP3In: integer(0), ligneP2In: integer(0), ligneP4In: integer(0), detentionsIn: [] })
+  const first = bpRound(simplified.seuilDetention)
+  return first === bpRound(normal.seuilDetention) ? formatBp(first) : null
 }
 
 /** Hundredths of a percent as "33,33 %". */

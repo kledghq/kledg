@@ -9,16 +9,35 @@
  * - the 1447-M-SD of a change of premises within a commune (a local taken
  *   or left beside another: the surface changes, CGI art. 1477, I), due by
  *   the second working day after 1 May of the next year.
- * The due days are the law's (@kledg/law `cfeDeclarationsDue`); the reading
- * of a move is provisional (law-missing.ts, cfeChangeForm). Pure, server
- * and client.
+ * The due days are the law's (@kledg/law `Cgi_1477.declarationsCfe`), and
+ * whether an establishment is taxed on the minimum base alone
+ * (`Cgi_1647_d.cotisationMinimumSansLocal`); the reading of a move is
+ * provisional (law-missing.ts, cfeChangeForm). Pure, server and client.
  */
 
-import { cfeDeclarationsDue } from '@kledg/law'
+import * as Cgi_1477 from '@kledg/law/Cgi_1477'
+import * as Cgi_1647_d from '@kledg/law/Cgi_1647_d'
+import { UNIT, date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { addIsoDays } from '@/lib/utils/date'
 import type { Occupancy } from '@/lib/premises/law-missing'
 import type { AreaByUse } from '@/lib/premises/schemas'
-import { cfeBaseKind, cfeChangeForm } from './law-missing'
+import { cfeChangeForm } from './law-missing'
+
+/** A domiciliation (a contract of domiciliation, free of charge at the home of the dirigeant or a host company) is not a local of the company; any other premises, lent for free included, is. */
+const isPremises = (occupancy: Occupancy) => occupancy !== 'domiciliation' && occupancy !== 'free'
+
+/**
+ * Whether a company that has the premises `occupancies` in a commune on `day` is taxed there on the minimum base alone
+ * (CGI art. 1647 D, II, 1, `Cgi_1647_d.cotisationMinimumSansLocal`: domiciliated and without any local or land), or on
+ * the rental value of the premises it disposes of, even for free (art. 1467). Rental value before the first version held.
+ */
+export function cfeBaseKindOf(occupancies: readonly Occupancy[], day: string): 'rental-value' | 'minimum-only' {
+  const r = Cgi_1647_d.cotisationMinimumSansLocal({ dateAppreciationIn: date(day), disposeDUnLocalOuTerrainIn: occupancies.some(isPremises), situationIn: Cgi_1647_d.SituationSansLocal.Domiciliation(UNIT) })
+  return r.applicable && r.cotisationMinimumSeule ? 'minimum-only' : 'rental-value'
+}
+
+/** The base one premises calls for on `day` (cfeBaseKindOf of it alone): its surface and identifier are asked when it is a local. */
+export const cfeBaseKind = (occupancy: Occupancy, day: string) => cfeBaseKindOf([occupancy], day)
 
 export interface CfePremises {
   id: string
@@ -53,7 +72,7 @@ export interface CfeEstablishment {
   /** "75011 Paris": the postal code and the city of the first premises. */
   label: string
   premises: CfePremises[]
-  /** Only a domiciliation or premises lent for free: taxed on the minimum base of the commune (law-missing.ts, cfeBaseKind). */
+  /** Only a domiciliation, no local: taxed on the minimum base of the commune (cfeBaseKindOf). */
   minimumBaseOnly: boolean
 }
 
@@ -68,7 +87,7 @@ export function establishmentsOn(premises: CfePremises[], day: string): CfeEstab
     commune,
     label: `${list[0].postalCode} ${list[0].city}`,
     premises: list,
-    minimumBaseOnly: list.every((p) => cfeBaseKind(p.occupancy) === 'minimum-only'),
+    minimumBaseOnly: cfeBaseKindOf(list.map((p) => p.occupancy), day) === 'minimum-only',
   }))
 }
 
@@ -88,11 +107,13 @@ export interface CfeDeclarationEvent {
 
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
 
-/** Day a 1447-C of a creation in `year` is due, and a 1447-M of a change in `year` (@kledg/law `cfeDeclarationsDue`, CGI art. 1477); null without a version for the year. */
+/** Day a 1447-C of a creation in `year` is due, and a 1447-M of a change in `year` (@kledg/law `Cgi_1477.declarationsCfe`, CGI art. 1477); null without a version for the year. */
 function dueDays(year: number): { creation: string; changes: string } | null {
-  const creation = cfeDeclarationsDue({ year })
-  const changes = cfeDeclarationsDue({ year: year + 1 })
-  return creation.applicable && changes.applicable ? { creation: creation.creationDueOn, changes: changes.changesDueOn } : null
+  const [thisYear, nextYear] = [`${year}-01-01`, `${year + 1}-01-01`]
+  if (!textInForce(Cgi_1477, thisYear) || !textInForce(Cgi_1477, nextYear)) return null
+  const creation = Cgi_1477.declarationsCfe({ dateAppreciationIn: date(thisYear) })
+  const changes = Cgi_1477.declarationsCfe({ dateAppreciationIn: date(nextYear) })
+  return { creation: isoDate(creation.dateLimiteDeclarationProvisoire), changes: isoDate(changes.dateLimiteDeclaration) }
 }
 
 /**

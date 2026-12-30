@@ -28,7 +28,20 @@
  */
 
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
-import { annexRequirements, balanceSheetPlacement, liasseLinesOfAccount, liasseTableLines, participationKind, relatedPartyTransactions, type Annex, type BalanceSheetPlacement, type LiasseLine } from '@kledg/law'
+import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
+import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
+import * as Pcg_811_6 from '@kledg/law/Pcg_811_6'
+import type * as Pcg_811_8 from '@kledg/law/Pcg_811_8'
+import * as Pcg_834_2 from '@kledg/law/Pcg_834_2'
+import { DEPRECIATION_COLUMN, placements as modelPlacements } from '@/lib/reports/statements/law-placement'
+import * as F2050_2057 from '@kledg/law/F2050_2057'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
+import * as Ccom_l233_1 from '@kledg/law/Ccom_l233_1'
+import * as Ccom_l233_2 from '@kledg/law/Ccom_l233_2'
+import { date as lawDate, int, textInForce } from '@kledg/law/valeurs'
+import { bpRate } from '@/lib/law/numbers'
+import { accountStarts } from '@/lib/liasse/cells'
+import { liasseLineOf, type LiasseLine } from '@/lib/liasse/table-lines'
 import { participationsDisclosureOf } from '@/lib/approval/participations-disclosure'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { eur, type Block } from '@/lib/approval/documents/model'
@@ -149,22 +162,40 @@ export interface Annexe {
 }
 
 /**
- * Which list of PCG title VIII applies (annexRequirements of @kledg/law):
+ * Which list of PCG title VIII applies (`annexeOf`):
  * art. 811-7 for a micro-entreprise, unless its activity is managing
  * participations and securities (C. com. art. L123-16-1,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000028556285);
+ * `Ccom_l123_16_1`);
  * art. 811-8 for a legal person under the régime réel simplifié
  * d'imposition, whatever its size (C. com. art. L123-25, al. 2,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000028556295);
+ * `Ccom_l123_25`);
  * art. 811-9 for a petite entreprise; all of chapter III otherwise.
  */
 export function annexeListOf(category: SizeCategory, corporateTaxRegime: string | null, securitiesHolding = false): AnnexeList {
   return annexeOf(category, corporateTaxRegime, securitiesHolding).list
 }
 
-/** The annex the accounts carry, with the articles of its list (annexRequirements of @kledg/law). */
+/** The annex the accounts carry: its list, whether it is optional (a micro company, L123-16-1), and the articles of chapter III it gives ("832-1", "838-1 et suivants"); none for 'micro' and 'full'. */
+interface Annex {
+  list: AnnexeList
+  optional: boolean
+  articles: string[]
+}
+
+const articleOf = (a: Pcg_811_8.ArticleAnnexe) => `${a.chapitre}-${a.numero}${a.etSuivants ? ' et suivants' : ''}`
+
+/** The list of each annex of `Pcg_811_6.annexeSelonLEntite`. */
+const LIST_OF: Record<Pcg_811_6.Annexe['tag'], AnnexeList> = { SansAnnexe: 'micro', ListeDuRegimeSimplifie: 'simplified', ListeDeLaPetiteEntreprise: 'small', AnnexeComplete: 'full' }
+
+/** The annex the accounts carry, with the articles of its list (`Pcg_811_6.annexeSelonLEntite`). */
 function annexeOf(category: SizeCategory, corporateTaxRegime: string | null, securitiesHolding: boolean): Annex {
-  return annexRequirements({ category, simplifiedRegime: corporateTaxRegime === 'simplified', securitiesHolding })
+  const r = Pcg_811_6.annexeSelonLEntite({
+    dispenseeDAnnexeIn: category === 'micro' && !securitiesHolding,
+    sansAnnexeIn: true,
+    regimeReelSimplifieIn: corporateTaxRegime === 'simplified',
+    petiteEntrepriseIn: category === 'micro' || category === 'small',
+  })
+  return { list: LIST_OF[r.annexe.tag], optional: r.annexeFacultative, articles: r.informations.map(articleOf) }
 }
 
 /** Code APE of the holdings and of the funds (NAF rév. 2: 64.20Z, 64.30Z), written with or without the dot. */
@@ -206,11 +237,13 @@ const balanceOf = (a: AccountYear) => a.openingCents + a.debitCents - a.creditCe
 const matches = (code: string, prefixes: readonly string[]) => prefixes.some((p) => code.startsWith(p))
 const sum = <T>(items: readonly T[], f: (item: T) => number) => items.reduce((s, i) => s + f(i), 0)
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
-/** Subsidiary (L233-1) or participation (L233-2) by the share of the capital held at the closing (participationKind of @kledg/law). */
+/** Subsidiary (L233-1) or participation (L233-2) by the share of the capital held at the closing (Ccom_l233_1.filiale, Ccom_l233_2.participation of @kledg/law). */
 function holdingKindLabel(ownershipBp: number, closing: string): string {
-  const held = participationKind({ asOf: closing.slice(0, 10), capitalBasisPoints: ownershipBp })
-  if (!held.applicable) return 'Règle non disponible à cette date'
-  return held.kind === 'subsidiary' ? 'Filiale' : held.kind === 'participation' ? 'Participation' : 'Ni filiale ni participation'
+  const day = closing.slice(0, 10)
+  if (!textInForce(Ccom_l233_1, day) || !textInForce(Ccom_l233_2, day)) return 'Règle non disponible à cette date'
+  const fraction = bpRate(ownershipBp, 'capitalBasisPoints')
+  if (Ccom_l233_1.filiale({ dateAppreciationIn: lawDate(day), fractionDuCapitalIn: fraction }).filiale) return 'Filiale'
+  return Ccom_l233_2.participation({ dateAppreciationIn: lawDate(day), fractionDuCapitalIn: fraction }).participation ? 'Participation' : 'Ni filiale ni participation'
 }
 
 const pct = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %`
@@ -229,30 +262,25 @@ function balances(accounts: readonly AccountYear[], prefixes: readonly string[],
 
 /**
  * A group of the balance sheet model (PCG art. 821-1): the accounts whose
- * credit balance `balanceSheetPlacement` of @kledg/law places on one of its
- * postes, in its column.
+ * credit balance the model places on one of its postes, in its column
+ * (`Pcg_821_1.posteDuCompte`, `placements` of
+ * lib/reports/statements/law-placement.ts).
  */
 interface PlacedGroup {
   label: string
-  /** The postes of the model, as @kledg/law names them. */
+  /** The postes of the model, as `Pcg_821_1.Poste` names them. */
   lines: string[]
-  column: BalanceSheetPlacement['column']
+  /** The column of the model (`Pcg_821_1.Colonne`): 'Passif', or the amortissements et dépréciations. */
+  column: string
 }
 
 /** Whether the credit balance of `code` goes to a poste of `group` on `asOf`; null when @kledg/law holds no model for that day. */
 function inGroup(code: string, group: PlacedGroup, asOf: string): boolean | null {
   if (!/^[1-9]\d*$/.test(code)) return false
-  const key = `${asOf}:${code}`
-  if (!placementCache.has(key)) {
-    const placement = balanceSheetPlacement(code, asOf, 'credit')
-    placementCache.set(key, placement.applicable ? placement.placements : null)
-  }
-  const placements = placementCache.get(key)
+  const placements = modelPlacements('balance-sheet', 'complete', code, asOf, 'credit')
   if (!placements) return null
   return placements.some((p) => p.column === group.column && group.lines.includes(p.line))
 }
-
-const placementCache = new Map<string, BalanceSheetPlacement[] | null>()
 
 /** Opening, increases (credits), decreases (debits) and closing of credit-balance accounts (equity, provisions). */
 function creditMovements(accounts: readonly AccountYear[], group: PlacedGroup, asOf: string) {
@@ -263,53 +291,52 @@ function creditMovements(accounts: readonly AccountYear[], group: PlacedGroup, a
   return { label: group.label, opening, increase, decrease, closing: opening + increase - decrease }
 }
 
-// The provisions pour risques (151) and pour charges (152): rubrique III of the liabilities (balanceSheetPlacement, PCG art. 821-1)
-const RISK_AND_CHARGE_PROVISIONS: PlacedGroup = { label: 'Provisions pour risques et charges', lines: ['ProvisionsPourRisques', 'ProvisionsPourCharges'], column: 'liabilities' }
+// The provisions pour risques (151) and pour charges (152): rubrique III of the liabilities (Pcg_821_1.posteDuCompte, PCG art. 821-1)
+const RISK_AND_CHARGE_PROVISIONS: PlacedGroup = { label: 'Provisions pour risques et charges', lines: ['ProvisionsPourRisques', 'ProvisionsPourCharges'], column: 'Passif' }
 
-// Impairments: the "Amortissements et dépréciations" column of the postes of each heading (balanceSheetPlacement, PCG art. 821-1)
+// Impairments: the "Amortissements et dépréciations" column of the postes of each heading (Pcg_821_1.posteDuCompte, PCG art. 821-1)
 const IMPAIRMENT_GROUPS: PlacedGroup[] = [
-  { label: 'Dépréciations des immobilisations incorporelles', lines: ['FraisDEtablissement', 'FraisDeDeveloppement', 'ConcessionsBrevetsLicences', 'FondsCommercial', 'AutresImmobilisationsIncorporelles', 'ImmobilisationsIncorporellesEnCours'], column: 'depreciation' },
-  { label: 'Dépréciations des immobilisations corporelles', lines: ['Terrains', 'Constructions', 'InstallationsTechniques', 'AutresImmobilisationsCorporelles', 'ImmobilisationsCorporellesEnCours'], column: 'depreciation' },
-  { label: 'Dépréciations des immobilisations financières', lines: ['Participations', 'CreancesRattacheesADesParticipations', 'TitresImmobilisesDeLActiviteDePortefeuille', 'AutresTitresImmobilises', 'Prets', 'AutresImmobilisationsFinancieres'], column: 'depreciation' },
-  { label: 'Dépréciations des stocks et en-cours', lines: ['MatieresPremieres', 'EnCoursDeProduction', 'ProduitsFinis', 'Marchandises'], column: 'depreciation' },
-  { label: 'Dépréciations des créances', lines: ['CreancesClients', 'AutresCreances'], column: 'depreciation' },
-  { label: 'Dépréciations des valeurs mobilières de placement', lines: ['ActionsPropres', 'AutresTitres'], column: 'depreciation' },
+  { label: 'Dépréciations des immobilisations incorporelles', lines: ['FraisDEtablissement', 'FraisDeDeveloppement', 'ConcessionsBrevetsLicences', 'FondsCommercial', 'AutresImmobilisationsIncorporelles', 'ImmobilisationsIncorporellesEnCours'], column: DEPRECIATION_COLUMN },
+  { label: 'Dépréciations des immobilisations corporelles', lines: ['Terrains', 'Constructions', 'InstallationsTechniques', 'AutresImmobilisationsCorporelles', 'ImmobilisationsCorporellesEnCours'], column: DEPRECIATION_COLUMN },
+  { label: 'Dépréciations des immobilisations financières', lines: ['Participations', 'CreancesRattacheesADesParticipations', 'TitresImmobilisesDeLActiviteDePortefeuille', 'AutresTitresImmobilises', 'Prets', 'AutresImmobilisationsFinancieres'], column: DEPRECIATION_COLUMN },
+  { label: 'Dépréciations des stocks et en-cours', lines: ['MatieresPremieres', 'EnCoursDeProduction', 'ProduitsFinis', 'Marchandises'], column: DEPRECIATION_COLUMN },
+  { label: 'Dépréciations des créances', lines: ['CreancesClients', 'AutresCreances'], column: DEPRECIATION_COLUMN },
+  { label: 'Dépréciations des valeurs mobilières de placement', lines: ['ActionsPropres', 'AutresTitres'], column: DEPRECIATION_COLUMN },
 ]
 
-// The postes of the capitaux propres (rubrique I of the liabilities, balanceSheetPlacement, PCG art. 821-1)
+// The postes of the capitaux propres (rubrique I of the liabilities, Pcg_821_1.posteDuCompte, PCG art. 821-1)
 const EQUITY_GROUPS: PlacedGroup[] = [
-  { label: 'Capital', lines: ['Capital'], column: 'liabilities' },
-  { label: "Primes d'émission, de fusion, d'apport", lines: ['PrimesDEmissionDeFusionDApport'], column: 'liabilities' },
-  { label: 'Écarts de réévaluation', lines: ['EcartsDeReevaluation'], column: 'liabilities' },
-  { label: "Écart d'équivalence", lines: ['EcartDEquivalence'], column: 'liabilities' },
-  { label: 'Réserves', lines: ['ReserveLegale', 'ReservesStatutairesOuContractuelles', 'ReservesReglementees', 'AutresReserves'], column: 'liabilities' },
-  { label: 'Report à nouveau', lines: ['ReportANouveau'], column: 'liabilities' },
-  { label: "Résultat de l'exercice", lines: ['ResultatDeLExercice'], column: 'liabilities' },
-  { label: "Subventions d'investissement", lines: ['SubventionsDInvestissement'], column: 'liabilities' },
-  { label: 'Provisions réglementées', lines: ['ProvisionsReglementees'], column: 'liabilities' },
+  { label: 'Capital', lines: ['Capital'], column: 'Passif' },
+  { label: "Primes d'émission, de fusion, d'apport", lines: ['PrimesDEmissionDeFusionDApport'], column: 'Passif' },
+  { label: 'Écarts de réévaluation', lines: ['EcartsDeReevaluation'], column: 'Passif' },
+  { label: "Écart d'équivalence", lines: ['EcartDEquivalence'], column: 'Passif' },
+  { label: 'Réserves', lines: ['ReserveLegale', 'ReservesStatutairesOuContractuelles', 'ReservesReglementees', 'AutresReserves'], column: 'Passif' },
+  { label: 'Report à nouveau', lines: ['ReportANouveau'], column: 'Passif' },
+  { label: "Résultat de l'exercice", lines: ['ResultatDeLExercice'], column: 'Passif' },
+  { label: "Subventions d'investissement", lines: ['SubventionsDInvestissement'], column: 'Passif' },
+  { label: 'Provisions réglementées', lines: ['ProvisionsReglementees'], column: 'Passif' },
 ]
 
 /**
  * The lines of the état des créances (PCG art. 832-9) and of the état des
  * dettes (832-15): those of the état des échéances of the liasse (2057-SD,
- * cadres A and B), whose accounts liasseTableLines and liasseLinesOfAccount
- * of @kledg/law give by the sense of the balance, for the millésime of the
+ * cadres A and B), whose accounts `lignesDuTableau` and `lignesDuCompte` of
+ * the 2057 module give by the sense of the balance, for the millésime of the
  * liasse of the exercice or the nearest one held. A debt the law puts on
  * two lines by a fact the books do not hold (164, by the term at origin)
  * goes under the label the two lines share.
  */
 function maturityLines(accounts: readonly AccountYear[], side: 'debit' | 'credit', closing: string): { lines: Array<{ label: string; cents: number }>; held: boolean; unplaced: string[] } {
   const wanted = liasseMillesimeOf(closing)
-  const choice = nearestHeldMillesime(wanted, (m) => liasseTableLines({ millesime: m, table: '2057' }).available)
+  const choice = nearestHeldMillesime(wanted, (m) => holdsMillesime(F2050_2057, m))
   if (!choice) return { lines: [], held: false, unplaced: [] }
-  const millesime = choice.millesime
+  const m2057 = millesimeIn(F2050_2057, choice.millesime, '2057-SD')
   const byLabel = new Map<string, number>()
   const unplaced: string[] = []
   for (const a of accounts) {
     const cents = side === 'debit' ? balanceOf(a) : -balanceOf(a)
     if (cents <= 0 || !/^[1-9]\d*$/.test(a.code)) continue
-    const found = liasseLinesOfAccount({ millesime, table: '2057', account: a.code, balance: side })
-    const candidates: LiasseLine[] = found.available ? found.lines : []
+    const candidates: LiasseLine[] = F2050_2057.lignesDuCompte({ millesimeIn: m2057, debutsDuNumeroIn: accountStarts(a.code), soldeDebiteurIn: side === 'debit' }).lignes.map((l) => liasseLineOf('2057', l))
     if (candidates.length === 0) {
       unplaced.push(a.code)
       continue
@@ -318,8 +345,7 @@ function maturityLines(accounts: readonly AccountYear[], side: 'debit' | 'credit
     byLabel.set(label, (byLabel.get(label) ?? 0) + cents)
   }
   // In the order of the form
-  const table = liasseTableLines({ millesime, table: '2057' })
-  const order = table.available ? table.lines.map((l) => l.label) : []
+  const order = F2050_2057.lignesDuTableau({ millesimeIn: m2057 }).lignes.map((l) => liasseLineOf('2057', l).label)
   const rank = (label: string) => {
     const i = order.findIndex((l) => l.startsWith(label))
     return i < 0 ? order.length : i
@@ -335,19 +361,19 @@ function sharedLabel(labels: readonly string[]): string {
 }
 
 /**
- * Accruals (PCG art. 832-19): charges à payer and produits à recevoir
- * accounts of the chart in force (PCG art. 1121-1, version of 1 January
- * 2026, after règlement ANC 2022-06): 1688 and 5181 intérêts courus, 408
- * factures non parvenues, 4198 avoirs à établir, 428 personnel (4282, 4284,
- * 4286), 438 organismes sociaux (4382, 4386), 4481 État (44811, 44812), 468
- * divers charges à payer; 2768 and 5188 intérêts courus, 418 produits non
- * encore facturés, 4098 avoirs non encore reçus, 4482 État, 467 divers
- * produits à recevoir. The former 4287, 4387, 4486, 4487, 4686 and 4687 no
- * longer exist, and 4482 is now a produit à recevoir.
+ * Accruals (PCG art. 832-19): the charges à payer and produits à recevoir
+ * accounts of the list in force on `asOf` (`comptesDeRegularisation` of
+ * PCG art. 1121-1, version of 2025 after règlement ANC 2022-06, else of PCG
+ * art. 932-1 of the règlement of 2014 as of 2019); empty when neither holds
+ * the day.
  */
-// LAW-MISSING: which accounts of the list hold charges à payer and produits à recevoir, PCG art. 832-19 (the accounts themselves are in the list of PCG art. 1121-1 of @kledg/law)
-export const ACCRUED_CHARGES = ['1688', '408', '4198', '428', '438', '4481', '468', '5181']
-export const ACCRUED_INCOME = ['2768', '418', '4098', '4482', '467', '5188']
+export function accrualAccounts(asOf: string): { charges: string[]; income: string[] } {
+  const d = lawDate(asOf)
+  const now = Pcg_1121_1.comptesDeRegularisation({ dateAppreciationIn: d })
+  const r = now.applicable ? now : Pcg2019_932_1.comptesDeRegularisation({ dateAppreciationIn: d })
+  if (!r.applicable) return { charges: [], income: [] }
+  return { charges: r.chargesAPayer.map((n) => String(int(n))), income: r.produitsARecevoir.map((n) => String(int(n))) }
+}
 
 const table = (columns: string[], rows: string[][]): Block => ({ kind: 'table', columns, rows, numeric: columns.map((_, i) => i).filter((i) => i > 0) })
 const p = (text: string): Block => ({ kind: 'paragraph', text })
@@ -558,9 +584,9 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 4. Provisions and impairments (PCG art. 832-1, 832-8, 832-13)
-  // The model of the balance sheet of the year (balanceSheetPlacement, PCG art. 821-1), read on its closing like the equity of the approval
+  // The model of the balance sheet of the year (Pcg_821_1.posteDuCompte, PCG art. 821-1), read on its closing like the equity of the approval
   const modelDay = fy.endDate
-  const modelHeld = balanceSheetPlacement('101', modelDay, 'credit').applicable
+  const modelHeld = modelPlacements('balance-sheet', 'complete', '101', modelDay, 'credit') !== null
   if (!modelHeld) warnings.push(`Kledg ne connaît pas le modèle de bilan du PCG (art. 821-1) au ${frDay(modelDay)} : les tableaux des provisions, des dépréciations et des capitaux propres ne sont pas établis.`)
   const provisions = (modelHeld ? [RISK_AND_CHARGE_PROVISIONS, ...IMPAIRMENT_GROUPS] : []).map((g) => creditMovements(accounts, g, modelDay)).filter((m) => m.opening || m.increase || m.decrease)
   if (provisions.length > 0) {
@@ -579,7 +605,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 5. Revaluation (PCG art. 832-3)
-  const revaluation = creditMovements(accounts, { label: 'Écarts de réévaluation', lines: ['EcartsDeReevaluation'], column: 'liabilities' }, modelDay)
+  const revaluation = creditMovements(accounts, { label: 'Écarts de réévaluation', lines: ['EcartsDeReevaluation'], column: 'Passif' }, modelDay)
   if (modelHeld && applies(annex, '832-3') && (revaluation.opening || revaluation.increase || revaluation.decrease)) {
     notes.push({
       id: 'revaluation',
@@ -590,7 +616,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 6. Subsidiaries and participations (PCG art. 832-5, C. com. L233-15): the table is required when a holding exceeds the
-  // fraction of L233-15 at the closing (participationsDisclosure of @kledg/law, the holdings of the group and the ones entered)
+  // fraction of L233-15 at the closing (Ccom_l233_15.tableau, Ccom_l233_13.detenteur, Ccom_l233_6.priseDeParticipation of @kledg/law, the holdings of the group and the ones entered)
   const heldAtClosing = [...(data.participations?.rows ?? []), ...(details.externalParticipations ?? []).map((e) => ({ name: e.name, ownershipBp: Math.round(e.sharePercent * 100) }))]
   const disclosure = participationsDisclosureOf({
     asOf: fy.endDate.slice(0, 10),
@@ -734,8 +760,9 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
 
   // 11. Accruals and prepayments (PCG art. 832-10, 832-17, 832-19)
   if (applies(annex, '832-19')) {
-    const charges = balances(accounts, ACCRUED_CHARGES, 'credit')
-    const income = balances(accounts, ACCRUED_INCOME, 'debit')
+    const accruals = accrualAccounts(fy.endDate.slice(0, 10))
+    const charges = balances(accounts, accruals.charges, 'credit')
+    const income = balances(accounts, accruals.income, 'debit')
     const prepaid = balances(accounts, ['486'], 'debit')
     const deferred = balances(accounts, ['487'], 'credit')
     const rows = [
@@ -783,15 +810,15 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 14. Related parties (PCG art. 834-2)
-  // Only a société anonyme that is small or under the régime simplifié (relatedPartyTransactions of @kledg/law, GAPS 169); asked when the form is unknown
+  // Only a société anonyme that is small or under the régime simplifié (Pcg_834_2.transactionsPartiesLiees, GAPS 169); asked when the form is unknown
   const relatedPartyNote =
     !data.company.legalType ||
-    relatedPartyTransactions({
-      societeAnonyme: data.company.legalType === 'SA',
-      smallCompany: data.size.category === 'micro' || data.size.category === 'small',
-      simplifiedRegime: data.company.corporateTaxRegime === 'simplified',
-      transactionSignificant: true,
-      normalMarketConditions: false,
+    Pcg_834_2.transactionsPartiesLiees({
+      societeAnonymeIn: data.company.legalType === 'SA',
+      petiteEntrepriseIn: data.size.category === 'micro' || data.size.category === 'small',
+      regimeSimplifieIn: data.company.corporateTaxRegime === 'simplified',
+      transactionSignificativeIn: true,
+      conditionsNormalesDeMarcheIn: false,
     }).applicable
   if (applies(annex, '834-2') && relatedPartyNote) {
     const related = answerText(details.relatedParties)

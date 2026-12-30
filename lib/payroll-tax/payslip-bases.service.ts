@@ -61,7 +61,7 @@ export interface EmployeeBase {
 /**
  * The annual base of each employee of `year`: an employee of the payroll takes the bases of its payslips plus the pay
  * entered on its row (months outside Kledg); a row without an employee of the payroll is taken as entered. The parts
- * of the pay the employer qualifies as exempt (CGI art. 231 bis, @kledg/law payrollTaxExemption) are taken off.
+ * of the pay the employer qualifies as exempt (CGI art. 231 bis, @kledg/law Cgi_231_bis_d.exoneration, Cgi_231_bis_n.exoneration, Cgi_231_bis_r.exoneration) are taken off.
  */
 export function employeeBasesOf(year: number, entered: PayrollTaxData['employees'], payslips: readonly PayslipBases[]): EmployeeBase[] {
   const rows: EmployeeBase[] = []
@@ -82,7 +82,7 @@ export function employeeBasesOf(year: number, entered: PayrollTaxData['employees
 
 /**
  * The bases of the payslips by employee and month the relevés 2501 take (CGI ann. II art. 142): the exempt sums the
- * employer dated (`month`) taken off the month they were paid in, by @kledg/law payrollTaxExemption (exemptPayOf, never
+ * employer dated (`month`) taken off the month they were paid in, by @kledg/law Cgi_231_bis_d.exoneration, Cgi_231_bis_n.exoneration, Cgi_231_bis_r.exoneration (exemptPayOf, never
  * more than the base of the month). Undated exemptions are taken off the 2502 only.
  */
 export function releveBasesOf(year: number, entered: PayrollTaxData['employees'], payslips: readonly PayslipBases[]): Array<Record<string, number>> {

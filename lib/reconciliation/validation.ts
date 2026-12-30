@@ -12,10 +12,13 @@
  */
 
 import { vatIncludedInCents, vatOnBaseCents } from '@/lib/invoices/amounts'
-import { vatAccountsFor, vatRates } from '@kledg/law'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, UNIT, optional } from '@kledg/law/valeurs'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr, isIsoDate } from '@/lib/utils/date'
 import type { BankSide } from '@/lib/banking/side'
+import { bpCut } from '@/lib/law/numbers'
 
 export type { BankSide }
 
@@ -75,23 +78,25 @@ export const MESSAGES = {
 
 /**
  * Highest French VAT rate on `asOf` (taux normal, CGI art. 278; CIBS art.
- * L213-1 from 2027), in whole percent, from @kledg/law (`vatRates`): VAT on
+ * L213-151 from 2027), in whole percent, from @kledg/law: VAT on
  * an entry can never exceed it on its tax-free base, whatever the mix of
  * rates. Null on a day the law holds no rates for.
  */
 export function maxVatRatePercent(asOf: string): number | null {
-  const law = vatRates({ asOf, territory: 'mainland' })
-  return law.applicable ? law.normalBp / 100 : null
+  const d = date(asOf)
+  const levels = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
+  const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
+  return rate === null ? null : bpCut(rate) / 100
 }
 
-/** The subdivision of the list for a VAT movement (vatAccountsFor of @kledg/law, PCG art. 1214-44 and 1121-1). */
-function vatSubdivision(kind: 'deductibleFixedAssets' | 'deductibleGoodsAndServices' | 'collected'): string {
-  const { subdivision } = vatAccountsFor(kind)
-  if (!subdivision) throw new Error(`PCG art. 1214-44 names no subdivision for ${kind}`)
-  return subdivision.number
+/** The subdivision of the list for a VAT movement (Pcg_1214_44.compteDeTaxe of @kledg/law, PCG art. 1214-44 and 1121-1). */
+function vatSubdivision(taxe: Pcg_1214_44.Taxe): string {
+  const subdivision = optional(Pcg_1214_44.compteDeTaxe({ taxeIn: taxe }).subdivision)
+  if (subdivision === null) throw new Error(`PCG art. 1214-44 names no subdivision for ${taxe.tag}`)
+  return String(subdivision)
 }
-const DEDUCTIBLE_VAT_ACCOUNTS = [vatSubdivision('deductibleFixedAssets'), vatSubdivision('deductibleGoodsAndServices')]
-const COLLECTED_VAT_ACCOUNT = vatSubdivision('collected')
+const DEDUCTIBLE_VAT_ACCOUNTS = [vatSubdivision(Pcg_1214_44.Taxe.DeductibleSurImmobilisations(UNIT)), vatSubdivision(Pcg_1214_44.Taxe.DeductibleSurAutresBiensEtServices(UNIT))]
+const COLLECTED_VAT_ACCOUNT = vatSubdivision(Pcg_1214_44.Taxe.Collectee(UNIT))
 
 /** Deductible VAT (PCG art. 1214-44: 44562 on fixed assets, 44566 on goods and services). */
 export const isDeductibleVatAccount = (code: string) => DEDUCTIBLE_VAT_ACCOUNTS.some((root) => code.startsWith(root))

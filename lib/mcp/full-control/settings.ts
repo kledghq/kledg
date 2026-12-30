@@ -68,8 +68,11 @@ import { listMembersWithRemoval, removeCompanyMember } from '@/lib/rbac/remove-m
 import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { companyLock, rowTargets } from './fingerprint'
-import { accountingRecordsRetention, maxPaymentDueDate } from '@kledg/law'
-import { inForce, lawToday } from '@/lib/utils/law-format'
+import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
+import * as Ccom_l441_10 from '@kledg/law/Ccom_l441_10'
+import { date, int, isoDate } from '@kledg/law/valeurs'
+import { heldScope } from '@/lib/law/held'
+import { lawToday } from '@/lib/utils/law-format'
 
 /**
  * Caps of the general rule of C. com. L441-10, I and the retention period of
@@ -80,12 +83,12 @@ import { inForce, lawToday } from '@/lib/utils/law-format'
 function lawFigures(today: string) {
   const [y, m] = today.split('-').map(Number)
   const monthEnd = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
-  const due = inForce(maxPaymentDueDate({ asOf: monthEnd }), 'C. com. L441-10')
+  const due = heldScope(Ccom_l441_10, 'les délais de paiement (C. com. L441-10)', monthEnd, () => Ccom_l441_10.delaiMaximalPaiement({ dateAppreciationIn: date(monthEnd), facturePeriodiqueIn: false }))
   const days = (to: string) => Math.round((Date.parse(to) - Date.parse(monthEnd)) / 86_400_000)
   return {
-    capDays: days(due.sixtyDays),
-    endOfMonthDays: days(due.endOfMonthThenFortyFiveDays),
-    retentionYears: inForce(accountingRecordsRetention({ asOf: today }), 'C. com. L123-22').years,
+    capDays: days(isoDate(due.soixanteJours)),
+    endOfMonthDays: days(isoDate(due.finDeMoisPuisQuaranteCinqJours)),
+    retentionYears: heldScope(Ccom_l123_22, 'la conservation des documents comptables (C. com. L123-22)', today, () => int(Ccom_l123_22.conservation({ dateAppreciationIn: date(today) }).dureeAnnees)),
   }
 }
 const LAW = lawFigures(lawToday())

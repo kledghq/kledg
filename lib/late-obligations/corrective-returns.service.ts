@@ -14,7 +14,7 @@
  * company the caller resolved.
  */
 
-import type { TaxConduct } from '@kledg/law'
+import type { TaxConduct } from './law'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'

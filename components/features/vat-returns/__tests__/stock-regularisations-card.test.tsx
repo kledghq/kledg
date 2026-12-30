@@ -1,6 +1,6 @@
 /**
  * The regularisations on stock and services (CGI ann. II art. 207, IV, 2
- * and VI): each event with what vatRegularisationNonFixedAssets of
+ * and VI): each event with what Cibs_l211_45.consommationFinale, Cibs_l221_17.disparition, Cibs_l224_8.complementOuMinoration of
  * @kledg/law says of it (through stockRegularisationOf), recording an event
  * and preparing its draft entry. fetch is mocked.
  */

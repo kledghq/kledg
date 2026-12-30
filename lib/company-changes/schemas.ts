@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { CreateAddressSchema } from '@/lib/addresses/manage-addresses.service'
 import { Article809Schema, REGISTRABLE_ACTS } from '@/lib/registration-duties/schemas'
 import { calendarDay, centsField, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
+import { PRESIDENT_SITUATIONS, SEAT_PREMISES } from './kinds'
 
 const id = (message: string) => z.string({ error: message }).trim().min(1, message).max(64, message)
 const optionalId = z.string().trim().min(1).max(64).nullable().optional().transform((v) => v ?? null)
@@ -26,6 +27,8 @@ const common = {
   /** Added after the text Kledg writes in the decision. */
   text: nullableText(10_000),
   note: nullableText(2_000),
+  /** The acts were filed at the greffe before the declaration of the change: the receipt of that filing joins the pieces (annexe 1-1, annexe IV, 1.1). */
+  actsFiledBefore: z.boolean().default(false),
 }
 
 /** The holders of an increase or a reduction; empty: the associé unique takes them all. */
@@ -45,6 +48,8 @@ export const ChangeBodySchema = z.discriminatedUnion(
       firstName: nullableText(100),
       name: z.string({ error: 'Indiquez le nom du nouveau président' }).trim().min(1, 'Indiquez le nom du nouveau président').max(200),
       legalPerson: z.boolean().default(false),
+      /** A natural person: the case of annexe 1-1, annexe III, 1.2.1 that sets the pieces of identity. */
+      situation: z.enum(PRESIDENT_SITUATIONS, { error: 'Situation du président inconnue' }).default('french-eu'),
       /** The président whose functions end (the one in the register of decisions when absent). */
       previousPresident: nullableText(200),
       term: nullableText(200),
@@ -58,6 +63,16 @@ export const ChangeBodySchema = z.discriminatedUnion(
       decider: z.enum(['associates', 'president']).default('associates'),
       /** The new seat is in the area of another greffe (C. com. R123-72). */
       otherGreffe: z.boolean().default(false),
+      /**
+       * Seat moved to another greffe: the extract of the previous seat passes from one greffe to the other (C. com. A123-46, al. 2: both greffes are kept
+       * under L741-1 and following), so it is not filed (annexe 1-1, annexe V, 1.1).
+       * PRODUCT: true by default, Kledg's choice: most greffes are run by the greffiers of the tribunaux de commerce; records saved before the field read true.
+       */
+      extractTransmitted: z.boolean().default(true),
+      /** The premises of the new seat (annexe 1-1, annexe IV, 2.1.1). */
+      premises: z.enum(SEAT_PREMISES, { error: 'Locaux du siège inconnus' }).default('company'),
+      /** Domiciliation: the extract of the domiciliataire is not due (registered at the same greffe, or a French legal person of public law or an association of such persons). */
+      domiciliationExtractNotDue: z.boolean().default(false),
     }),
     z.object({
       kind: z.literal('capital-increase'),

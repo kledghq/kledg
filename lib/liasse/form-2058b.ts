@@ -7,7 +7,7 @@
  *   acquired by the employees, deductible under the régime of art.
  *   39-1-1° bis, 1er alinéa du CGI (the ordinary one): the credits of the
  *   year of 4282 and 4382 (dettes provisionnées pour congés à payer and
- *   their charges sociales), rounded by `form2058BLeaveAndComponents`.
+ *   their charges sociales), rounded by `cadreIIEtComposants` of the 2058-B module.
  *   A company under the option of the 2e alinéa puts them in cadre III
  *   (ZV) instead: Kledg does not hold the option, the cell says so;
  * - the consequences of the méthode par composants (art. 237 septies, the
@@ -15,7 +15,7 @@
  *   and the amounts imputed and left of the three columns of the table):
  *   typed by the user (grid components2058B of answers.ts, the opening and
  *   the imputations), L1 and the net amount at the end from
- *   `form2058BLeaveAndComponents`; untyped, L1 stays to fill by hand;
+ *   `cadreIIEtComposants`; untyped, L1 stays to fill by hand;
  * - cadre III: dotations and reprises of the year of the provisions the
  *   register marks non deductible (CGI art. 39, 1-5° and 39, 2), in the
  *   slots of the form (8X to 9C for provisions pour risques et charges, 9D
@@ -27,16 +27,24 @@
  * Box codes: form n° 2058-B-SD 2026 and notice n° 2032-NOT-SD.
  */
 
-import { form2058BLeaveAndComponents, form2058BNonDeductibleProvisions, form2058BProvisionBoxes, type Form2058BProvisionKind } from '@kledg/law'
+import * as F2050_2058_b from '@kledg/law/F2050_2058_b'
+import * as F2050_2058_b_types from '@kledg/law/F2050_2058_b_types'
+import { millesimeIn } from '@/lib/law/millesime'
+import { money, UNIT } from '@kledg/law/valeurs'
 import type { AccountYear } from '@/lib/annexe/build-annexe'
-import { amount, cell, eurosAmount, field, lawForm, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow, liasseDay } from './cells'
+import { amount, cell, eurosAmount, field, lawEuros, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 import { deficitsSection, type DeficitsInput } from './deficits'
 import type { ProvisionRegisterItem } from './provisions'
 import { centsAt, rowAnswered, type LiasseAnswers } from './answers'
 
-/** The dotation and reprise boxes cadre III prints for a kind, in the order of the table: `form2058BProvisionBoxes` of @kledg/law. */
-function slotsOf(kind: Form2058BProvisionKind, millesime: number): ReadonlyArray<[string, string]> {
-  return lawForm(form2058BProvisionBoxes({ millesime, kind }), '2058-B-SD').lines.map((l) => [l.dotation, l.reprise] as [string, string])
+/** A kind of non-deductible provision or accrued charge of cadre III, as `NatureDuCadreIII` of the module names it. */
+type ProvisionKind = 'CongesAPayer' | 'ProvisionsPourRisquesEtCharges' | 'ProvisionsPourDepreciation' | 'ChargesAPayer'
+const KINDS: readonly ProvisionKind[] = ['CongesAPayer', 'ProvisionsPourRisquesEtCharges', 'ProvisionsPourDepreciation', 'ChargesAPayer']
+
+/** The dotation and reprise boxes cadre III prints for a kind, in the order of the table: `casesDuCadreIII` of the 2058-B module. */
+function slotsOf(kind: ProvisionKind, millesime: number): ReadonlyArray<[string, string]> {
+  const box = (c: { tag: string }) => c.tag.replace(/^Case/, '')
+  return F2050_2058_b.casesDuCadreIII({ millesimeIn: millesimeIn(F2050_2058_b, millesime, '2058-B-SD'), natureIn: F2050_2058_b_types.NatureDuCadreIII[kind](UNIT) }).lignes.map((l) => [box(l.dotation), box(l.reprise)] as [string, string])
 }
 
 export interface Form2058BInput {
@@ -49,7 +57,7 @@ export interface Form2058BInput {
   answers?: LiasseAnswers
 }
 
-// LAW-MISSING: the accounts of the paid-leave rights of box ZT of the 2058-B-SD (notice 2032-NOT-SD; PCG 4282 dettes provisionnées pour congés à payer, 4382 charges sociales sur congés à payer); no function of @kledg/law lists them
+// PRODUCT: the accounts of the paid-leave rights of box ZT of the 2058-B-SD (notice 2032-NOT-SD; PCG 4282 dettes provisionnées pour congés à payer, 4382 charges sociales sur congés à payer); no function of @kledg/law lists them
 const PAID_LEAVE_ACCOUNTS = ['4282', '4382']
 
 /** The provisions of a kind in the slots of the form: one per slot, the rest added up in the last one. */
@@ -83,7 +91,7 @@ export function buildForm2058B(input: Form2058BInput, millesime: number): Liasse
   const risks = nonDeductible.filter((p) => p.category === 'RISK_CHARGE')
   const impairments = nonDeductible.filter((p) => p.category !== 'RISK_CHARGE')
 
-  const [[paidLeaveDotation, paidLeaveReprise]] = slotsOf('paidLeave', millesime)
+  const [[paidLeaveDotation, paidLeaveReprise]] = slotsOf('CongesAPayer', millesime)
   const paidLeave: LiasseRow = {
     id: 'paid-leave',
     label: 'Indemnités pour congés à payer, charges sociales et fiscales correspondantes non déductibles (article 39-1-1° bis, 2e alinéa du CGI)',
@@ -92,7 +100,7 @@ export function buildForm2058B(input: Form2058BInput, millesime: number): Liasse
       manual(paidLeaveReprise, "Reprises sur l'exercice", `Voir la case ${paidLeaveDotation}.`),
     ],
   }
-  const accruals: LiasseRow[] = slotsOf('accruedCharges', millesime).map(([d, r], i) => ({
+  const accruals: LiasseRow[] = slotsOf('ChargesAPayer', millesime).map(([d, r], i) => ({
     id: `accrual-${i}`,
     label: 'Charges à payer non déductibles',
     cells: [manual(d, "Dotation de l'exercice", "Kledg ne sait pas quelles charges à payer ne sont pas déductibles : ajoutez-les s'il y en a."), manual(r, "Reprises sur l'exercice", 'Voir la dotation.')],
@@ -100,17 +108,21 @@ export function buildForm2058B(input: Form2058BInput, millesime: number): Liasse
   const cents: Record<string, number> = {}
   const rows: LiasseRow[] = [
     paidLeave,
-    ...slotRows('risks', risks, slotsOf('risksAndCharges', millesime), 'Provisions pour risques et charges (aucune non déductible au registre)', cents, millesime),
-    ...slotRows('impairments', impairments, slotsOf('impairment', millesime), 'Provisions pour dépréciation (aucune non déductible au registre)', cents, millesime),
+    ...slotRows('risks', risks, slotsOf('ProvisionsPourRisquesEtCharges', millesime), 'Provisions pour risques et charges (aucune non déductible au registre)', cents, millesime),
+    ...slotRows('impairments', impairments, slotsOf('ProvisionsPourDepreciation', millesime), 'Provisions pour dépréciation (aucune non déductible au registre)', cents, millesime),
     ...accruals,
   ]
   const column = (i: number) => rows.map((r) => r.cells[i])
-  const law = lawForm(form2058BNonDeductibleProvisions({ millesime, boxes: cents }), '2058-B-SD')
+  // YN and YO: `provisionsNonDeductibles` on the boxes of every slot of cadre III, in the order of the table
+  const slots = KINDS.flatMap((kind) => slotsOf(kind, millesime))
+  const boxCents = (box: string) => money(cents[box] ?? 0, `2058-B-SD ${box}`)
+  const r = F2050_2058_b.provisionsNonDeductibles({ millesimeIn: millesimeIn(F2050_2058_b, millesime, '2058-B-SD'), dotationsIn: slots.map(([d]) => boxCents(d)), reprisesIn: slots.map(([, re]) => boxCents(re)) })
+  const law = { lines: { YN: lawEuros(r.ligneYn), YO: lawEuros(r.ligneYo) } }
   const yn = { ...sumCells('YN', "Total des dotations, à reporter ligne WI du tableau n° 2058-A-SD", column(0), 'record'), value: eurosAmount(law.lines.YN) }
   const yo = { ...sumCells('YO', 'Total des reprises, à reporter ligne WU du tableau n° 2058-A-SD', column(1), 'record'), value: eurosAmount(law.lines.YO) }
   rows.push({ id: 'totals', label: 'Totaux', total: true, cells: [yn, yo] })
 
-  // ZT: the credits of the year of the paid-leave accounts, rounded to the euro (form2058BLeaveAndComponents of @kledg/law)
+  // ZT: the credits of the year of the paid-leave accounts, rounded to the euro (`cadreIIEtComposants` of the 2058-B module)
   const leaveAccounts = (input.accounts ?? []).filter((a) => PAID_LEAVE_ACCOUNTS.some((p) => a.code.startsWith(p)))
   const leaveDotationsCents = leaveAccounts.reduce((s, a) => s + Math.max(a.creditCents, 0), 0)
   // L1 and the net amount at the end of the components table: what the user typed of the opening and the imputations (grid components2058B)
@@ -118,7 +130,13 @@ export function buildForm2058B(input: Form2058BInput, millesime: number): Liasse
   const componentsTyped = rowAnswered(answers, 'components2058B', 'components')
   const componentsOpeningCents = centsAt(answers, 'components2058B', 'components', 'opening')
   const componentsImputationsCents = centsAt(answers, 'components2058B', 'components', 'imputations')
-  const leave = lawForm(form2058BLeaveAndComponents({ millesime, paidLeaveDotationsCents: leaveDotationsCents, ...(componentsTyped ? { componentsOpeningCents, componentsImputationsCents } : {}) }), '2058-B-SD')
+  const leaveLaw = F2050_2058_b.cadreIIEtComposants({
+    millesimeIn: millesimeIn(F2050_2058_b, millesime, '2058-B-SD'),
+    dotationsCongesPayesIn: money(leaveDotationsCents),
+    montantAuDebutIn: money(componentsTyped ? componentsOpeningCents : 0),
+    imputationsIn: money(componentsTyped ? componentsImputationsCents : 0),
+  })
+  const leave = { lines: { ZT: lawEuros(leaveLaw.ligneZt), L1: lawEuros(leaveLaw.ligneL1) }, componentsNetClosing: lawEuros(leaveLaw.montantNetALaFin) }
   const ztLabel = "Montant déductible correspondant aux droits acquis par les salariés (article 39-1-1° bis, 1er alinéa du CGI), dotations de l'exercice"
   const zt: LiasseCell = input.accounts
     ? cell('ZT', ztLabel, eurosAmount(leave.lines.ZT), 'books', {

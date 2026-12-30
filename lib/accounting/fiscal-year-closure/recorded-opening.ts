@@ -8,7 +8,7 @@
  * balance sheet is the closing balance sheet of the previous year) and
  * refuses with the differing accounts otherwise.
  *
- * The comparison is the one of @kledg/law (`openingMatchesClosing`), account
+ * The comparison is the one of @kledg/law (`Ccom_l123_19.bilanDOuverture`), account
  * by account and before the allocation of the result (PCG art. 112-2, GAPS
  * 118): à-nouveaux that bring the result forward to report à nouveau
  * (110 / 119) rather than to 120 / 129 allocate it inside the opening entry,
@@ -16,7 +16,8 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { openingMatchesClosing } from '@kledg/law'
+import * as Ccom_l123_19 from '@kledg/law/Ccom_l123_19'
+import { date, money, textInForce } from '@kledg/law/valeurs'
 import { parseCents } from '@/lib/utils/money'
 import { OPENING_JOURNAL } from './constants'
 import type { ClosingLine } from './closing-entries'
@@ -54,9 +55,15 @@ export interface OpeningDifference {
 export function openingDifferences(nextStartDay: string, expected: ClosingLine[], recorded: Map<string, number>): OpeningDifference[] | null {
   const closing: Record<string, number> = {}
   for (const line of expected) closing[line.code] = (closing[line.code] ?? 0) + line.debitCents - line.creditCents
-  const check = openingMatchesClosing({ asOf: nextStartDay, closing, opening: Object.fromEntries(recorded) })
-  if (!check.applicable) return null
-  return check.mismatches.map((m) => ({ code: m.account, expectedCents: m.closingCents, recordedCents: m.openingCents }))
+  if (!textInForce(Ccom_l123_19, nextStartDay)) return null
+  // Account by account, a missing side read as zero (L123-19, al. 3, Ccom_l123_19.bilanDOuverture)
+  const accounts = [...new Set([...Object.keys(closing), ...recorded.keys()])].sort()
+  const pairs = accounts.map((code) => ({ code, closingCents: closing[code] ?? 0, openingCents: recorded.get(code) ?? 0 }))
+  const check = Ccom_l123_19.bilanDOuverture({
+    dateAppreciationIn: date(nextStartDay),
+    comptesIn: pairs.map((p) => ({ soldeDeCloture: money(p.closingCents, `closing[${p.code}]`), soldeDOuverture: money(p.openingCents, `opening[${p.code}]`) })),
+  })
+  return check.ecarts.map((rank) => pairs[Number(rank) - 1]).map((p) => ({ code: p.code, expectedCents: p.closingCents, recordedCents: p.openingCents }))
 }
 
 /** The French refusal when the law holds no version of L123-19 for that year. */

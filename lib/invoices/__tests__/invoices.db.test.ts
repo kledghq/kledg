@@ -855,11 +855,15 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
     })
 
     it('warns that an advance payment on goods made their VAT due when received, since 2023 (CGI art. 269, 2, a; CIBS art. L214-2; GAPS 34)', async () => {
-      const { vatDueRule } = await import('@kledg/law')
-      // The law: no VAT on a deposit for goods until 2022, due on receipt from 2023; services, always
-      expect(vatDueRule({ asOf: '2022-12-31', operation: 'goods' })).toMatchObject({ dueOn: 'supply', advancePaymentsDue: false })
-      expect(vatDueRule({ asOf: '2023-01-01', operation: 'goods' })).toMatchObject({ dueOn: 'supply', advancePaymentsDue: true })
-      expect(vatDueRule({ asOf: '2027-01-01', operation: 'goods' })).toMatchObject({ dueOn: 'supply', advancePaymentsDue: true })
+      const Cgi269 = await import('@kledg/law/Cgi_269')
+      const CibsL2142 = await import('@kledg/law/Cibs_l214_2')
+      const { date, UNIT } = await import('@kledg/law/valeurs')
+      // The law: no VAT on a deposit for goods until 2022, due on receipt from 2023 (CGI art. 269, 2, a), and under CIBS art. L214-2 from 2027
+      const goods = (day: string) => Cgi269.exigibilite({ dateAppreciationIn: date(day), operationIn: Cgi269.Operation.LivraisonDeBiens(UNIT), optionDebitsIn: false })
+      expect(goods('2022-12-31')).toMatchObject({ moment: { tag: 'FaitGenerateur' }, acompteExigible: false })
+      expect(goods('2023-01-01')).toMatchObject({ moment: { tag: 'FaitGenerateur' }, acompteExigible: true })
+      expect(CibsL2142.texteApplicable({ dateAppreciationIn: date('2027-01-01') }).texte.tag).not.toBe('AucunTexte')
+      expect(CibsL2142.exigibiliteLivraison({ dateAppreciationIn: date('2027-01-01') }).exigibleALaPerceptionAnticipee).toBe(true)
       const base = { vatOnDeliveryCents: 20_000, totalInclTaxCents: 120_000, paymentCents: 36_000 }
       expect(payments.advancePaymentVat({ ...base, paymentDay: '2026-03-10', invoiceDay: '2026-04-02' })).toEqual({ dueCents: 6_000, source: 'CGI art. 269, 2, a' })
       expect(payments.advancePaymentVat({ ...base, paymentDay: '2027-03-10', invoiceDay: '2027-04-02' })).toEqual({ dueCents: 6_000, source: 'CIBS art. L214-2, 1°' })

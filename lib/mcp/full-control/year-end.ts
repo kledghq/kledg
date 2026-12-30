@@ -23,20 +23,33 @@ import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { euros, isoDate, ownedFiscalYear } from './resolve'
 import { companyLock, fiscalYearTargets } from './fingerprint'
-import { depreciationAllowanceAccounts, depreciationForYear, fecFileName, periodClosingDeadline, resultAllocationAccounts, resultOfTheYear } from '@kledg/law'
-import { inForce } from '@/lib/utils/law-format'
+import * as Lpf_a47_a_1 from '@kledg/law/Lpf_a47_a_1'
+import * as Pcg_1211_10 from '@kledg/law/Pcg_1211_10'
+import * as Pcg_1211_12 from '@kledg/law/Pcg_1211_12'
+import * as Pcg_1212_28 from '@kledg/law/Pcg_1212_28'
+import * as Pcg_1221_68 from '@kledg/law/Pcg_1221_68'
+import { date as lawDate, money, optional, textInForce, UNIT } from '@kledg/law/valeurs'
+import { pcgCitation } from '@/lib/accounting/pcg-labels'
+import { fecFileNameOf } from '@/lib/fec/law'
 
 /** Accounts, articles and the FEC name the descriptions quote, from @kledg/law. */
-const labels = (sources: ReadonlyArray<{ label: string }>) => sources.map((source) => source.label).join(', ')
-const DEPRECIATION = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })
-const DEPRECIATION_CHARGE = (DEPRECIATION.debitSubdivision ?? DEPRECIATION.debit).number
-const DEPRECIATION_CREDIT = DEPRECIATION.credit?.number ?? ''
-const DEPRECIATION_RULE = labels(depreciationForYear({ startDate: '2025-01-01', fiscalYearStart: '2025-01-01', fiscalYearEnd: '2025-12-31', annualCents: 0 }).sources)
-const PROFIT_ACCOUNT = resultOfTheYear({ incomeCents: 1, expensesCents: 0 }).account ?? ''
-const LOSS_ACCOUNT = resultOfTheYear({ incomeCents: 0, expensesCents: 1 }).account ?? ''
-const PERIOD_LOCK = labels(periodClosingDeadline({ nextPeriodEnd: '2000-01-31', closedOn: '2000-01-31' }).sources)
-const RESERVES = resultAllocationAccounts({ form: 'company', profit: true }).reserves
-const FEC_EXAMPLE = inForce(fecFileName({ siren: '123456789', closingDate: '2025-12-31' }), 'LPF art. A47 A-1').fileName
+const DEPRECIATION = Pcg_1221_68.dotation({ elementIn: Pcg_1221_68.Element.Amortissement(UNIT), rubriqueIn: Pcg_1212_28.Rubrique.Exploitation(UNIT) })
+const DEPRECIATION_CHARGE = String(optional(DEPRECIATION.subdivisionDebitee) ?? DEPRECIATION.compteDebite)
+const DEPRECIATION_CREDIT = optional(DEPRECIATION.compteCredite)?.toString() ?? ''
+// The articles of the allowance of the year (Pcg_214_12.dotationDeLExercice) and of the closing of periods (Pcg_1031_4.delaiDeCloture)
+const DEPRECIATION_RULE = pcgCitation('214-12', 24).label
+const resultAccount = (incomeCents: number, expensesCents: number) => optional(Pcg_1211_12.resultat({ totalDesProduitsIn: money(incomeCents), totalDesChargesIn: money(expensesCents) }).compteSubdivise)?.toString() ?? ''
+const PROFIT_ACCOUNT = resultAccount(1, 0)
+const LOSS_ACCOUNT = resultAccount(0, 1)
+const PERIOD_LOCK = pcgCitation('1031-4', 129).label
+const RESERVES = {
+  statutory: { number: String(Pcg_1211_10.reserve({ reserveIn: Pcg_1211_10.NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT) }).subdivision) },
+  other: { number: String(Pcg_1211_10.reserve({ reserveIn: Pcg_1211_10.NatureDeReserve.AutresReserves(UNIT) }).subdivision) },
+}
+const FEC_EXAMPLE = (() => {
+  if (!textInForce(Lpf_a47_a_1, '2025-12-31')) throw new Error('LPF art. A47 A-1: aucune règle de @kledg/law au 2025-12-31')
+  return fecFileNameOf('123456789', Lpf_a47_a_1.nomDuFichier({ dateAppreciationIn: lawDate('2025-12-31') }))
+})()
 
 const fiscalYearId = z.string().min(1).describe('Fiscal year id, from list_fiscal_years.')
 

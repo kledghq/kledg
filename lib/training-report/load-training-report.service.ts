@@ -20,6 +20,7 @@ import { assignRevenue, bpfFilingYear, bpfMillesime, frameC, frameD, frameDAccou
 import { isTrainingOrigin, type TrainingOrigin } from './origins'
 import { parseTrainingReportData, type TrainingReportData } from './schemas'
 import { TRAINING_REPORT_SOURCES, type TrainingReportSource } from './sources'
+import { citeAll } from '@/lib/law/text-source'
 import { bpfDeadlineOf } from './deadline'
 
 export const TrainingReportQuerySchema = z.object({
@@ -120,7 +121,7 @@ async function revenueByTiers(companyId: string, fiscalYearId: string): Promise<
   return rows.map((r) => ({ code: r.code, label: r.label, auxiliary: r.aux, cents: Number(r.cents) }))
 }
 
-/** Charges of the fiscal year from the books: class 6 without 69, and the accounts of frame D (`frameDAccounts`: 6411, 604 and 6226 per `trainingReportFrameDAccounts` of @kledg/law). */
+/** Charges of the fiscal year from the books: class 6 without 69, and the accounts of frame D (`frameDAccounts`: 6411, 604 and 6226 per `comptesDuCadreD` of Bpf_cadre_d). */
 async function chargesOf(companyId: string, fiscalYearId: string, millesime: number) {
   const prefixes = (codes: string[]) => codes.map((code) => `${code}%`)
   const accounts = frameDAccounts(millesime)
@@ -168,7 +169,7 @@ export async function loadTrainingReport(companyId: string, query: TrainingRepor
     establishments: establishments.map((e) => ({ id: e.id, name: e.name, siret: e.siret, declarationNumber: e.trainingActivityDeclarationNumber })),
     fiscalYears,
     fiscalYear,
-    sources: Object.values(TRAINING_REPORT_SOURCES),
+    sources: citeAll(today, Object.values(TRAINING_REPORT_SOURCES)),
   }
   if (!fiscalYear) {
     const data = parseTrainingReportData({})

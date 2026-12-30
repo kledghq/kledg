@@ -6,19 +6,163 @@
  * the average headcount of the payroll (else the one entered on the
  * approval form), the control links of the share register and of the stakes
  * entered (exclusive control by the majority of the voting rights,
- * @kledg/law `control`), and what only the user knows (the cumulated figures
+ * `Ccom_l233_16.controle`), and what only the user knows (the cumulated figures
  * of the group, whether the controlling company must itself appoint one,
  * the request of a third of the capital).
  *
- * The rule is @kledg/law `auditorRequired`, named import (the approval page
- * bundles it). A fact Kledg does not know is never guessed: the rule is
+ * The rule is the Catala of @kledg/law, module subpaths (the approval page
+ * bundles it): `Ccom_l227_9_1.commissaireDUneSocieteParActions`, with the
+ * thresholds of R227-1, D227-1 and D221-5, the small groups of L823-2-2
+ * then L821-43, the end of the obligation (R227-1, D227-1, D823-1-1,
+ * D821-172) and the mandate (L823-3 then L821-44, L823-3-2 then L821-46).
+ * A fact Kledg does not know is never guessed: the rule is
  * read with its lowest and highest values, and when the two answers differ
  * the obligation is said to depend on it (`required` null, `unknown` names
  * the fact). Pure and client-safe.
  */
 
-import { auditorRequired, control, type AuditorFigures, type AuditorGround, type AuditorRequired, type CompanyLegalForm, type LawSource } from '@kledg/law'
+import * as Ccom_l227_9_1 from '@kledg/law/Ccom_l227_9_1'
+import * as Ccom_r227_1 from '@kledg/law/Ccom_r227_1'
+import * as Ccom_d227_1 from '@kledg/law/Ccom_d227_1'
+import * as Ccom_d221_5 from '@kledg/law/Ccom_d221_5'
+import * as Ccom_l823_2_2 from '@kledg/law/Ccom_l823_2_2'
+import * as Ccom_l821_43 from '@kledg/law/Ccom_l821_43'
+import * as Ccom_d823_1 from '@kledg/law/Ccom_d823_1'
+import * as Ccom_d823_1_1 from '@kledg/law/Ccom_d823_1_1'
+import * as Ccom_d821_171 from '@kledg/law/Ccom_d821_171'
+import * as Ccom_d821_172 from '@kledg/law/Ccom_d821_172'
+import * as Ccom_l823_3 from '@kledg/law/Ccom_l823_3'
+import * as Ccom_l821_44 from '@kledg/law/Ccom_l821_44'
+import * as Ccom_l823_3_2 from '@kledg/law/Ccom_l823_3_2'
+import * as Ccom_l821_46 from '@kledg/law/Ccom_l821_46'
+import * as Ccom_l233_16 from '@kledg/law/Ccom_l233_16'
+import * as Loi_90_1258_1 from '@kledg/law/Loi_90_1258_1'
+import * as Ordonnance_2023_77_40 from '@kledg/law/Ordonnance_2023_77_40'
+import { UNIT, cents, date, decimalOf, money, optional, textInForce, type CDate } from '@kledg/law/valeurs'
+import { bpRate, quantity } from '@/lib/law/numbers'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import { formatCentsFr } from '@/lib/utils/money'
+
+/** A legal source shown to the user: a label and its Légifrance link. */
+/** Balance sheet total, net turnover excluding tax and average headcount of an exercice (computed as D123-200 says). */
+export interface AuditorFigures {
+  balanceSheetTotalCents: number
+  turnoverCents: number
+  averageHeadcount: number
+}
+
+/** Why the auditor is required. */
+export type AuditorGround =
+  /** Two of the three thresholds exceeded at the closing (L227-9-1, al. 2). */
+  | 'thresholds'
+  /** Until the exercices closed on 27 May 2019: the SAS controls or is controlled (L227-9-1, al. 3 of 2008). */
+  | 'control'
+  /** Head of a small group above two of the thresholds (L823-2-2, then L821-43, al. 1). */
+  | 'group-head'
+  /** Controlled by such a head and above two of its own thresholds (L823-2-2, then L821-43, last al.). */
+  | 'controlled-company'
+  /** Since 21 July 2019: associés holding at least a third of the capital ask for one (L227-9-1, last al.). */
+  | 'associates-request'
+
+interface AuditorLawInput {
+  asOf: string
+  fiscalYearStart: string
+  figures: AuditorFigures
+  previousExercice?: AuditorFigures
+  /** The company controls others: the cumulated figures of the group. */
+  controls?: { group: AuditorFigures }
+  /** The company is controlled: whether its head must appoint one as head of a small group. */
+  controlledBy?: { groupHeadRequired: boolean }
+  associatesRequest: boolean
+}
+
+interface AuditorRequired {
+  thresholds: AuditorFigures
+  thresholdsExceeded: boolean
+  required: boolean
+  grounds: AuditorGround[]
+  voluntaryAppointmentPossible: boolean
+  courtAppointmentPossible: boolean
+  mandateExercices: number
+  threeExerciceMandate: boolean
+  threeExerciceMandatePossible: boolean
+  /** The company and, for a controlled company, its own thresholds stay below two of three this exercice and the one before; null without the previous figures or, for a group head, without the group's previous figures. */
+  noLongerRequiredAtMandateExpiry: boolean | null
+  sources: TextSource[]
+}
+
+const chiffres = (f: AuditorFigures) => ({ totalBilan: money(f.balanceSheetTotalCents, 'balanceSheetTotalCents'), chiffreAffaires: money(f.turnoverCents, 'turnoverCents'), salaries: quantity(f.averageHeadcount, 'averageHeadcount') })
+const heldOn = (module: Parameters<typeof textInForce>[0], d: CDate) => textInForce(module, d) !== null
+
+/**
+ * Whether a SAS or SASU must appoint a statutory auditor at the closing of
+ * an exercice, on which grounds, for how long, and whether the obligation
+ * ends at the expiry of the mandate (`Ccom_l227_9_1.commissaireDUneSocieteParActions`);
+ * null on a day no version of L227-9-1 is held. The Pacte thresholds apply to
+ * the exercices closed after 27 May 2019, those of 2024 to the exercices
+ * opened since 1 January 2024.
+ */
+function auditorLaw(input: AuditorLawInput): AuditorRequired | null {
+  const asOf = date(input.asOf)
+  const own = chiffres(input.figures)
+  const none = { balanceSheetTotalCents: 0, turnoverCents: 0, averageHeadcount: 0 }
+  const d = Ccom_l227_9_1.commissaireDUneSocieteParActions({
+    dateAppreciationIn: asOf,
+    ouvertureDeLExerciceIn: date(input.fiscalYearStart),
+    chiffresIn: own,
+    exercicePrecedentConnuIn: input.previousExercice !== undefined,
+    exercicePrecedentIn: chiffres(input.previousExercice ?? none),
+    controleDesSocietesIn: input.controls !== undefined,
+    ensembleIn: chiffres(input.controls?.group ?? none),
+    comptesConsolidesOuEntiteDInteretPublicIn: false,
+    controleeParUneEntiteAyantUnCommissaireIn: false,
+    controleeIn: input.controlledBy !== undefined,
+    controleeParUneTeteDeGroupeTenueIn: input.controlledBy?.groupHeadRequired ?? false,
+    demandeDuTiersDuCapitalIn: input.associatesRequest,
+  })
+  if (!d.applicable) return null
+  const grounds: AuditorGround[] = []
+  if (d.obligationParLesSeuils) grounds.push('thresholds')
+  if (d.obligationParLeControle) grounds.push('control')
+  if (d.teteDeGroupe) grounds.push('group-head')
+  if (d.societeControlee) grounds.push('controlled-company')
+  if (d.obligationParLaDemande) grounds.push('associates-request')
+  return {
+    sources: textSources(input.asOf, auditorCitations(asOf, input.controls !== undefined || input.controlledBy !== undefined)),
+    thresholds: { balanceSheetTotalCents: cents(d.seuils.totalBilan), turnoverCents: cents(d.seuils.chiffreAffaires), averageHeadcount: decimalOf(d.seuils.salaries) },
+    thresholdsExceeded: d.seuilsDepasses,
+    required: d.designationObligatoire,
+    grounds,
+    voluntaryAppointmentPossible: d.nominationVolontairePossible,
+    courtAppointmentPossible: d.nominationEnJusticePossible,
+    mandateExercices: Number(d.dureeDuMandat),
+    threeExerciceMandate: d.mandatDeTroisExercices,
+    threeExerciceMandatePossible: d.mandatDeTroisExercicesPossible,
+    noLongerRequiredAtMandateExpiry: optional(d.finALExpirationDuMandat),
+  }
+}
+
+/** The articles cited with the answer, each in the version in force at the closing (the small groups when the company controls or is controlled). */
+function auditorCitations(asOf: CDate, inGroup: boolean): Array<readonly [string, Parameters<typeof textInForce>[0]]> {
+  const cited: Array<readonly [string, Parameters<typeof textInForce>[0]]> = [['C. com., art. L227-9-1', Ccom_l227_9_1]]
+  const pre2019 = Ccom_l227_9_1.texteApplicable({ dateAppreciationIn: asOf }).texte.tag === 'Ccoml22791_2009_01_01'
+  if (pre2019) cited.push(['C. com., art. R227-1', Ccom_r227_1])
+  const group = pre2019 || !inGroup ? null : heldOn(Ccom_l821_43, asOf) ? Ccom_l821_43 : heldOn(Ccom_l823_2_2, asOf) ? Ccom_l823_2_2 : null
+  if (group) cited.push(group === Ccom_l821_43 ? ['C. com., art. L821-43', Ccom_l821_43] : ['C. com., art. L823-2-2', Ccom_l823_2_2])
+  if (heldOn(Ccom_d227_1, asOf)) cited.push(['C. com., art. D227-1', Ccom_d227_1], ['C. com., art. D221-5', Ccom_d221_5])
+  if (group) {
+    const h1 = heldOn(Ccom_d821_171, asOf)
+    const h2 = heldOn(Ccom_d821_172, asOf)
+    if (h1) cited.push(['C. com., art. D821-171', Ccom_d821_171])
+    if (h2) cited.push(['C. com., art. D821-172', Ccom_d821_172])
+    if (!h1) cited.push(['C. com., art. D823-1', Ccom_d823_1])
+    if (!h2) cited.push(['C. com., art. D823-1-1', Ccom_d823_1_1])
+  }
+  cited.push(heldOn(Ccom_l821_44, asOf) ? ['C. com., art. L821-44', Ccom_l821_44] : ['C. com., art. L823-3', Ccom_l823_3])
+  if (heldOn(Ccom_l821_46, asOf)) cited.push(['C. com., art. L821-46', Ccom_l821_46])
+  else if (heldOn(Ccom_l823_3_2, asOf)) cited.push(['C. com., art. L823-3-2', Ccom_l823_3_2])
+  return cited
+}
 
 /** A company on the other side of a control link, with the share of the capital held. */
 export interface ControlLink {
@@ -70,13 +214,31 @@ export interface AuditorView {
   summary: string
   /** Required and no auditor recorded: what to do, in French; null otherwise. */
   warning: string | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** What the rule is read with when a figure is not known: far above every threshold. */
 const HIGH: AuditorFigures = { balanceSheetTotalCents: 1e14, turnoverCents: 1e14, averageHeadcount: 1e6 }
 
 const SAS_FORMS = new Set<string>(['SAS', 'SASU', 'SELAS'])
+
+/**
+ * A SELAS follows the rules of a SAS while the text of the day puts it under
+ * Book II of the Code de commerce in that form
+ * (`Ordonnance_2023_77_40.formeDuLivreIIDuJour`: loi n° 90-1258, art. 1 from
+ * 2001-05-16, the ordonnance n° 2023-77, art. 40 from 2024-09-01); the other
+ * forms are read as they are.
+ */
+function readAsSas(legalType: string | null, asOf: string): { asSas: boolean; sources: TextSource[] } {
+  if (legalType !== 'SELAS') return { asSas: true, sources: [] }
+  const law = Ordonnance_2023_77_40.formeDuLivreIIDuJour({ dateAppreciationIn: date(asOf), formeIn: Loi_90_1258_1.FormeDExerciceLiberal.SocieteDExerciceLiberalParActionsSimplifiee(UNIT) })
+  const regime = ({
+    Loi9012581: [['Loi n° 90-1258 du 31 décembre 1990, art. 1', Loi_90_1258_1]],
+    Ordonnance202377Article40: [['Ordonnance n° 2023-77 du 8 février 2023, art. 40', Ordonnance_2023_77_40]],
+    AucunTexteEnVigueur: [],
+  } as const)[law.texte.tag]
+  return { asSas: law.applicable && law.regieParLeLivreIi && optional(law.formeDuLivreIi)?.tag === 'SocieteParActionsSimplifiee', sources: textSources(asOf, regime) }
+}
 
 /** Kledg holds the rule of the commissaire aux comptes for this form (SAS, SASU, SELAS: L227-9-1). */
 export const auditorRuleHeldFor = (legalType: string | null): boolean => legalType !== null && SAS_FORMS.has(legalType)
@@ -85,12 +247,22 @@ const euros = (cents: number) => formatCentsFr(cents)
 const headcount = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',')
 const join = (items: string[]) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} et ${items[items.length - 1]}`)
 
-/** The companies of `links` held by the majority of the voting rights (C. com. L233-16 II 1°, @kledg/law `control`), read on `asOf`. */
+/** The companies of `links` held by the majority of the voting rights (C. com. L233-16 II 1°, `Ccom_l233_16.controle`), read on `asOf`. */
 export function controlledLinks(links: readonly ControlLink[], asOf: string): ControlLink[] {
-  return links.filter((l) => {
-    const law = control({ asOf, votingRightsBasisPoints: l.ownershipBp, largestOtherHolderBasisPoints: 0, heldTwoSuccessiveYears: false })
-    return law.applicable && law.majorityOfVotingRights
-  })
+  if (!textInForce(Ccom_l233_16, asOf)) return []
+  const day = date(asOf)
+  return links.filter(
+    (l) =>
+      Ccom_l233_16.controle({
+        dateAppreciationIn: day,
+        fractionDesDroitsDeVoteIn: bpRate(l.ownershipBp, 'ownershipBp'),
+        fractionDuPremierAutreAssocieIn: bpRate(0),
+        detenueDeuxExercicesSuccessifsIn: false,
+        majoriteDesOrganesDesigneeIn: false,
+        influenceDominanteIn: false,
+        controleConjointIn: false,
+      }).majoriteDesDroitsDeVote,
+  )
 }
 
 function groundLabel(ground: AuditorGround, r: AuditorRequired, facts: AuditorFacts, controls: ControlLink[], controlledBy: ControlLink[]): string {
@@ -115,7 +287,6 @@ function groundLabel(ground: AuditorGround, r: AuditorRequired, facts: AuditorFa
  */
 export function auditorObligation(facts: AuditorFacts): AuditorView | null {
   if (!auditorRuleHeldFor(facts.legalType)) return null
-  const form = (facts.legalType === 'SELAS' ? 'SELAS' : facts.legalType) as CompanyLegalForm
   const asOf = facts.fiscalYear.endDate
   const controls = controlledLinks(facts.holdings, asOf)
   const controlledBy = controlledLinks(facts.corporateHolders, asOf)
@@ -129,19 +300,17 @@ export function auditorObligation(facts: AuditorFacts): AuditorView | null {
   const heads: Array<boolean | null> = controlledBy.length === 0 ? [null] : facts.groupHeadRequired === null ? [false, true] : [facts.groupHeadRequired]
   if (controlledBy.length > 0 && facts.groupHeadRequired === null) unknown.push(`si ${join(controlledBy.map((c) => c.name))}, qui contrôle la société, doit elle-même désigner un commissaire aux comptes comme tête de groupe`)
 
+  const { asSas, sources: regimeSources } = readAsSas(facts.legalType, asOf)
   const results: AuditorRequired[] = []
-  let sources: LawSource[] = []
+  let sources: TextSource[] = []
   for (const averageHeadcount of headcounts)
     for (const previousHeadcount of previousHeadcounts)
       for (const group of groups)
         for (const head of heads) {
-          const law = auditorRequired({
+          const law = !asSas ? null : auditorLaw({
             asOf,
             fiscalYearStart: facts.fiscalYear.startDate,
-            form,
-            balanceSheetTotalCents: own.balanceSheetTotalCents,
-            turnoverCents: own.turnoverCents,
-            averageHeadcount,
+            figures: { balanceSheetTotalCents: own.balanceSheetTotalCents, turnoverCents: own.turnoverCents, averageHeadcount },
             ...(facts.previous && previousHeadcount !== null
               ? { previousExercice: { balanceSheetTotalCents: facts.previous.balanceSheetTotalCents, turnoverCents: facts.previous.turnoverCents, averageHeadcount: previousHeadcount } }
               : {}),
@@ -151,7 +320,7 @@ export function auditorObligation(facts: AuditorFacts): AuditorView | null {
             ...(head !== null ? { controlledBy: { groupHeadRequired: head } } : {}),
             associatesRequest: facts.associatesRequest,
           })
-          if (!law.applicable) {
+          if (!law) {
             return {
               required: null,
               unknown: [],
@@ -165,13 +334,16 @@ export function auditorObligation(facts: AuditorFacts): AuditorView | null {
               figures: own,
               controls,
               controlledBy,
-              summary: `Kledg ne connaît pas la rédaction de l’article L227-9-1 du Code de commerce applicable à l’exercice clos le ${asOf.split('-').reverse().join('/')}\u00a0: vérifiez si la société doit désigner un commissaire aux comptes.`,
+              summary:
+                facts.legalType === 'SELAS'
+                  ? `Kledg ne connaît pas la règle du commissaire aux comptes d’une SELAS pour l’exercice clos le ${asOf.split('-').reverse().join('/')} (loi n° 90-1258 du 31 décembre 1990, article 1)\u00a0: vérifiez si la société doit désigner un commissaire aux comptes.`
+                  : `Kledg ne connaît pas la rédaction de l’article L227-9-1 du Code de commerce applicable à l’exercice clos le ${asOf.split('-').reverse().join('/')}\u00a0: vérifiez si la société doit désigner un commissaire aux comptes.`,
               warning: null,
               sources: [],
             }
           }
           results.push(law)
-          sources = law.sources
+          sources = [...law.sources, ...regimeSources]
         }
 
   const first = results[0]

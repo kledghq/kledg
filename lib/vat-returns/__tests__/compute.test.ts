@@ -8,7 +8,11 @@
 
 import { describe, expect, it } from 'vitest'
 import { classifyEntries as classifyWith, declaredRates, importInferableRates, inferableRates, inferRate as inferRateIn, isSettlementEntry, splitInvoiceVat, type VatEntry, type VatInvoiceSource } from '../classify'
-import { pressVatRate, vatCreditRefundMinimum, vatRefund3519 } from '@kledg/law'
+import * as Demande3519_2017_demande from '@kledg/law/Demande3519_2017_demande'
+import * as Cgi_298_septies from '@kledg/law/Cgi_298_septies'
+import * as Cgian2_242_0_c from '@kledg/law/Cgian2_242_0_c'
+import * as Cibs_l213_212 from '@kledg/law/Cibs_l213_212'
+import { UNIT, cents, date, money, percentOf } from '@kledg/law/valeurs'
 import { EMPTY_VAT_ADJUSTMENTS, isEmptyAdjustments, parseBaseLines, toComputeAdjustments, typedBaseLineCodes } from '../adjustments'
 import { computeVatReturn, refundMinimumEuros, roundEuros, type VatReturnAdjustments, type VatReturnComputation } from '../compute'
 import { CA12_LINES, CA3_LINES, ca3OperationLines, TYPED_BASE_LINES } from '../forms'
@@ -597,7 +601,7 @@ describe('CA12 with acomptes and the annual regularisation (notice 3517-S-SD, li
   })
 
   it('says when @kledg/law holds no version of art. 287 for the next year: no acompte computed, to compute by hand', () => {
-    const old = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries(year), creditCarriedCents: 0, periodEnd: '2008-12-31' })
+    const old = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries(year), creditCarriedCents: 0, periodEnd: '2001-12-31' })
     expect(old.acomptes).toMatchObject({ nextDue: false, ruleUnknown: true, nextJulyEuros: 0, nextInstalments: [] })
     expect(line(old, '57').hint).toMatch(/Kledg ne connaît pas la règle des acomptes/)
   })
@@ -795,7 +799,7 @@ describe('sales taxed in another member state (one-stop shop): E3, E2, 3A and 03
   })
 })
 
-describe('CA3, the whole of cadres A and B as the form adds them (3310-CA3-SD 2026, totals by @kledg/law ca3Totals)', () => {
+describe('CA3, the whole of cadres A and B as the form adds them (3310-CA3-SD 2026, totals by Ca3_2026_cadre_b.decompteTva)', () => {
   const amount = (c: VatReturnComputation, code: string) => line(c, code).amount ?? 0
   const cases: Array<{ name: string; entries: VatEntry[]; creditCarriedCents?: number; refundRequestedCents?: number; periodEnd: string; adjustments?: VatReturnAdjustments; expected: number[] }> = [
     { name: 'VAT due with an excise credit, excise due and taxes assimilées', entries: [sale(500_000, 100_000), purchase(100_000, 20_000)], periodEnd: '2026-09-30', adjustments: { exciseCreditCents: 30_000, exciseDueCents: 5_049, assimilatedTaxesCents: 7_050 }, expected: [1000, 200, 0, 800, 0, 0, 0, 300, 500, 71, 50, 0, 621] },
@@ -886,13 +890,18 @@ describe('minimum of a refund request (CGI ann. II art. 242-0 C, LEGIARTI0000300
     expect(refundMinimumEuros('CA12', '2026-12-31')).toBe(150)
     expect(refundMinimumEuros('CA12', '2026-06-30')).toBe(150)
     expect(refundMinimumEuros('CA3', undefined)).toBeNull()
-    const periodic = vatCreditRefundMinimum({ asOf: '2026-09-30', request: 'periodic', creditCents: 75_999 })
-    const annual = vatCreditRefundMinimum({ asOf: '2026-12-31', request: 'annual', creditCents: 15_000 })
-    expect(periodic).toMatchObject({ applicable: true, minimumCents: 76_000, admissible: false })
-    expect(annual).toMatchObject({ applicable: true, minimumCents: 15_000, admissible: true })
+    const minimum = (asOf: string, demande: Cgian2_242_0_c.Demande, creditCents: number) => {
+      const r = Cgian2_242_0_c.montantMinimal({ dateAppreciationIn: date(asOf), demandeIn: demande, membreDeGroupeIn: false, creditIn: money(creditCents) })
+      return { minimumCents: cents(r.montantMinimal), admissible: r.recevable }
+    }
+    expect(minimum('2026-09-30', Cgian2_242_0_c.Demande.RegimeNormal(UNIT), 75_999)).toEqual({ minimumCents: 76_000, admissible: false })
+    expect(minimum('2026-12-31', Cgian2_242_0_c.Demande.Annuelle(UNIT), 15_000)).toEqual({ minimumCents: 15_000, admissible: true })
     // The form 3519 prints the same thresholds
-    expect(vatRefund3519({ millesime: 2017, filing: 'interim', refundRequestedCents: 60_000, creditCents: 60_000 })).toMatchObject({ threshold: 760, admissible: false })
-    expect(vatRefund3519({ millesime: 2017, filing: 'yearEnd', refundRequestedCents: 60_000, creditCents: 60_000 })).toMatchObject({ threshold: 150, admissible: true })
+    const request = (depotIn: Demande3519_2017_demande.Depot) => Demande3519_2017_demande.demandeDeRemboursement({ depotIn, remboursementDemandeIn: money(60_000), creditIn: money(60_000) })
+    const interim = request(Demande3519_2017_demande.Depot.EnCoursDAnnee(UNIT))
+    const yearEnd = request(Demande3519_2017_demande.Depot.FinDAnnee(UNIT))
+    expect([cents(interim.seuil) / 100, interim.recevable]).toEqual([760, false])
+    expect([cents(yearEnd.seuil) / 100, yearEnd.recevable]).toEqual([150, true])
   })
 
   it('keeps a refund under 760 € on line 26 of a September CA3 and says it is under the minimum', () => {
@@ -917,7 +926,7 @@ describe('minimum of a refund request (CGI ann. II art. 242-0 C, LEGIARTI0000300
   })
 })
 
-describe('CA12, cadres VI and VII as the form adds them (3517-S-SD 2026, totals by @kledg/law ca12Totals)', () => {
+describe('CA12, cadres VI and VII as the form adds them (3517-S-SD 2026, totals by the cadres of Ca12_2026_*)', () => {
   const amount = (c: VatReturnComputation, code: string) => line(c, code).amount ?? 0
   const acompte = (cents: number) => entry([['445810', cents, 0], ['512000', 0, cents]], { journalCode: 'BQ' })
   const disposal = entry([['462000', 120_000, 0], ['757000', 0, 100_000], ['445710', 0, 20_000]], { journalCode: 'OD' })
@@ -994,6 +1003,16 @@ describe('CA12, cadres VI and VII as the form adds them (3517-S-SD 2026, totals 
     const none = computeVatReturn({ form: 'CA12', rates: RATES, movements, creditCarriedCents: 0, periodEnd: '2026-12-31' })
     expect(line(none, 'VII a').hint).toContain('inférieur à 150')
     expect(none.result).toMatchObject({ refundEuros: 0, creditEuros: 300, refundUnderMinimum: false })
+  })
+
+  it('says a request that leaves 0 € on line 50 is not admissible (Ca12_cadre_vii.recevabiliteDeLaDemande)', () => {
+    // VAT due, no credit: the request recorded leaves nothing to refund
+    const due = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries([sale(100_000, 20_000)]), creditCarriedCents: 0, refundRequestedCents: 10_000, periodEnd: '2026-12-31' })
+    expect(line(due, '50').amount ?? 0).toBe(0)
+    expect(due.result).toMatchObject({ refundEuros: 0, refundUnderMinimum: true })
+    // No request: nothing to say
+    const none = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries([sale(100_000, 20_000)]), creditCarriedCents: 0, periodEnd: '2026-12-31' })
+    expect(none.result.refundUnderMinimum).toBe(false)
   })
 })
 
@@ -1125,9 +1144,12 @@ describe('press at 1,05 % in Guadeloupe, Martinique and La Réunion (CGI art. 29
   const press = sale(1_000_000, 10_500, '701000')
 
   it('holds the rate of the law', () => {
-    for (const asOf of ['2026-12-31', '2027-01-01']) {
-      expect(pressVatRate({ asOf, territory: 'overseas', conditionsMet: true })).toMatchObject({ applicable: true, eligible: true, rateBasisPoints: 105 })
-      expect(pressVatRate({ asOf, territory: 'mainland', conditionsMet: true })).toMatchObject({ rateBasisPoints: 210 })
+    const cgi = (overseas: boolean) => Cgi_298_septies.tauxPresse({ dateAppreciationIn: date('2026-12-31'), supportIn: Cgi_298_septies.Support.PublicationImprimee(UNIT), territoireIn: overseas ? Cgi_298_septies.Territoire.GuadeloupeMartiniqueReunion(UNIT) : Cgi_298_septies.Territoire.FranceMetropolitaine(UNIT), conditionsRempliesIn: true })
+    const cibs = (overseas: boolean) => Cibs_l213_212.tauxPresse({ dateAppreciationIn: date('2027-01-01'), operationIn: Cibs_l213_212.Operation.PublicationDePresse(UNIT), territoireIn: overseas ? Cibs_l213_212.Territoire.GuadeloupeMartiniqueReunion(UNIT) : Cibs_l213_212.Territoire.Metropole(UNIT), conditionsRempliesIn: true })
+    for (const rate of [cgi, cibs]) {
+      expect(rate(true).eligible).toBe(true)
+      expect(percentOf(rate(true).taux)).toBe(1.05)
+      expect(percentOf(rate(false).taux)).toBe(2.1)
     }
     expect(inferableRates('overseas', RATES)).toEqual([2000, 1000, 550, 210, 105])
     for (const territory of ['mainland', 'corsica', null, undefined] as const) expect(inferableRates(territory, RATES)).toEqual([2000, 1000, 550, 210])
@@ -1143,7 +1165,7 @@ describe('press at 1,05 % in Guadeloupe, Martinique and La Réunion (CGI art. 29
     expect(movements.collected).toEqual([{ rateBp: 105, baseCents: 1_000_000, vatCents: 10_500 }])
   })
 
-  it('declares it on line T2 of the CA3, in the total of line 16 as ca3Totals adds it, and on line 09 of the CA12', () => {
+  it('declares it on line T2 of the CA3, in the total of line 16 as decompteTva adds it, and on line 09 of the CA12', () => {
     const movements = classifyEntries([press, sale(100_000, 2_100)], { rates: inferableRates('overseas', RATES) })
     const ca3 = computeVatReturn({ form: 'CA3', rates: RATES, movements, creditCarriedCents: 0 })
     expect(line(ca3, 'T2')).toMatchObject({ box: '1110', base: 10_000, amount: 105, status: 'computed' })
@@ -1171,7 +1193,7 @@ describe('CA12 of a shifted exercice: the last return of the regime is told by t
   })
 })
 
-describe('ca3OperationLines (@kledg/law ca3OperationLine, notice 3310-NOT-CA3-SD)', () => {
+describe('ca3OperationLines (Ca3_<millésime>_cadre_a of @kledg/law, notice 3310-NOT-CA3-SD)', () => {
   it('places each operation with other member states and abroad on the line the notice names', () => {
     const line = (operation: Parameters<typeof ca3OperationLines>[0]) => {
       const r = ca3OperationLines(operation)

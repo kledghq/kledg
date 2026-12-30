@@ -9,9 +9,15 @@
  * for natural persons: birth data and addresses stay on their record.
  */
 
-import { accountNumber, incomeStatementPlacement, priorDividendsRecall, resultAllocationAccounts, resultPendingAllocation } from '@kledg/law'
+import * as Pcg_1211_10 from '@kledg/law/Pcg_1211_10'
+import * as Pcg_1211_12 from '@kledg/law/Pcg_1211_12'
+import * as Pcg_821_2 from '@kledg/law/Pcg_821_2'
+import { cents, date, money, UNIT, int, textInForce } from '@kledg/law/valeurs'
+import * as Cgi_243_bis from '@kledg/law/Cgi_243_bis'
+import { classDigit, isListedOn, roleAccountOn } from '@/lib/accounting/pcg-labels'
 import { sumptuaryExpensesOf } from '@/lib/corporate-tax/load-corporate-tax.service'
-import { eligibleToDividendAllowance } from '@/lib/corporate-tax/law-missing'
+import { eligibleToDividendAllowance } from '@/lib/dividends/law'
+import { LawNotHeldError } from '@/lib/law/held'
 import { parseBeneficiaries } from '@/lib/dividends/schemas'
 import { ValidationError } from '@/lib/accounting/errors'
 import { equityOfBalances } from '@/lib/accounting/equity-accounts'
@@ -45,12 +51,14 @@ const day = (value: Date) => calendarDayOf(value) as string
 /** The postes of the chiffre d'affaires net of the income statement (PCG art. 821-2): ventes de marchandises, production vendue. */
 const TURNOVER_LINES = new Set(['VentesDeMarchandises', 'ProductionVendue'])
 
-/** Whether the balance of `code` goes to the chiffre d'affaires net (incomeStatementPlacement, PCG art. 821-2, commentary IR4) on `asOf`. */
+/** Whether the balance of `code` goes to the chiffre d'affaires net (Pcg_821_2.posteDuCompte, PCG art. 821-2, commentary IR4) on `asOf`. */
 export function isTurnoverAccount(code: string, asOf: string): boolean {
   if (!/^[1-9]\d*$/.test(code)) return false
-  const placement = incomeStatementPlacement(code, asOf)
+  if (code.length > 18) throw new RangeError(`account must be an account number (digits, not starting with 0), got ${code}`)
+  // The table names an account by its first digits ('70' every account starting with 70)
+  const placement = Pcg_821_2.posteDuCompte({ dateAppreciationIn: date(asOf), debutsDuNumeroIn: Array.from({ length: code.length }, (_, k) => BigInt(code.slice(0, k + 1))) })
   if (!placement.applicable) throw new ValidationError(`Kledg ne connaît pas le modèle de compte de résultat du PCG (art. 821-2) au ${asOf.split('-').reverse().join('/')}.`)
-  return placement.placements.some((p) => TURNOVER_LINES.has(p.line))
+  return placement.affectations.some((p) => TURNOVER_LINES.has(p.poste.tag))
 }
 
 interface YearRow {
@@ -70,52 +78,66 @@ async function yearFigures(companyId: string, fy: YearRow) {
   const rows = await loadYearBalances(prisma, companyId, fy.id, { excludeJournalCodes: [CLOSING_JOURNAL.code] })
   const credit = (test: (code: string) => boolean) => rows.filter((r) => test(r.code)).reduce((s, r) => s + r.creditCents - r.debitCents, 0)
   // Capitaux propres, capital (poste Capital) and écart de réévaluation (poste Ecarts de réévaluation) as the balance sheet
-  // places the accounts (balanceSheetPlacement, PCG art. 821-1), the result of classes 6 and 7 (accountNumber) included
+  // places the accounts (Pcg_821_1.posteDuCompte, PCG art. 821-1), the result of classes 6 and 7 (Pcg_1111_1.classeDeCompte) included
   const equity = equityOfBalances(rows, day(fy.endDate))
   const result = equity.incomeStatementResultCents
-  // Accounts of the allocation (PCG art. 1211-10 to 1211-12, @kledg/law resultAllocationAccounts): 1061 legal reserve, 110 and 119
+  // Accounts of the allocation (PCG art. 1211-10 to 1211-12, @kledg/law Pcg_1211_12.soldeDuResultat and Pcg_1211_10.reserve): 1061 legal reserve, 110 and 119
   // report à nouveau, 1062 and 1063 non-distributable reserves, 1068 free reserves, 120 and 129 the result not yet allocated
-  const profitAccounts = resultAllocationAccounts({ form: 'company', profit: true })
-  const lossAccounts = resultAllocationAccounts({ form: 'company', profit: false })
-  const reserves = profitAccounts.reserves
+  const profitAccounts = Pcg_1211_12.soldeDuResultat({ formeIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), beneficeIn: true, comptes120Et129In: true, comptes110Et119In: true })
+  const lossAccounts = Pcg_1211_12.soldeDuResultat({ formeIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), beneficeIn: false, comptes120Et129In: true, comptes110Et119In: true })
+  const reserveOf = (nature: Pcg_1211_10.NatureDeReserve) => String(Pcg_1211_10.reserve({ reserveIn: nature }).subdivision)
+  const reserves = {
+    legal: reserveOf(Pcg_1211_10.NatureDeReserve.ReserveLegale(UNIT)),
+    unavailable: reserveOf(Pcg_1211_10.NatureDeReserve.ReservesIndisponibles(UNIT)),
+    statutory: reserveOf(Pcg_1211_10.NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT)),
+    other: reserveOf(Pcg_1211_10.NatureDeReserve.AutresReserves(UNIT)),
+  }
   const balances: AllocationBalances = {
     resultCents: result,
-    legalReserveCents: Math.max(0, credit((c) => c.startsWith(reserves.legal.number))),
+    legalReserveCents: Math.max(0, credit((c) => c.startsWith(reserves.legal))),
     capitalCents: equity.capitalCents,
-    retainedEarningsCents: Math.max(0, credit((c) => c.startsWith(profitAccounts.unallocated.number))),
-    priorLossesCents: Math.max(0, -credit((c) => c.startsWith(lossAccounts.unallocated.number))),
+    retainedEarningsCents: Math.max(0, credit((c) => c.startsWith(String(profitAccounts.compteDuSoldeNonAffecte)))),
+    priorLossesCents: Math.max(0, -credit((c) => c.startsWith(String(lossAccounts.compteDuSoldeNonAffecte)))),
     // L232-11 al. 3: reserves that cannot be distributed (legal, indisponibles, statutaires, écart de réévaluation) and those at the meeting's disposal
     nonDistributableReservesCents:
-      [reserves.legal.number, reserves.unavailable.number, reserves.statutory.number].reduce((s, prefix) => s + Math.max(0, credit((c) => c.startsWith(prefix))), 0) +
+      [reserves.legal, reserves.unavailable, reserves.statutory].reduce((s, prefix) => s + Math.max(0, credit((c) => c.startsWith(prefix))), 0) +
       Math.max(0, equity.revaluationCents),
-    freeReservesCents: Math.max(0, credit((c) => c.startsWith(reserves.other.number))),
+    freeReservesCents: Math.max(0, credit((c) => c.startsWith(reserves.other))),
   }
   // 120 / 129 carried forward and not allocated yet: the part of account 12 that is not the result of the year (PCG art. 1211-12,
-  // resultPendingAllocation). The balances are read before this year's closing entry, which would carry the result to 12.
-  const ofClass = (accountClass: number) => (c: string) => accountNumber(c).accountClass === accountClass
+  // Pcg_1211_12.resultatEnInstance). The balances are read before this year's closing entry, which would carry the result to 12.
+  const ofClass = (accountClass: number) => (c: string) => classDigit(c) === accountClass
   const productsCents = credit(ofClass(7))
   const chargesCents = -credit(ofClass(6))
-  const account12Cents = credit((c) => c.startsWith(profitAccounts.result.number) || c.startsWith(lossAccounts.result.number)) + productsCents - chargesCents
-  const unallocatedPreviousCents = resultPendingAllocation({ account12BalanceCents: account12Cents, productsCents, chargesCents }).earlierResultCents
+  const account12Cents = credit((c) => c.startsWith(String(profitAccounts.compteDuResultat)) || c.startsWith(String(lossAccounts.compteDuResultat))) + productsCents - chargesCents
+  const unallocatedPreviousCents = cents(
+    Pcg_1211_12.resultatEnInstance({ soldeDuCompte12In: money(account12Cents, 'account12BalanceCents'), totalDesProduitsIn: money(productsCents, 'productsCents'), totalDesChargesIn: money(chargesCents, 'chargesCents') }).resultatAnterieurEnInstance,
+  )
   // Turnover (chiffre d'affaires net of L123-16 and D123-200): the accounts the income statement places on its postes
   const revenueCents = credit((c) => isTurnoverAccount(c, day(fy.endDate)))
   balances.equityCents = equity.equityCents
   const sheet = await generateBalanceSheet(companyId, fy.id, 'complete')
-  return { balances, unallocatedPreviousCents, revenueCents, equityCents: equity.equityCents, totalAssetsCents: toCents(sheet.actifTotal) ?? 0, salariesBooked: salariesBookedIn(rows) }
+  return { balances, unallocatedPreviousCents, revenueCents, equityCents: equity.equityCents, totalAssetsCents: toCents(sheet.actifTotal) ?? 0, salariesBooked: salariesBookedIn(rows, day(fy.endDate)) }
 }
 
 /**
  * Hints for the management report, from the validated entries of the year
- * without its opening and closing entries: gifts booked (debits of 6238
- * "dons courants" and 6713 "dons, libéralités", mécénat of L232-1 II 5° bis)
- * and stakes acquired (debits of 261 and 266, L233-6). Hints only: the user
- * writes the report.
+ * without its opening and closing entries: gifts booked (debits of the
+ * account of the role DiversPourboiresDonsCourants, 6238 "dons courants",
+ * and of 6713 "dons, libéralités" while the list of PCG art. 932-1 holds it,
+ * mécénat of L232-1 II 5° bis) and stakes acquired (debits of the accounts
+ * of TitresDeParticipation and AutresFormesDeParticipation, 261 and 266,
+ * L233-6), from `compteDuRole` of the PCG lists of @kledg/law. Hints only:
+ * the user writes the report.
  */
 async function reportHints(companyId: string, fy: YearRow) {
   const rows = await loadYearBalances(prisma, companyId, fy.id, { excludeJournalCodes: [CLOSING_JOURNAL.code, OPENING_JOURNAL.code] })
   const debits = (prefixes: string[]) => rows.filter((r) => prefixes.some((p) => r.code.startsWith(p))).reduce((s, r) => s + r.debitCents, 0)
-  // LAW-MISSING: accounts of gifts (6238, 6713) and of stakes acquired (261, 266) for the hints, PCG account list, C. com. L232-1 II 5° bis and L233-6
-  return { donationsCents: debits(['6238', '6713']), participationsAcquiredCents: debits(['261', '266']) }
+  const closing = day(fy.endDate)
+  const roles = (names: Array<Parameters<typeof roleAccountOn>[0]>) => names.map((n) => roleAccountOn(n, closing)?.number).filter((n): n is string => !!n)
+  const donationAccounts = [...roles(['DiversPourboiresDonsCourants']), ...(isListedOn('6713', closing) ? ['6713'] : [])]
+  const participationAccounts = roles(['TitresDeParticipation', 'AutresFormesDeParticipation'])
+  return { donationsCents: debits(donationAccounts), donationAccounts, participationsAcquiredCents: debits(participationAccounts), participationAccounts }
 }
 
 /** Contracts read at most for the headcounts (a small company holds a few). */
@@ -281,7 +303,7 @@ async function annexeDocumentOf(companyId: string, fiscalYearId: string, pack: A
     employees: details.size.employees,
     access,
   })
-  // A micro company may skip the annex, C. com. L123-16-1 (annexRequirements of @kledg/law, in loadAnnexe)
+  // A micro company may skip the annex, C. com. L123-16-1 (Pcg_811_7.annexeMicroEntreprise, Pcg_811_8.annexeRegimeSimplifie, Pcg_811_9.annexePetiteEntreprise of @kledg/law, in loadAnnexe)
   const micro = !view.annexe.required
   return {
     id: 'annexe',
@@ -298,7 +320,7 @@ async function annexeDocumentOf(companyId: string, fiscalYearId: string, pack: A
 /**
  * Answers of the approval the books give when the user saved none:
  * - the dividends of the three previous exercices (CGI art. 243 bis,
- *   `priorDividendsRecall` reads how many): the distributions recorded in
+ *   `Cgi_243_bis.rappelDividendes` reads how many): the distributions recorded in
  *   Kledg for each of them (lib/dividends), the part eligible to the 40 %
  *   allowance being the gross paid to natural persons domiciled in France
  *   (CGI art. 158, 3, 2°). Only when Kledg holds every one of those
@@ -319,21 +341,31 @@ async function prefillFromBooks(companyId: string, context: ApprovalContext, det
       prefilled.nonDeductibleExpenses = true
     }
   }
-  const recall = priorDividendsRecall({ asOf: context.fiscalYear.endDate, distributedCents: 0, eligibleCents: 0 })
-  if (next.priorDividends == null && recall.applicable && next.shareCategories.length <= 1) {
-    const years = Array.from({ length: recall.exercices }, (_, i) => context.fiscalYear.year - 1 - i)
-    const held = await prisma.fiscalYear.findMany({ where: { companyId, year: { in: years } }, select: { id: true, year: true, startDate: true } })
+  const recallDay = context.fiscalYear.endDate
+  const recall = textInForce(Cgi_243_bis, recallDay) ? Cgi_243_bis.rappelDividendes({ dateAppreciationIn: date(recallDay), dividendesDistribuesIn: money(0), revenusEligiblesIn: money(0) }) : null
+  if (next.priorDividends == null && recall && next.shareCategories.length <= 1) {
+    const years = Array.from({ length: int(recall.exercicesARappeler) }, (_, i) => context.fiscalYear.year - 1 - i)
+    const held = await prisma.fiscalYear.findMany({ where: { companyId, year: { in: years } }, select: { id: true, year: true, startDate: true, endDate: true } })
     const earliest = held.reduce<Date | null>((min, y) => (min === null || y.startDate < min ? y.startDate : min), null)
     const founded = context.company.foundedOn ?? null
     const complete = held.length === years.length || (held.length > 0 && founded !== null && earliest !== null && day(earliest) <= founded)
     if (complete) {
       const distributions = await prisma.dividendDistribution.findMany({ where: { companyId, fiscalYearId: { in: held.map((y) => y.id) } }, select: { fiscalYearId: true, beneficiaries: true }, take: 50 })
       const yearOf = new Map(held.map((y) => [y.id, y.year]))
+      const endOf = new Map(held.map((y) => [y.year, day(y.endDate)]))
+      // The eligible part on the closing day of the exercice; unknown (asked) before the first version of art. 158 held
+      const eligibleOf = (list: ReturnType<typeof parseBeneficiaries>, year: number): number | null => {
+        try {
+          return list.filter((b) => eligibleToDividendAllowance(b, endOf.get(year) ?? `${year}-12-31`)).reduce((s, b) => s + b.grossCents, 0)
+        } catch (error) {
+          if (error instanceof LawNotHeldError) return null
+          throw error
+        }
+      }
       next.priorDividends = years.map((year) => {
         const ofYear = distributions.filter((d) => yearOf.get(d.fiscalYearId) === year).flatMap((d) => parseBeneficiaries(d.beneficiaries))
         const amountCents = ofYear.reduce((s, b) => s + b.grossCents, 0)
-        const eligibleCents = ofYear.filter((b) => eligibleToDividendAllowance(b)).reduce((s, b) => s + b.grossCents, 0)
-        return { year, amountCents, eligibleCents: amountCents > 0 ? eligibleCents : null, byCategory: [] }
+        return { year, amountCents, eligibleCents: amountCents > 0 ? eligibleOf(ofYear, year) : null, byCategory: [] }
       })
       prefilled.priorDividends = true
     }

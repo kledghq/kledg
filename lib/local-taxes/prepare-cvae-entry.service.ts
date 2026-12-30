@@ -4,9 +4,9 @@
  *
  * - each relevé 1329-AC (15 June, 15 September, CGI art. 1679 septies): the
  *   CVAE of the relevé (box L, and in 2025 box O of September) to 63511
- *   "Contribution économique territoriale" (otherTaxAccounts('cet')), the
+ *   "Contribution économique territoriale" (Pcg_1214_44.autresImpots), the
  *   taxe additionnelle (box M) to 63513 "Autres impôts locaux"
- *   (otherTaxAccounts('otherLocalTax')), credit of the bank, journal BQ, on
+ *   (Pcg_1214_44.autresImpots), credit of the bank, journal BQ, on
  *   the day the tracker says it was paid, else on the day it is due;
  * - the liquidation 1329-DEF of the year (second working day after 1 May
  *   of the next year): the balances of each tax (boxes I3, J3, L3) paid
@@ -23,7 +23,11 @@
  */
 
 import { z } from 'zod'
-import { bankBalances, cvaeInstalmentRules, otherTaxAccounts } from '@kledg/law'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import { UNIT, date, isoDate, money, textInForce } from '@kledg/law/valeurs'
+import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
+import * as Cgi_1679_septies from '@kledg/law/Cgi_1679_septies'
+import { listed } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
@@ -52,10 +56,11 @@ export interface CvaeEntryResult {
 
 // PCG art. 1214-44 and the list of accounts: the CVAE is a part of the CET (63511), the taxe additionnelle of CGI art.
 // 1600, III a local tax of its own (63513), both credited to 447 or paid through the bank (512).
-const CET = otherTaxAccounts('cet')
-// LAW-MISSING: the account of the taxe additionnelle à la CVAE (CGI art. 1600, III), which the list of accounts of the PCG does not name: 63513 « Autres impôts locaux » (otherTaxAccounts('otherLocalTax'))
-const LOCAL = otherTaxAccounts('otherLocalTax')
-const BANK = bankBalances([]).account
+const CET_LAW = Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.ContributionEconomiqueTerritoriale(UNIT) })
+const CET = { charge: listed(CET_LAW.compteDeCharge), credit: listed(CET_LAW.compteCredite) }
+// PRODUCT: the account of the taxe additionnelle à la CVAE (CGI art. 1600, III), which the list of accounts of the PCG does not name: 63513 « Autres impôts locaux » (Pcg_1214_44.autresImpots, AutresImpotsLocaux)
+const LOCAL = { charge: listed(Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.AutresImpotsLocaux(UNIT) }).compteDeCharge) }
+const BANK = listed(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)
 const CVAE_ACCOUNT = { code: CET.charge.number, label: CET.charge.label }
 const ADDITIONAL_TAX_ACCOUNT = { code: LOCAL.charge.number, label: LOCAL.charge.label }
 const RECEIVABLE_ACCOUNT = { code: CET.credit.number, label: CET.credit.label }
@@ -68,7 +73,7 @@ interface Amounts {
   additionalTaxCents: number
   /** The excess of the liquidation (line 28), a receivable. */
   refund: { cvaeCents: number; additionalTaxCents: number } | null
-  /** The legal day of the relevé or of the declaration (cvaeInstalmentRules). */
+  /** The legal day of the relevé or of the declaration (Cgi_1679_septies.acomptesCvae). */
   legalDay: string | null
   deadlineId: string
   label: string
@@ -77,7 +82,8 @@ interface Amounts {
 /** What a relevé or the liquidation asks, from the view of the local taxes page. */
 function amountsOf(view: LocalTaxesView, kind: CvaeEntryKind): Amounts | string {
   const year = view.year
-  const rules = cvaeInstalmentRules({ year })
+  const yearStart = `${year}-01-01`
+  const rules = textInForce(Cgi_1679_septies, yearStart) ? Cgi_1679_septies.acomptesCvae({ dateAppreciationIn: date(yearStart), cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) }) : null
   const acomptes = view.cvae.acomptes
   if (kind !== 'liquidation') {
     if (acomptes.due === null) return `Kledg ne connaît pas encore la CVAE de ${year - 1} : il ne peut pas dire si les acomptes de ${year} sont dus.`
@@ -92,7 +98,7 @@ function amountsOf(view: LocalTaxesView, kind: CvaeEntryKind): Amounts | string 
       cvaeCents: releve.eachCents + complementary,
       additionalTaxCents: Math.max(releve.additionalTaxCents ?? 0, 0),
       refund: null,
-      legalDay: rules.applicable ? (first ? rules.firstDueOn : rules.secondDueOn) : null,
+      legalDay: rules ? isoDate(first ? rules.datePremierAcompte : rules.dateSecondAcompte) : null,
       deadlineId: `cvae-acompte:${year}:${first ? 1 : 2}`,
       label: `${first ? 'Premier' : 'Second'} acompte de CVAE ${year} (relevé 1329-AC)`,
     }
@@ -105,7 +111,7 @@ function amountsOf(view: LocalTaxesView, kind: CvaeEntryKind): Amounts | string 
     cvaeCents: refund ? 0 : s.cvae.balanceCents + s.complementary.balanceCents,
     additionalTaxCents: refund ? 0 : (s.additionalTax?.balanceCents ?? 0),
     refund,
-    legalDay: rules.applicable ? rules.settlementDueOn : null,
+    legalDay: rules ? isoDate(rules.dateLiquidation) : null,
     deadlineId: `cvae-solde:${year}`,
     label: `Liquidation de la CVAE ${year} (1329-DEF)`,
   }

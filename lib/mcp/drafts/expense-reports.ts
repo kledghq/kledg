@@ -33,22 +33,38 @@ import { rateToBasisPoints } from '@/lib/invoices/amounts'
 import { fromCents, toCents } from '@/lib/utils/money'
 import { kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { draftTool, type RegisterDraftTool } from './define'
-import { fuelVatDeduction, lowValueGift, simplifiedInvoiceMentions, vatDeductionExclusion } from '@kledg/law'
-import { formatBp, formatEuros, inForce, lawToday } from '@/lib/utils/law-format'
+import * as Cgian2_206 from '@kledg/law/Cgian2_206'
+import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
+import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
+import * as Cibs_l221_38 from '@kledg/law/Cibs_l221_38'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { UNIT, cents, date, int, money, textInForce, type CDate, type Versioned } from '@kledg/law/valeurs'
+import { formatBp, formatEuros, lawToday } from '@/lib/utils/law-format'
 import { mainlandVatRatesText } from '@/lib/mcp/law-copy'
 import { mealThresholdsFor } from '@/lib/expense-reports/exploitant-meals'
 
 /** Figures of the descriptions, from @kledg/law on the day the server starts. */
 const LAW_DAY = lawToday()
-/** The cases of CGI ann. II art. 206, IV, 2 that exclude passenger transport and staff lodging today (vatDeductionExclusion). */
-const TRANSPORT_CASE = inForce(vatDeductionExclusion({ asOf: LAW_DAY, expense: { kind: 'passenger_transport' } }), 'CGI ann. II art. 206').exclusionCase
-const LODGING_CASE = inForce(vatDeductionExclusion({ asOf: LAW_DAY, expense: { kind: 'free_lodging' } }), 'CGI ann. II art. 206').exclusionCase
-const TICKET_CEILING = formatEuros(inForce(simplifiedInvoiceMentions({ asOf: LAW_DAY, amountExclVatCents: 0 }), 'CGI ann. II art. 242 nonies A').ceilingCents)
+/** The day as a Catala date when `module` holds a version on it, else an error naming the rule (copy never falls back to an old figure). */
+function held<Tag extends string>(module: Versioned<Tag>, day: string, rule: string): CDate {
+  if (!textInForce(module, day)) throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
+  return date(day)
+}
+/** The deductible VAT on 10 000 cents of VAT on diesel for an excluded car on `day`. */
+function dieselDeductibleCents(day: string): number {
+  const r = Ordonnance_2025_1247_49.deductionCarburant({ dateAppreciationIn: date(day), categorieIn: Cibs_l221_38.CategorieCarburant.Gazoles(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) })
+  if (r.code.tag === 'AucunCode') throw new Error(`CGI art. 298, 4: aucune règle de @kledg/law au ${day}`)
+  return cents(r.taxeDeductible)
+}
+/** The cases of CGI ann. II art. 206, IV, 2 that exclude passenger transport and staff lodging today (Cgian2_206.admissionNulle). */
+const TRANSPORT_CASE = int(Cgian2_206.admissionNulle({ dateAppreciationIn: held(Cgian2_206, LAW_DAY, 'CGI ann. II art. 206'), depenseIn: Cgian2_206.Depense.TransportDePersonnes(false), serviceAfferentIn: false }).cas)
+const LODGING_CASE = int(Cgian2_206.admissionNulle({ dateAppreciationIn: held(Cgian2_206, LAW_DAY, 'CGI ann. II art. 206'), depenseIn: Cgian2_206.Depense.LogementGratuitDirigeantsOuPersonnel(false), serviceAfferentIn: false }).cas)
+const TICKET_CEILING = formatEuros(cents(Cgian2_242_nonies_a.mentionsAllegees({ dateAppreciationIn: held(Cgian2_242_nonies_a, LAW_DAY, 'CGI ann. II art. 242 nonies A'), montantHorsTaxeIn: money(0), facture289I5In: false, emetteurEnFranchiseIn: false, livraison258A258BIn: false, livraisonExoneree262Ter298SexiesIn: false, operation289_0Ii1In: false }).seuil))
 /** The meal thresholds the posting applies to a meal of this year (lib/expense-reports/exploitant-meals.ts). */
 const MEALS = mealThresholdsFor(Number(LAW_DAY.slice(0, 4)))
-const GIFT_CEILING = formatEuros(inForce(lowValueGift({ asOf: LAW_DAY, valueInclVatCents: 0 }), 'CGI ann. IV art. 28-00 A').ceilingCents)
+const GIFT_CEILING = formatEuros(cents(Cgian4_28_00_a.cadeauTresFaibleValeur({ dateAppreciationIn: held(Cgian4_28_00_a, LAW_DAY, 'CGI ann. IV art. 28-00 A'), valeurToutesTaxesComprisesIn: money(0) }).plafond))
 // The deductible share of 10 000 cents of VAT on diesel for an excluded car reads as basis points
-const FUEL_SHARE = formatBp(inForce(fuelVatDeduction({ asOf: LAW_DAY, fuel: 'diesel', excludedVehicle: true, vatCents: 10_000 }), 'CGI art. 298, 4').deductibleCents)
+const FUEL_SHARE = formatBp(dieselDeductibleCents(LAW_DAY))
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format attendu : AAAA-MM-JJ')
 

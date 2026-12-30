@@ -16,25 +16,38 @@
  * - Services: the customer owes the VAT in its member state
  *   (euCustomerOwesServiceVat, lib/invoices/reverse-charge.ts: CGI art.
  *   259-0 and 259, 1°).
- * - Month: `euRecapitulativeStatement` of @kledg/law declares the amount for
+ * - Month: CGI art. 289 B (`etatRecapitulatif` of @kledg/law) declares the amount for
  *   the month the VAT became chargeable in the other member state, and an
  *   adjustment (a credit note, 381) for the month it was notified (its issue
  *   date). Chargeable: goods on the 15th of the month after the delivery, or
  *   on the invoice when it comes first (Directive 2006/112/CE art. 69, the
- *   rule France applies to its acquisitions, `intraEuVatDueDate`); services
- *   when performed (Directive art. 63 and 196, `vatDueRule` for
+ *   rule France applies to its acquisitions, CGI art. 269, 2, d); services
+ *   when performed (Directive art. 63 and 196, CGI art. 269, 2, b bis for
  *   reverse-charged services), the delivery date of the invoice, else its
  *   issue date.
  * - Due date, paper filing and the six years the goods documents are kept
- *   come from `euRecapitulativeStatement`; the fines of a statement filed
- *   late or with omissions from `vatFormalityFine` (CGI art. 1788 A, 1 and
+ *   come from CGI art. 289 B and ann. III art. 96 K and 96 N; the fines of a
+ *   statement filed late or with omissions from CGI art. 1788 A (1 and
  *   2).
  */
 
-import { euRecapitulativeStatement, vatFormalityFine, type EuStatementOperation, type LawSource } from '@kledg/law'
+import * as Cgi_289_b from '@kledg/law/Cgi_289_b'
+import * as Cgian3_96_k from '@kledg/law/Cgian3_96_k'
+import * as Cgian3_96_n from '@kledg/law/Cgian3_96_n'
+import * as Cgi_1788_a from '@kledg/law/Cgi_1788_a'
+import { UNIT, cents, date, isoDate, money, optional, textInForce } from '@kledg/law/valeurs'
 import { isVatExemption } from '@/lib/invoices/vat-exemptions'
 import { euCustomerOwesServiceVat, selfAssessedVatDueDay } from '@/lib/invoices/reverse-charge'
 import { supplierInOtherMemberState } from '@/lib/invoices/self-assessed-accounts'
+import type { TextSource } from '@/lib/law/text-source'
+
+/**
+ * An operation as CGI art. 289 B, I sorts it: an exempt intra-EU supply of
+ * goods (art. 262 ter, I), goods under call-off stock (art. 256, III bis), a
+ * service whose customer owes the VAT in another member state (Directive
+ * 2006/112/CE art. 196), any other.
+ */
+export type EuStatementOperation = 'intraEuSupply' | 'callOffStock' | 'serviceTaxedAtCustomer' | 'other'
 
 export interface EuStatementInvoice {
   id: string
@@ -78,7 +91,7 @@ export interface EuMonthStatement {
   keepDocumentsUntil: string | null
   customers: EuStatementCustomer[]
   totalCents: number
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** An invoice line to an EU customer Kledg cannot place on a statement. */
@@ -94,7 +107,8 @@ const normalizeVat = (vat: string) => vat.replace(/[\s.-]/g, '').toUpperCase()
 /** The operation of art. 289 B a line is, null when it goes on no statement; 'missing-vat' for goods at 0 % to a customer without a VAT number. */
 function operationOf(invoice: EuStatementInvoice, line: EuStatementInvoice['lines'][number], day: string): EuStatementOperation | 'missing-vat' | 'no-rule' | null {
   if (invoice.vatCountry !== null || line.vatRateBp !== 0 || isVatExemption(line.vatExemption)) return null
-  if (!supplierInOtherMemberState(invoice.customer)) return null
+  // By the nature of the line: Northern Ireland (XI) is a member state for an intra-Community supply of goods, not for a service of the DES
+  if (!supplierInOtherMemberState(invoice.customer, day, line.nature)) return null
   if (line.nature === 'GOODS') return invoice.customer.vatNumber?.trim() ? 'intraEuSupply' : 'missing-vat'
   const owes = euCustomerOwesServiceVat(invoice.customer, day)
   if (owes === null) return 'no-rule'
@@ -106,6 +120,38 @@ function chargeableDay(operation: EuStatementOperation, invoice: EuStatementInvo
   const supplyDay = invoice.deliveryDate ?? invoice.issueDate
   if (operation === 'intraEuSupply') return selfAssessedVatDueDay({ kind: 'INTRA_EU_ACQUISITION', invoiceDay: invoice.issueDate, supplyDay })
   return selfAssessedVatDueDay({ kind: 'FOREIGN_SERVICES', invoiceDay: invoice.issueDate, supplyDay })
+}
+
+const O = Cgi_289_b.Operation
+const OPERATIONS = { intraEuSupply: O.LivraisonIntracommunautaireExoneree, callOffStock: O.BiensSousContratDeDepot, serviceTaxedAtCustomer: O.PrestationTaxeeChezLePreneur, other: O.AutreOperation }
+
+/**
+ * The état récapitulatif of an operation (CGI art. 289 B): the statement, the
+ * month declared, its deadline and the articles; null before 2022.
+ */
+function statementOf(input: { asOf: string; operation: EuStatementOperation; vatIdentified: boolean; franchise293B: boolean; monthDay: string; adjustment: boolean }) {
+  const asOf = date(input.asOf)
+  const text = textInForce(Cgi_289_b, asOf)
+  if (!text) return null
+  // CGI art. 289 B with the deadline of the decree (ann. III art. 96 K, 96 N) on the month declared.
+  // Kledg does not hold the franchise of art. 293 B bis (a company of another member state): false.
+  const r = Cgi_289_b.delaiDeDepot({
+    dateAppreciationIn: asOf,
+    operationIn: OPERATIONS[input.operation](UNIT),
+    identifieIn: input.vatIdentified,
+    franchise293BIn: input.franchise293B,
+    franchise293BBisIn: false,
+    montantIn: (input.adjustment ? Cgi_289_b.Montant.Regularisation : Cgi_289_b.Montant.MontantDeLOperation)(UNIT),
+    dateDuMoisDeclareIn: date(input.monthDay),
+  })
+  const sources: TextSource[] = [{ label: 'CGI, art. 289 B', url: text.text?.url ?? '' }]
+  const statement: EuStatementKind | null = r.etatADeposer.tag === 'EtatDesLivraisonsDeBiens' ? 'goods' : r.etatADeposer.tag === 'EtatDesPrestationsDeServices' ? 'services' : null
+  const limit = optional(r.dateLimite)
+  const dueDate = limit === null ? null : isoDate(limit)
+  if (r.texteDuDelai.tag === 'Cgian396k') sources.push({ label: 'CGI, annexe III, art. 96 K', url: Cgian3_96_k.versions.Cgian396k2022_01_01.url })
+  else if (r.texteDuDelai.tag === 'Cgian396n') sources.push({ label: 'CGI, annexe III, art. 96 N', url: Cgian3_96_n.versions.Cgian396n2010_07_15.url })
+  const keep = optional(r.conservationJusquAu)
+  return { statement, declaredMonth: isoDate(r.moisDeclare), dueDate, paperAllowed: r.papierAdmis, keepDocumentsUntil: keep === null ? null : isoDate(keep), sources }
 }
 
 /**
@@ -139,15 +185,15 @@ export function euStatementsOf(invoices: readonly EuStatementInvoice[], company:
         issue(invoice, 'no-rule')
         continue
       }
-      const law = euRecapitulativeStatement({ asOf: operationDay, operation, vatIdentified: company.vatIdentified, franchise293B: company.franchise293B, monthDay, adjustment })
-      if (!law.applicable) {
+      const law = statementOf({ asOf: operationDay, operation, vatIdentified: company.vatIdentified, franchise293B: company.franchise293B, monthDay, adjustment })
+      if (!law) {
         issue(invoice, 'no-rule')
         continue
       }
       if (law.statement === null) continue
       const month = law.declaredMonth.slice(0, 7)
       const key = `${month}|${law.statement}`
-      const statement = statements.get(key) ?? { statement: law.statement, month, dueDate: law.dueDate, paperAllowed: law.paperAllowed, keepDocumentsUntil: null, customers: [], totalCents: 0, sources: law.sources }
+      const statement: EuMonthStatement = statements.get(key) ?? { statement: law.statement, month, dueDate: law.dueDate, paperAllowed: law.paperAllowed, keepDocumentsUntil: null, customers: [], totalCents: 0, sources: law.sources }
       // The documents of the month are kept until six years after its last operation
       if (law.keepDocumentsUntil && (statement.keepDocumentsUntil === null || law.keepDocumentsUntil > statement.keepDocumentsUntil)) statement.keepDocumentsUntil = law.keepDocumentsUntil
       const vatNumber = normalizeVat(invoice.customer.vatNumber ?? '')
@@ -174,7 +220,7 @@ export interface EuStatementFines {
   /** Each omission or error (2), and the most the omissions of one statement cost. */
   perOmissionCents: number
   omissionsCapCents: number
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** Enough omissions to reach any cap of CGI art. 1788 A, 2. */
@@ -182,17 +228,23 @@ const MANY_OMISSIONS = 1_000_000
 
 /**
  * The fines of CGI art. 1788 A for the statements of a month whose day is
- * `asOf` (`vatFormalityFine` of @kledg/law); null when the version of that
+ * `asOf` (`amende` of @kledg/law); null when the version of that
  * day provides none (from 2030-07-01, its 1, a and 2, a are repealed) or the
  * law holds no version.
  */
 export function euStatementFines(asOf: string): EuStatementFines | null {
-  const late = vatFormalityFine({ asOf, breach: 'statementLate' })
-  const notice = vatFormalityFine({ asOf, breach: 'statementLate', formalNoticeIgnored: true })
-  const one = vatFormalityFine({ asOf, breach: 'statementErrors', count: 1 })
-  const cap = vatFormalityFine({ asOf, breach: 'statementErrors', count: MANY_OMISSIONS })
-  if (!late.applicable || !notice.applicable || !one.applicable || !cap.applicable || !late.provided || !one.provided) return null
-  return { lateCents: late.fineCents, lateAfterNoticeCents: notice.fineCents, perOmissionCents: one.fineCents, omissionsCapCents: cap.fineCents, sources: late.sources }
+  const day = date(asOf)
+  const text = textInForce(Cgi_1788_a, day)
+  if (!text) return null
+  const fine = (manquement: Cgi_1788_a.Manquement, count: number, formalNoticeIgnored = false) =>
+    Cgi_1788_a.amende({ dateAppreciationIn: day, manquementIn: manquement, miseEnDemeureSansEffetIn: formalNoticeIgnored, nombreDeManquementsIn: BigInt(count), taxeCalculeeIn: money(0), sommeDeductibleIn: money(0), livraisonASoiMemeIn: false, coutsNonGrevesIn: money(0), baseDImpositionIn: money(0) })
+  const M = Cgi_1788_a.Manquement
+  const late = fine(M.EtatNonProduit(UNIT), 0)
+  const notice = fine(M.EtatNonProduit(UNIT), 0, true)
+  const one = fine(M.OmissionDansLesEtats(UNIT), 1)
+  const cap = fine(M.OmissionDansLesEtats(UNIT), MANY_OMISSIONS)
+  if (!late.prevue || !one.prevue) return null
+  return { lateCents: cents(late.amende), lateAfterNoticeCents: cents(notice.amende), perOmissionCents: cents(one.amende), omissionsCapCents: cents(cap.amende), sources: [{ label: 'CGI, art. 1788 A', url: text.text?.url ?? '' }] }
 }
 
 /** The months ("2026-03") whose statements the deadline calendar shows, from the statements of the invoices. */

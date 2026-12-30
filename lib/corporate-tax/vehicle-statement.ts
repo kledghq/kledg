@@ -4,15 +4,19 @@
  * (vehicle-register.service.ts): one row per vehicle used that year with
  * the figures of its tariff, its first registration, how the company uses
  * it (owned, leased, reimbursed by mileage allowances), its days of use, its
- * exemption and the two taxes. Pure; the columns follow law-missing.ts
- * `vehicleStatementContent`. The company keeps it and shows it on request:
- * Kledg never sends it.
+ * exemption and the two taxes. Pure; the columns cover the elements the
+ * text gives (`Cibs_l421_164.elementsDeLEtat`: the list of the article until
+ * 2025-02-28, then that of CIBS art. D. 421-49-1). The company keeps it and
+ * shows it on request: Kledg never sends it.
  */
 
-import type { LawSource } from '@kledg/law'
+import * as Cibs_d421_49_1 from '@kledg/law/Cibs_d421_49_1'
+import * as Cibs_l421_164 from '@kledg/law/Cibs_l421_164'
+import { date, textInForce } from '@kledg/law/valeurs'
+import { heldScope } from '@/lib/law/held'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import { buildCsv } from '@/lib/reports/csv-safe'
 import { centsToFecAmount } from '@/lib/utils/money'
-import { vehicleStatementContent } from './law-missing'
 import type { ReimbursedMinoration } from './reimbursed-vehicles'
 import type { VehicleRow, VehicleTaxYear, VehicleYearLine } from './vehicle-register.service'
 
@@ -74,7 +78,20 @@ export interface VehicleStatement {
   pollutantsEuros: number
   reimbursed: ReimbursedMinoration | null
   declaration: VehicleTaxYear['declaration']
-  sources: LawSource[]
+  sources: TextSource[]
+}
+
+/**
+ * What the statement of `year` shows for each vehicle (CIBS art. L. 421-164, `Cibs_l421_164.elementsDeLEtat`, read on
+ * 31 December of the year: the technical figures of the tariff, the first registration and the first in France, the
+ * condition and the periods of use, the exempt vehicles apart by ground, and from the decree of 2025 the period of
+ * exemption, here the period of use of the exempt year line), and the texts that list them. Null before 2022 (no version).
+ */
+export function vehicleStatementElements(year: number): { elements: string[]; sources: TextSource[] } | null {
+  const day = `${year}-12-31`
+  if (!textInForce(Cibs_l421_164, day)) return null
+  const r = heldScope(Cibs_l421_164, 'le contenu de l’état récapitulatif des véhicules (CIBS, art. L. 421-164)', day, () => Cibs_l421_164.elementsDeLEtat({ dateAppreciationIn: date(day), taxeIncitativeIn: false }))
+  return { elements: r.elements.map((e) => e.tag), sources: textSources(day, [['CIBS, art. L. 421-164', Cibs_l421_164], ['CIBS, art. D. 421-49-1', Cibs_d421_49_1]]) }
 }
 
 const exemptionOf = (row: VehicleStatementRow) => row.co2Exemption ?? row.pollutantsExemption
@@ -122,7 +139,7 @@ export function vehicleStatement(vehicles: readonly VehicleRow[], taxes: Vehicle
     pollutantsEuros: taxes.pollutantsEuros,
     reimbursed: taxes.reimbursed,
     declaration: taxes.declaration,
-    sources: [...vehicleStatementContent().sources, ...(taxes.reimbursed?.sources ?? [])],
+    sources: [...(vehicleStatementElements(taxes.year)?.sources ?? []), ...(taxes.reimbursed?.sources ?? [])],
   }
 }
 

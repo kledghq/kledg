@@ -232,7 +232,7 @@ export function ApprovalPage({ companyId }: { companyId: string }) {
 const fr = (iso: string) => iso.split('-').reverse().join('/')
 
 /**
- * The commissaire aux comptes (lib/approval/auditor.ts, auditorRequired of
+ * The commissaire aux comptes (lib/approval/auditor.ts, Ccom_l227_9_1.designation, Ccom_l821_43.designationGroupe, Ccom_l823_2_2.designationGroupe of
  * @kledg/law) and the documents de gestion prévisionnelle
  * (provisional-documents.ts, provisionalDocuments): what the closing figures
  * say, with the sources.

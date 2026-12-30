@@ -7,7 +7,10 @@
  */
 
 import { z } from 'zod'
-import { bankBalances, dividendsPayableAccounts, dividendWithholding, withholdingExemptionDeadline, type LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
+import * as Pcg_1214_45 from '@kledg/law/Pcg_1214_45'
+import { UNIT } from '@kledg/law/valeurs'
+import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -19,9 +22,11 @@ import type { TrackedDeadline } from '@/lib/declarations/status'
 import { calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { withholdingAccounts } from './law-missing'
+import { dividendWithholdingOf, exemptionDeadlineOf } from './law'
 import { form2777Months, ifuOf, paymentDeadlineOf, remainingByBeneficiary, socialLeviesOn, type DividendBeneficiary, type Form2777, type Ifu, type RecordedPayment } from './rules'
 import { MAX_DISTRIBUTIONS, MAX_PAYMENTS, PAYMENT_SELECT, paymentOf } from './rows'
 import { parseBeneficiaries } from './schemas'
+import { LawNotHeldError } from '@/lib/law/held'
 
 export const DividendsQuerySchema = z.object({}).optional()
 
@@ -77,26 +82,23 @@ export interface DividendsView {
     dispense: { paymentYear: number; singleCents: number; jointCents: number; referenceYear: number; requestBy: string } | null
   }
   accounts: { payable: string; incomeTax: string; socialLevies: string; bank: string }
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const bpOf = (rate: number) => Math.round(rate * 10_000)
 
 /**
  * The exemption from the prélèvement forfaitaire for the first payment year
- * whose request is still in time (dividendWithholding,
- * withholdingExemptionDeadline: CGI art. 117 quater, I, 1; art. 242 quater).
+ * whose request is still in time (dividendWithholdingOf,
+ * exemptionDeadlineOf: CGI art. 117 quater, I, 1; art. 242 quater).
  */
 function exemptionFigures(today: string): DividendsView['law']['dispense'] {
   const year = Number(today.slice(0, 4))
   for (const paymentYear of [year + 1, year + 2]) {
     const asOf = `${paymentYear}-01-01`
-    const deadline = withholdingExemptionDeadline({ asOf })
-    if (!deadline.applicable || deadline.deadline < today) continue
-    const threshold = (jointTaxation: boolean) => {
-      const law = dividendWithholding({ asOf, residentInFrance: true, referenceIncomeCents: 0, jointTaxation, grossCents: 0 })
-      return law.applicable ? law.exemptionThresholdCents : null
-    }
+    const deadline = exemptionDeadlineOf(asOf)
+    if (!deadline || deadline.deadline < today) continue
+    const threshold = (jointTaxation: boolean) => dividendWithholdingOf({ asOf, referenceIncomeCents: 0, jointTaxation, grossCents: 0 })?.exemptionThresholdCents ?? null
     const single = threshold(false)
     const joint = threshold(true)
     if (single === null || joint === null) return null
@@ -106,16 +108,17 @@ function exemptionFigures(today: string): DividendsView['law']['dispense'] {
 }
 
 function lawFigures(today: string): DividendsView['law'] {
-  const flat = dividendWithholding({ asOf: today, residentInFrance: true, referenceIncomeCents: 0, jointTaxation: false, grossCents: 0 })
+  const flat = dividendWithholdingOf({ asOf: today, referenceIncomeCents: 0, jointTaxation: false, grossCents: 0 })
   let socialBp: DividendsView['law']['socialBp'] = null
   try {
     const social = socialLeviesOn(today, 0)
     socialBp = { csg: bpOf(social.csgRate), crds: bpOf(social.crdsRate), solidarity: bpOf(social.solidarityRate) }
-  } catch {
+  } catch (error) {
     // Not held on this day: the page says so
+    if (!(error instanceof LawNotHeldError)) throw error
   }
   return {
-    flatTaxRateBp: flat.applicable ? bpOf(flat.rate) : null,
+    flatTaxRateBp: flat ? bpOf(flat.rate) : null,
     socialBp,
     dispense: exemptionFigures(today),
   }
@@ -124,7 +127,7 @@ function lawFigures(today: string): DividendsView['law'] {
 /** What the allocation entry of each exercice (reference AFF-<year>) credited to 457, by year. */
 async function allocatedByYear(companyId: string, years: number[]): Promise<Map<number, number>> {
   if (years.length === 0) return new Map()
-  const payable = dividendsPayableAccounts({ from: 'result' }).credit.number
+  const payable = String(Pcg_1214_45.dividendesAPayer({ origineIn: Pcg_1214_45.Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite)
   const lines = await prisma.entryLine.findMany({
     where: { accountingEntry: { companyId, reference: { in: years.map((y) => `AFF-${y}`) } }, account: { code: { startsWith: payable } } },
     select: { credit: true, debit: true, accountingEntry: { select: { reference: true } } },
@@ -226,18 +229,17 @@ export async function loadDividends(companyId: string, options: { now?: Date } =
     deadlines,
     law: lawFigures(today),
     accounts: {
-      payable: dividendsPayableAccounts({ from: 'result' }).credit.number,
+      payable: String(Pcg_1214_45.dividendesAPayer({ origineIn: Pcg_1214_45.Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite),
       incomeTax: accounts.incomeTax.number,
       socialLevies: accounts.socialLevies.number,
-      bank: bankBalances([]).account.number,
+      bank: String(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte),
     },
     sources: [...(paymentDeadlineOf(today)?.sources ?? []), ...flatWithholdingSources(today)],
   }
 }
 
-function flatWithholdingSources(today: string): LawSource[] {
-  const flat = dividendWithholding({ asOf: today, residentInFrance: true, referenceIncomeCents: 0, jointTaxation: false, grossCents: 0 })
-  return flat.applicable ? flat.sources : []
+function flatWithholdingSources(today: string): TextSource[] {
+  return dividendWithholdingOf({ asOf: today, referenceIncomeCents: 0, jointTaxation: false, grossCents: 0 })?.sources ?? []
 }
 
 /** The beneficiaries of a distribution by `<distributionId>:<beneficiaryId>`, for the IFU of an export. */

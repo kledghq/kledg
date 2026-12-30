@@ -24,7 +24,15 @@ import {
   type PayrollTaxYearRules,
 } from '../rules'
 import { payrollTaxSources, vatGroupExemptionStart } from '../sources'
-import { payrollTaxLiability, payrollTaxOnEmployee, payrollTaxVatGroupExemption } from '@kledg/law'
+import * as Cgi_231 from '@kledg/law/Cgi_231'
+import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
+import { UNIT, cents as centsOf, date, integer, money } from '@kledg/law/valeurs'
+
+/** One employee's tax of 2026 (CGI art. 231, `Cgi_231.taxeIndividuelle`), with its higher bases. */
+const onEmployee = (pay: number, territory: 'mainland' | 'guadeloupe_martinique_reunion' | 'guyane_mayotte' = 'mainland') => {
+  const r = Cgi_231.taxeIndividuelle({ millesimeIn: integer(2026), territoireIn: ({ mainland: Cgi_231.Territoire.Metropole(UNIT), guadeloupe_martinique_reunion: Cgi_231.Territoire.GuadeloupeMartiniqueReunion(UNIT), guyane_mayotte: Cgi_231.Territoire.GuyaneMayotte(UNIT) })[territory], remunerationAnnuelleIn: money(pay) })
+  return { applicable: r.seuilsConnus, firstHigherBaseCents: centsOf(r.basePremierTauxMajore), secondHigherBaseCents: centsOf(r.baseSecondTauxMajore), taxCents: centsOf(r.taxe) }
+}
 
 const amounts = (year: number): PayrollTaxYearRules | null => {
   const rules = payrollTaxYearRules(year)
@@ -61,7 +69,7 @@ describe('barème', () => {
     expect(of(2024).LEGIARTI000049641628).toMatch(/taux de 4,25\s%, 8,50\s% et 13,60\s%\s; 2,95\s% et 2,55\s% outre-mer/)
     expect(of(2026).LEGIARTI000026950015).toMatch(/franchise de 1\s200\s€, décote jusqu’à 2\s040\s€/)
     expect(of(2027).LEGIARTI000054567345).toMatch(/^CGI, art\. 231 A/)
-    // The start of art. 231 A (loi n° 2025-127, from 16 February 2025): the first day payrollTaxVatGroupExemption answers
+    // The start of art. 231 A (loi n° 2025-127, from 16 February 2025): the first day Cgi_231_a holds a version
     expect(vatGroupExemptionStart('2026-12-31')).toBe('2025-02-16')
     expect(vatGroupExemptionStart('2024-12-31')).toBeNull()
     expect(of(2026).LEGIARTI000051203013).toMatch(/depuis le 16 février 2025\)$/)
@@ -92,14 +100,14 @@ describe('liability and rapport (art. 231, 1; BOI-TPS-TS-20-30)', () => {
   })
 
   it('truncates the rapport to the whole percent (§80) and smooths it between 10 and 20 % (§220)', () => {
-    expect(appliedRatio(827, 1_000)).toEqual({ exactBasisPoints: 8_270, truncatedPercent: 82, appliedPercent: 82 })
-    expect(appliedRatio(137, 1_000)?.appliedPercent).toBe(6)
-    expect(appliedRatio(110, 1_000)?.appliedPercent).toBe(2)
-    expect(appliedRatio(200, 1_000)?.appliedPercent).toBe(20)
-    expect(appliedRatio(105, 1_000)?.appliedPercent).toBe(0)
-    expect(appliedRatio(50, 1_000)?.appliedPercent).toBe(0)
-    expect(appliedRatio(1_000, 1_000)?.appliedPercent).toBe(100)
-    expect(appliedRatio(1, 0)).toBeNull()
+    expect(appliedRatio(827, 1_000, '2026-12-31')).toEqual({ exactBasisPoints: 8_270, truncatedPercent: 82, appliedPercent: 82 })
+    expect(appliedRatio(137, 1_000, '2026-12-31')?.appliedPercent).toBe(6)
+    expect(appliedRatio(110, 1_000, '2026-12-31')?.appliedPercent).toBe(2)
+    expect(appliedRatio(200, 1_000, '2026-12-31')?.appliedPercent).toBe(20)
+    expect(appliedRatio(105, 1_000, '2026-12-31')?.appliedPercent).toBe(0)
+    expect(appliedRatio(50, 1_000, '2026-12-31')?.appliedPercent).toBe(0)
+    expect(appliedRatio(1_000, 1_000, '2026-12-31')?.appliedPercent).toBe(100)
+    expect(appliedRatio(1, 0, '2026-12-31')).toBeNull()
   })
 })
 
@@ -163,9 +171,14 @@ describe('annual regularisation of the higher rates (PAY-120; CGI ann. II art. 1
 
   it('has no regularisation overseas (no higher rates) nor for a year the article does not hold', () => {
     expect(computePayrollTax({ rules: Y2026, employeeBasesCents: [euro(30_000)], ratioPercent: 100, association: false, territory: 'guyane_mayotte' }).regularisation).toBeNull()
-    const y2022 = payrollTaxYearRules(2022)!
-    const old = computePayrollTax({ rules: y2022, employeeBasesCents: [euro(30_000)], ratioPercent: 100, association: false })
-    expect(old.regularisation).toBeNull()
+    const y2027 = payrollTaxYearRules(2027)
+    if (y2027) expect(computePayrollTax({ rules: y2027, employeeBasesCents: [euro(30_000)], ratioPercent: 100, association: false }).regularisation).toBeNull()
+  })
+
+  it('regularises the millésimes 2018 to 2022 the article now holds', () => {
+    // 2022: 4,25 % of 8 104 € (8 133 € to 16 237 €) and 9,35 % of 13 763 € = 344,42 € + 1 286,84 €
+    const old = computePayrollTax({ rules: payrollTaxYearRules(2022)!, employeeBasesCents: [euro(30_000)], ratioPercent: 100, association: false })
+    expect(old.regularisation).toEqual({ months: 12, increaseCents: 163_126 })
     expect(old.taxFirstCents).toBeGreaterThan(0)
   })
 })
@@ -215,6 +228,23 @@ describe('distinct sectors (PAY-119; BOI-TPS-TS-20-30 § 190, notice 2502 line H
     // The regularisation of the higher rates adds the employees of every column
     expect(c.regularisation?.months).toBe(12)
   })
+
+  it('gives lines 18 to 23 of the columns from the form (Ts2502_declaration.liquidationParSecteurs, excedentDeVersement)', () => {
+    const c = computePayrollTax({
+      rules: Y2026,
+      employeeBasesCents: [],
+      ratioPercent: 0,
+      association: false,
+      instalmentsPaidCents: euro(5_000),
+      surplus: { refundCents: euro(739), imputationCents: 0, carryForwardCents: 0 },
+      sectors: [
+        { sectorId: 'fin', label: 'Secteur financier', ratioPercent: 100, employeeBasesCents: [euro(30_000)] },
+        { sectorId: null, label: 'Personnel commun', ratioPercent: 49, employeeBasesCents: [euro(30_000), euro(8_000)] },
+      ],
+    })
+    expect(c.dueCents).toBe(euro(4_261))
+    expect(c.balance).toEqual({ instalmentsPaidCents: euro(5_000), toPayCents: 0, surplusCents: euro(739), surplusUse: { refundCents: euro(739), imputationCents: 0, carryForwardCents: 0, fullyAllocated: true } })
+  })
 })
 
 // CGI art. 231, 2 bis, second paragraph and 5 (LEGIARTI000054370158): "Les taux majorés ne sont pas applicables aux
@@ -235,7 +265,7 @@ describe('overseas rates (GAPS 65; CGI art. 231, 2 bis and 5)', () => {
   it('gives the tax of the Catala rule for one employee, in each territory', () => {
     for (const territory of ['mainland', 'guadeloupe_martinique_reunion', 'guyane_mayotte'] as const) {
       for (const pay of [euro(5_000), euro(15_000), euro(50_000), euro(40_000_000)]) {
-        const law = payrollTaxOnEmployee({ year: 2026, annualPayCents: pay, territory })
+        const law = onEmployee(pay, territory)
         if (!law.applicable) throw new Error('art. 231 applies to 2026')
         const kledg = computePayrollTax({ rules: Y2026, employeeBasesCents: [pay], ratioPercent: 100, association: false, territory })
         expect(kledg.firstBracketCents).toBe(law.firstHigherBaseCents)
@@ -278,25 +308,25 @@ describe('member of a VAT group (GAPS 65; CGI art. 231 A)', () => {
 describe('member of a VAT group liable on its own rapport (GAPS 65; CGI art. 231, 256 C, III, 7)', () => {
   it('applies its own rapport below 10 %, without the table of 10 % to 20 %', () => {
     // 6,4 % of receipts without a right to deduct: not liable alone, so 0 by the table, but 6 % for a member.
-    const own = appliedRatio(euro(64_000), euro(1_000_000))!
+    const own = appliedRatio(euro(64_000), euro(1_000_000), '2026-12-31')!
     expect(own.appliedPercent).toBe(0)
     expect(vatGroupMemberRatioPercent(own)).toBe(6)
-    expect(vatGroupMemberRatioPercent(appliedRatio(euro(150_000), euro(1_000_000))!)).toBe(15)
+    expect(vatGroupMemberRatioPercent(appliedRatio(euro(150_000), euro(1_000_000), '2026-12-31')!)).toBe(15)
     expect(vatGroupMemberRatioPercent({ truncatedPercent: null })).toBe(0)
   })
 
   it('is liable as the law reads it: not liable alone, not exempt, so the pay is taxed', () => {
-    const alone = payrollTaxLiability({ asOf: '2026-06-30', totalReceiptsCents: euro(1_000_000), nonDeductibleReceiptsCents: euro(64_000), withinVatFranchise: false })
-    expect(alone.applicable && alone.liable).toBe(false)
+    const alone = Cgi_231.assujettissement({ dateAppreciationIn: date('2026-06-30'), recettesTotalesIn: money(euro(1_000_000)), recettesSansDroitADeductionIn: money(euro(64_000)), dansLimitesFranchiseIn: false })
+    expect(alone.redevable).toBe(false)
     expect(isLiable(2026, euro(64_000), euro(1_000_000))).toBe(false)
-    const group = payrollTaxVatGroupExemption({ asOf: '2026-06-30', liableOnItsOwn: false, deductibleTurnoverCents: euro(850_000), taxableTurnoverCents: euro(1_000_000) })
-    expect(group.applicable && group.exempt).toBe(false)
+    const group = Cgi_231_a.exonerationMembre({ dateAppreciationIn: date('2026-06-30'), redevableHorsAssujettiUniqueIn: false, chiffreAffairesOuvrantDroitADeductionIn: money(euro(850_000)), chiffreAffairesImposableIn: money(euro(1_000_000)) })
+    expect(group.exoneration).toBe(false)
   })
 
   it('computes the tax on the pay times its rapport, with the bases of the law, above 2^31 cents', () => {
     const pays = [euro(30_000), euro(250_000_000)]
     const c = computePayrollTax({ rules: Y2026, employeeBasesCents: pays, ratioPercent: 6, association: false })
-    const law = pays.map((pay) => payrollTaxOnEmployee({ year: 2026, annualPayCents: pay }))
+    const law = pays.map((pay) => onEmployee(pay))
     const roundEuro = (cents: number) => Math.floor((cents + 50) / 100) * 100
     expect(c.baseCents).toBe(roundEuro(pays[0] + pays[1]))
     expect(c.firstBracketCents).toBe(roundEuro(law.reduce((t, l) => t + (l.applicable ? l.firstHigherBaseCents : 0), 0)))
@@ -393,11 +423,16 @@ describe('exemption under the VAT franchise ceilings (CGI art. 231, 1, second pa
     expect(receiptsOf([{ code: '707000', totalCents: euro(10_000) }], '2018-12-31')).toEqual({ totalCents: euro(10_000), servicesCents: euro(10_000) })
   })
 
-  it('reads the ceilings of the pay of each year from the law, none before the version of 1 March 2025', () => {
+  it('reads the ceilings of the pay of each year from the law, the lower ones before 2025, none before the version of 2002-03-31', () => {
     expect(franchiseCeilingsForPay(2026)).toEqual({ totalCents: euro(85_000), servicesCents: euro(37_500) })
     expect(franchiseCeilingsForPay(2027)).toEqual({ totalCents: euro(85_000), servicesCents: euro(37_500) })
-    expect(franchiseCeilingsForPay(2024)).toBeNull()
-    expect(withinFranchiseCeilings(2024, { totalCents: euro(10_000), servicesCents: 0 })).toBe(false)
+    // CGI 293 B, I in 2024: 91 900 € and 36 800 €, the higher 101 000 € and 39 100 € needing the receipts of the year before last
+    expect(franchiseCeilingsForPay(2024)).toEqual({ totalCents: euro(91_900), servicesCents: euro(36_800) })
+    expect(withinFranchiseCeilings(2024, { totalCents: euro(10_000), servicesCents: 0 })).toBe(true)
+    // CGI 293 B, I in 2016: 82 200 € and 32 900 € (the lower ceilings)
+    expect(franchiseCeilingsForPay(2016)).toEqual({ totalCents: euro(82_200), servicesCents: euro(32_900) })
+    expect(franchiseCeilingsForPay(2001)).toBeNull()
+    expect(withinFranchiseCeilings(2001, { totalCents: euro(10_000), servicesCents: 0 })).toBe(false)
   })
 
   it('is liable above either ceiling', () => {

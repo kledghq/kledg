@@ -10,7 +10,7 @@
  * Other banks have no such API: this button answers so, and a photo or PDF
  * dropped on the Justificatifs page (or sent by an assistant) is kept by
  * Kledg instead (lib/receipts, docs/justificatifs-photo.md; how long the
- * supporting documents are kept is accountingRecordsRetention of @kledg/law,
+ * supporting documents are kept is Ccom_l123_22.conservation of @kledg/law,
  * Code de commerce art. L123-22, read where Kledg refuses a deletion,
  * lib/accounting/errors.ts).
  *

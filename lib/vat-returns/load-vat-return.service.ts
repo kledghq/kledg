@@ -63,6 +63,7 @@ import { stockRegularisationChecks } from './stock-regularisation-checks'
 import { ca12ImportsCheck, importsWithoutBaseCheck, importVatCheck } from './imports'
 import { loadEuPeriodFacts } from './eu-statements.service'
 import { FORM_TITLES, NOT_FROM_THE_BOOKS, VAT_FORMS_MILLESIME, VAT_SOURCES, type VatSource } from './forms'
+import { citeAll } from '@/lib/law/text-source'
 import { isRangePeriodKey } from './period-keys'
 import { deadlineIdOfPeriod, listPeriods, periodOfKey, periodOfMonth, PERIOD_KEY_PATTERN, previousPeriodKey, rangePeriodsOf, type VatPeriod } from './periods'
 import { settlementReference } from './settlement'
@@ -372,7 +373,7 @@ function emptyView(today: string, status: VatReturnView['status'], periods: VatR
     filing: null,
     adjustments: null,
     notFromTheBooks: [],
-    sources: status === 'exempt' ? [VAT_SOURCES.cgi293B, VAT_SOURCES.bofipFranchise] : [],
+    sources: status === 'exempt' ? citeAll(today, [VAT_SOURCES.cgi293B, VAT_SOURCES.bofipFranchise]) : [],
     franchiseCheck: null,
     deductionCoefficient: null,
   }
@@ -519,7 +520,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     lastReturn,
     vehicleTaxes: vehicleYear !== null && 'year' in vehicleYear ? vehicleTaxes : null,
     printedAdvertising,
-    // The events on stock and services of the period the user recorded (vatRegularisationNonFixedAssets through compute.ts)
+    // The events on stock and services of the period the user recorded (Cibs_l211_45.consommationFinale, Cibs_l221_17.disparition, Cibs_l224_8.complementOuMinoration through compute.ts)
     stockRegularisations: await stockRegularisationEvents(companyId, { start: period.start, end: period.end }),
   })
 
@@ -577,7 +578,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     importVatCents: [...movements.autoliquidationImports, ...movements.importsWithoutBase].reduce((t, b) => t + b.vatCents, 0),
   })
   if (importCheck) checks.push(importCheck)
-  // Imports on a CA12: no line of the form holds them (ca12ImportLine), an importer files CA3 returns (CGI art. 287, 3 ter)
+  // Imports on a CA12: no line of Ca12_<millésime>_cadre_ii holds them, an importer files CA3 returns (CGI art. 287, 3 ter)
   const ca12Imports = ca12ImportsCheck({ form: period.form, importVatCents: [...movements.autoliquidationImports, ...movements.importsWithoutBase].reduce((t, b) => t + b.vatCents, 0) })
   if (ca12Imports) checks.push(ca12Imports)
   // Regularisations on stock and services left to book, and goods held on cessation to declare as a supply
@@ -640,8 +641,8 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     notFromTheBooks: NOT_FROM_THE_BOOKS[period.form],
     sources:
       period.form === 'CA3'
-        ? [VAT_SOURCES.ca3Form, VAT_SOURCES.ca3Notice, VAT_SOURCES.bofipDecla, VAT_SOURCES.bofipContent, VAT_SOURCES.cgi287, VAT_SOURCES.cgiAnn2Art2420C, VAT_SOURCES.pcg944]
-        : [VAT_SOURCES.ca12Form, VAT_SOURCES.ca12Notice, VAT_SOURCES.bofipSimplified, VAT_SOURCES.bofipDecla, VAT_SOURCES.cgi287, VAT_SOURCES.cgiAnn2Art2420C, VAT_SOURCES.pcg944],
+        ? citeAll(period.end, [VAT_SOURCES.ca3Form, VAT_SOURCES.ca3Notice, VAT_SOURCES.bofipDecla, VAT_SOURCES.bofipContent, VAT_SOURCES.cgi287, VAT_SOURCES.cgiAnn2Art2420C, VAT_SOURCES.pcg944])
+        : citeAll(period.end, [VAT_SOURCES.ca12Form, VAT_SOURCES.ca12Notice, VAT_SOURCES.bofipSimplified, VAT_SOURCES.bofipDecla, VAT_SOURCES.cgi287, VAT_SOURCES.cgiAnn2Art2420C, VAT_SOURCES.pcg944]),
     franchiseCheck: null,
     deductionCoefficient: coefficient
       ? { year: coefficientYear, line: COEFFICIENT_LINE[period.form], taxationPercent: coefficient.taxationPercent, deductionPercent: coefficient.deductionPercent, source: coefficient.source }

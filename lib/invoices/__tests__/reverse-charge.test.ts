@@ -1,8 +1,8 @@
 /**
  * Purchases whose VAT the buyer owes (lib/invoices/reverse-charge.ts),
- * which calls @kledg/law: who is liable (vatLiablePerson, CGI art. 283)
+ * which calls @kledg/law: who is liable (Cibs_l215_5.redevable, Cibs_l231_38.redevable, Cgi_283.redevable, CGI art. 283)
  * and when the VAT of an intra-Community acquisition is due
- * (intraEuVatDueDate, CGI art. 269, 2, d; CIBS art. L214-3 from 2027).
+ * (Cibs_l214_3.exigibiliteIntraEuropeenne, Cgi_269.exigibiliteIntracommunautaire, CGI art. 269, 2, d; CIBS art. L214-3 from 2027).
  * GAPS 36 and 45.
  */
 
@@ -58,7 +58,8 @@ describe('who owes the VAT (CGI art. 283; GAPS 45)', () => {
     expect(reverseChargeCitation('FOREIGN_SERVICES', '2027-01-01')).toBe('CIBS art. L215-5')
     // The articles of vatLiablePerson for each domestic case, grouped
     expect(reverseChargeCitation('DOMESTIC', '2026-06-01')).toBe('CGI art. 283, 2 quinquies, 2 sexies, 2 septies, 2 octies, 2 nonies, 2 decies')
-    expect(reverseChargeCitation('DOMESTIC', '2027-06-01')).toContain('CIBS art. L231-38')
+    // From 2027 (Ordonnance_2025_1247_49.autoliquidationInterne): CIBS art. L251-24 (gas and electricity), L215-8 (waste), L215-10 (electronic communications), L231-38 (subcontracted works), L215-12 (anti-fraud arrêté); 283, 2 septies stays in the CGI
+    expect(reverseChargeCitation('DOMESTIC', '2027-06-01')).toBe('CIBS art. L251-24\u00a0; CIBS art. L215-8\u00a0; CGI art. 283, 2 septies\u00a0; CIBS art. L215-10\u00a0; CIBS art. L231-38\u00a0; CIBS art. L215-12')
   })
 })
 
@@ -124,7 +125,7 @@ describe('goods located in France bought from a taxable person not established i
   it('is due on the delivery (vatDueRule, goods), booked on 44576 and declared on line B4', () => {
     expect(selfAssessedVatDueDay({ kind: 'NON_ESTABLISHED_SUPPLIER', invoiceDay: '2026-04-05', supplyDay: '2026-03-20' })).toBe('2026-03-20')
     expect(selfAssessedVatDueDay({ kind: 'NON_ESTABLISHED_SUPPLIER', invoiceDay: '2026-04-05', supplyDay: null })).toBeNull()
-    expect(selfAssessedKindOf('NON_ESTABLISHED_SUPPLIER', { vatNumber: 'DE123456789' })).toBe('art2831')
+    expect(selfAssessedKindOf('NON_ESTABLISHED_SUPPLIER', { vatNumber: 'DE123456789' }, '2026-04-05')).toBe('art2831')
     const note = reverseChargeNote({ kind: 'NON_ESTABLISHED_SUPPLIER', rateBp: 2000, totalExclTaxCents: 3_000_000_000, day: '2026-04-05' })
     expect(note).toMatch(/6.000.000,00.€ à 20.%/)
     expect(note).toContain('au compte 44576')

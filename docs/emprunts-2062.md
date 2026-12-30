@@ -28,23 +28,20 @@ les écritures validées (hors à-nouveaux et clôture).
 | Règle | Kledg | Source |
 | --- | --- | --- |
 | Contrats déclarés | Ceux conclus dans l'année civile, par la société débitrice quand aucun intermédiaire n'intervient | CGI, art. 242 ter, 3 ; ann. III art. 49 B |
-| Dispense | Principal de 5 000 € au plus ; prêts d'un établissement de crédit | CGI, ann. IV art. 23 L, 1° et 4° |
-| Plusieurs contrats | Les contrats de l'année d'un même débiteur s'additionnent pour le seuil | CGI, ann. III art. 49 B, 2, b |
+| Dispense | Principal de 5 000 € au plus (760 € pour un contrat conclu avant le 27 septembre 2020) ; prêts d'un établissement de crédit (`Cgian4_23_l.dispense`) | CGI, ann. IV art. 23 L, 1° et 4° |
+| Plusieurs contrats | Les contrats de l'année d'un même débiteur s'additionnent pour le seuil, ceux conclus par un intermédiaire compris ; au-delà, la société les déclare tous (`Cgian3_49_b.declarationDuContrat`) | CGI, ann. III art. 49 B, 2, b et 3 |
 | Compte courant | Déclaré une fois, l'année de son ouverture | BOI-RPPM-PVBMI-40-30-65, § 230 |
 | Prêt verbal | Déclaré comme un écrit | BOI-RPPM-PVBMI-40-30-65, § 1 |
 | Échéancier | Mensualités constantes, amortissement linéaire, in fine ou remboursable à vue ; capital et intérêts par année civile, au centime | |
-| Date | Avec la déclaration de résultat de l'exercice qui couvre l'année ; pas de délai de 15 jours en ligne | CGI, ann. III art. 49 B ; BOI-BIC-DECLA-30-20-10, § 230 |
+| Date | Avec la déclaration de résultat déposée l'année suivante (`Cgian3_49_b.declarationDuContrat`), celle de l'exercice qui couvre l'année ; pas de délai de 15 jours en ligne | CGI, ann. III art. 49 B, 3 ; BOI-BIC-DECLA-30-20-10, § 230 |
 
 ## LAW-MISSING
 
-Valeurs provisoires de `lib/loans/law-missing.ts` (rien dans `@kledg/law`
-0.15.0) :
+Valeurs provisoires de `lib/loans/law-missing.ts` (le seuil, les dispenses,
+le déclarant et l'année de dépôt viennent de `@kledg/law` 0.62.0,
+`lib/loans/rules.ts`) :
 
-- seuil de 5 000 € par contrat (`loanContractThreshold`, ann. IV art. 23 L, 1°) ;
-- dispense des prêts bancaires (`exemptKind`, ann. IV art. 23 L, 4°) ;
 - compte courant déclaré à l'ouverture (BOI-RPPM-PVBMI-40-30-65, § 230) ;
-- date de dépôt avec la déclaration de résultat, sans délai en ligne
-  (ann. III art. 49 B ; BOI-BIC-DECLA-30-20-10, § 230) ;
 - comptes lus : 164 banque, 168 autres emprunts, 455 comptes courants ;
 - champs de la 2062 (BOI-RPPM-PVBMI-40-30-65, § 210).
 

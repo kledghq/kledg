@@ -13,7 +13,9 @@ import { findMatchingRules } from '@/lib/transactions/rule-service'
 import { prepareRuleEntry } from '@/lib/transactions/rule-executor'
 import type { EnrichedTransaction } from '@/lib/transactions/types'
 import { toCents } from '@/lib/utils/money'
-import { pressVatRate, vatRates } from '@kledg/law'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, UNIT } from '@kledg/law/valeurs'
+import { vatRatesOfTerritory } from '@/lib/invoices/vat-rates'
 import { formatIsoDateFr, toIsoDateUtc } from '@/lib/utils/date'
 import { transactionOfCompany } from '@/lib/api/resources'
 import { normalizeBankSide } from '@/lib/banking/side'
@@ -26,6 +28,7 @@ import {
   type BankSide,
 } from './validation'
 import type { Suggestion } from './types'
+import { bpCut } from '@/lib/law/numbers'
 
 export type { Suggestion, SuggestedLine } from './types'
 
@@ -52,22 +55,27 @@ export function enrichTransaction(transaction: Transaction): EnrichedTransaction
   }
 }
 
+/** The VAT rate of press publications registered with the CPPAP on `asOf`, basis points; null when no rule covers them that day. */
+function pressRateBp(asOf: string, territory: 'mainland' | 'overseas'): number | null {
+  const r = Ordonnance_2025_1247_49.tauxPresse({ dateAppreciationIn: date(asOf), territoireIn: (territory === 'mainland' ? Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole : Ordonnance_2025_1247_49.TerritoireDesTaux.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
+  return r.code.tag !== 'AucunCode' && r.eligible ? bpCut(r.taux) : null
+}
+
 /**
  * French VAT rates in percent on `asOf`, Corsica and the overseas
  * departments included, the 2,1 % and 1,05 % of the press too, without the
- * zero rate, highest first: from @kledg/law (`vatRates`, `pressVatRate`).
+ * zero rate, highest first: from @kledg/law (vatRatesOfTerritory, and the
+ * press rate of CGI art. 298 septies, CIBS art. L213-212 from 2027).
  * Empty on a day the law holds no rates for.
  */
 function knownVatRates(asOf: string): number[] {
   const bps = new Set<number>()
   for (const territory of ['mainland', 'corsica', 'overseas'] as const) {
-    const law = vatRates({ asOf, territory })
-    if (!law.applicable) continue
-    for (const bp of [law.normalBp, law.intermediateBp, law.reducedBp, law.superReducedBp ?? 0, ...(law.particularBp ?? [])]) bps.add(bp)
+    for (const bp of vatRatesOfTerritory(territory, asOf) ?? []) bps.add(bp)
   }
   for (const territory of ['mainland', 'overseas'] as const) {
-    const press = pressVatRate({ asOf, territory, conditionsMet: true })
-    if (press.applicable && press.eligible) bps.add(press.rateBasisPoints)
+    const press = pressRateBp(asOf, territory)
+    if (press !== null) bps.add(press)
   }
   return [...bps].filter((bp) => bp > 0).sort((a, b) => b - a).map((bp) => bp / 100)
 }

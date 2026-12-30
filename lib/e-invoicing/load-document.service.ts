@@ -107,7 +107,7 @@ export async function loadOutboundInvoice(companyId: string, invoiceId: string, 
   const professional = !!(buyerSiren || buyerVat)
   const debitsOption = company.servicesVatOnDebits && !franchise
   const deliveryAddress = deliveryAddressOf(invoice.deliveryAddress)
-  // The mentions of the reform on the issue day (reformMentions of @kledg/law); the category as on the page Facturation électronique, PME until chosen
+  // The mentions of the reform on the issue day (Cgian2_242_nonies_a.mentionsAjoutees, Decret_2022_1299_3.datesDApplication, Loi_2022_1157_26.calendrierDeLaReforme of @kledg/law); the category as on the page Facturation électronique, PME until chosen
   const settings = parseEInvoicingSettings(company.eInvoicingSettings)
   const reform = reformMentions({
     issueDate: day,

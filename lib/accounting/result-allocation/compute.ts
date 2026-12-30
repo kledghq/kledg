@@ -27,8 +27,8 @@
  *   120 / 129 (result), 1061 (réserve légale), 1063 (réserves statutaires ou
  *   contractuelles), 1068 (autres réserves), 110 / 119 (report à nouveau
  *   créditeur / débiteur), 1209 (acomptes sur dividendes), 457 (dividendes à
- *   payer), given by @kledg/law (`resultAllocationAccounts`,
- *   `dividendsPayableAccounts`, `resultAllocationAccount`).
+ *   payer), given by @kledg/law (`Pcg_1211_12.soldeDuResultat`,
+ *   `Pcg_1211_10.reserve`, `Pcg_1214_45.dividendesAPayer`, `Pcg_1211_12.affectation`).
  *
  * A profit goes, in this order, to the legal reserve, the statutory
  * reserves, the dividends, the other reserves, then to clear a debit report
@@ -36,9 +36,9 @@
  *
  * - Code de commerce art. L. 232-12 (LEGIARTI000006229027): al. 1, the
  *   dividend voted after the approval of the accounts stays within the
- *   distributable sums (`dividendAllowed`); al. 2, an interim dividend
+ *   distributable sums (`Ccom_l232_12.dividende`); al. 2, an interim dividend
  *   (1209) needs a balance sheet certified by a commissaire aux comptes
- *   showing a profit and stays within it (`interimDividendAllowed`),
+ *   showing a profit and stays within it (`Ccom_l232_12.acompteSurDividendes`),
  *   otherwise it is a fictitious dividend (L. 242-6, 1°, applied to the SAS
  *   by L. 244-1). Kledg books no interim dividend itself: it finds them on
  *   1209 and warns when no commissaire aux comptes is recorded for the
@@ -46,27 +46,23 @@
  *
  * The forms subject to the legal reserve, the legal reserve, the
  * distributable profit, the limit of al. 3 and the dividend checks are the
- * Catala rules of @kledg/law (`legalReserveRequired`, `legalReserve`,
- * `distributableProfit`, `distributionLimit`, `dividendAllowed`,
- * `interimDividendAllowed`), read on the day of the allocation decision (`asOf`,
+ * Catala rules of @kledg/law (`Ccom_l232_10.societeSoumise`, `Ccom_l232_10.reserveLegale`,
+ * `Ccom_l232_11.beneficeDistribuable`, `Ccom_l232_11.limiteDeDistribution`, `Ccom_l232_12.dividende`,
+ * `Ccom_l232_12.acompteSurDividendes`), read on the day of the allocation decision (`asOf`,
  * yyyy-mm-dd); a day before the first version they hold throws. The
  * remuneration simulator, a client component, imports this module by named
  * imports only.
  */
 
-import {
-  COMPANY_LEGAL_FORMS,
-  distributableProfit,
-  distributionLimit,
-  dividendAllowed,
-  dividendsPayableAccounts,
-  interimDividendAllowed,
-  legalReserve,
-  legalReserveRequired,
-  resultAllocationAccount,
-  resultAllocationAccounts,
-  type CompanyLegalForm,
-} from '@kledg/law'
+import * as Pcg_1211_10 from '@kledg/law/Pcg_1211_10'
+import * as Pcg_1211_12 from '@kledg/law/Pcg_1211_12'
+import * as Pcg_1214_45 from '@kledg/law/Pcg_1214_45'
+import { money, UNIT, cents, date, textInForce, type Unit } from '@kledg/law/valeurs'
+import * as Ccom_l232_12 from '@kledg/law/Ccom_l232_12'
+import * as Ccom_l232_10 from '@kledg/law/Ccom_l232_10'
+import * as Ccom_l232_11 from '@kledg/law/Ccom_l232_11'
+import { listed } from '@/lib/accounting/pcg-labels'
+import { isLegalType, type LegalType } from '@/lib/companies/legal-forms'
 
 export interface AllocationBalances {
   /** Result to allocate: credit balance of 120 minus debit balance of 129. */
@@ -152,37 +148,72 @@ export interface AllocationPlan {
  * not; a day before the first version of L. 232-10 throws.
  */
 export function legalReserveApplies(legalType: string | null | undefined, asOf: string): boolean {
-  if (!legalType || !(COMPANY_LEGAL_FORMS as readonly string[]).includes(legalType)) return false
-  const law = legalReserveRequired({ asOf, legalForm: legalType as CompanyLegalForm })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-10 on ${asOf}`)
-  return law.required
+  if (!legalType || !isLegalType(legalType)) return false
+  if (!textInForce(Ccom_l232_10, asOf)) throw new RangeError(`No version of Code de commerce art. L232-10 on ${asOf}`)
+  return Ccom_l232_10.societeSoumise({ dateAppreciationIn: date(asOf), formeIn: FORME_SOCIALE[legalType](UNIT) }).soumise
+}
+
+/** Kledg's legal types as the forms of C. com. L232-10 (Ccom_l232_10.FormeSociale). */
+const FORME_SOCIALE: Record<LegalType, (v: Unit) => Ccom_l232_10.FormeSociale> = {
+  SARL: Ccom_l232_10.FormeSociale.SocieteAResponsabiliteLimitee,
+  EURL: Ccom_l232_10.FormeSociale.EntrepriseUnipersonnelleAResponsabiliteLimitee,
+  SELARL: Ccom_l232_10.FormeSociale.SocieteDExerciceLiberalAResponsabiliteLimitee,
+  SA: Ccom_l232_10.FormeSociale.SocieteAnonyme,
+  SAS: Ccom_l232_10.FormeSociale.SocieteParActionsSimplifiee,
+  SASU: Ccom_l232_10.FormeSociale.SocieteParActionsSimplifieeUnipersonnelle,
+  SELAS: Ccom_l232_10.FormeSociale.SocieteDExerciceLiberalParActionsSimplifiee,
+  SCA: Ccom_l232_10.FormeSociale.SocieteEnCommanditeParActions,
+  SNC: Ccom_l232_10.FormeSociale.SocieteEnNomCollectif,
+  SCS: Ccom_l232_10.FormeSociale.SocieteEnCommanditeSimple,
+  SCI: Ccom_l232_10.FormeSociale.SocieteCivile,
+  EI: Ccom_l232_10.FormeSociale.EntrepreneurIndividuel,
 }
 
 /** Accounts of the allocation entry (PCG art. 1211-10, 1211-11, 1211-12, 1214-45), from @kledg/law. */
+/** Where the remainder of a company goes (PCG art. 1211-12, Pcg_1211_12.affectation): 110 (positive) or 119 (negative). */
+function remainderAccount(remainderCents: number): string {
+  return String(Pcg_1211_12.affectation({ entiteIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), reliquatIn: money(remainderCents, 'remainderCents'), comptes110Et119OuvertsIn: true }).compte)
+}
+
+/** The result account of a company (Pcg_1211_12.soldeDuResultat, 120 and 129, 110 and 119 open), with its label. */
+const companyResult = (profit: boolean) => Pcg_1211_12.soldeDuResultat({ formeIn: Pcg_1211_12.FormeDeLEntite.Societe(UNIT), beneficeIn: profit, comptes120Et129In: true, comptes110Et119In: true })
+/** The subdivision of 106 of a reserve (Pcg_1211_10.reserve), with its label. */
+const reserveAccount = (nature: Pcg_1211_10.NatureDeReserve) => listed(Pcg_1211_10.reserve({ reserveIn: nature }).subdivision)
+/** Dividends decided on the result: 457 credited (Pcg_1214_45.dividendesAPayer). */
+const dividendsPayable = () => listed(Pcg_1214_45.dividendesAPayer({ origineIn: Pcg_1214_45.Origine.ResultatDeLExercice(UNIT), distributionInterditeIn: false }).compteCredite)
+
 function allocationAccounts() {
-  const profit = resultAllocationAccounts({ form: 'company', profit: true })
-  const loss = resultAllocationAccounts({ form: 'company', profit: false })
-  const dividends = dividendsPayableAccounts({ from: 'result' })
+  const profit = companyResult(true)
   return {
-    profit: profit.result,
-    loss: loss.result,
-    legalReserve: profit.reserves.legal,
-    statutoryReserves: profit.reserves.statutory,
-    otherReserves: profit.reserves.other,
-    interimDividends: profit.interimDividends,
-    dividendsPayable: dividends.credit,
+    profit: listed(profit.compteDuResultat),
+    loss: listed(companyResult(false).compteDuResultat),
+    legalReserve: reserveAccount(Pcg_1211_10.NatureDeReserve.ReserveLegale(UNIT)),
+    statutoryReserves: reserveAccount(Pcg_1211_10.NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT)),
+    otherReserves: reserveAccount(Pcg_1211_10.NatureDeReserve.AutresReserves(UNIT)),
+    interimDividends: listed(profit.compteDesAcomptesSurDividendes),
+    dividendsPayable: dividendsPayable(),
     /** Report à nouveau créditeur (110) and débiteur (119): where a positive or negative remainder goes. */
-    retainedEarnings: resultAllocationAccount({ entity: 'company', remainderCents: 1 }).account,
-    priorLosses: resultAllocationAccount({ entity: 'company', remainderCents: -1 }).account,
+    retainedEarnings: remainderAccount(1),
+    priorLosses: remainderAccount(-1),
   }
 }
 
 /** Label of each account the allocation entry may use, from the PCG list of @kledg/law. */
 export function allocationAccountLabels(): Record<string, string> {
-  const a = resultAllocationAccounts({ form: 'company', profit: true })
-  const l = resultAllocationAccounts({ form: 'company', profit: false })
+  const a = companyResult(true)
+  const l = companyResult(false)
   return Object.fromEntries(
-    [a.result, l.result, a.unallocated, l.unallocated, a.reserves.legal, a.reserves.statutory, a.reserves.other, a.interimDividends, a.dividendsPayable].map(
+    [
+      listed(a.compteDuResultat),
+      listed(l.compteDuResultat),
+      listed(a.compteDuSoldeNonAffecte),
+      listed(l.compteDuSoldeNonAffecte),
+      reserveAccount(Pcg_1211_10.NatureDeReserve.ReserveLegale(UNIT)),
+      reserveAccount(Pcg_1211_10.NatureDeReserve.ReservesStatutairesOuContractuelles(UNIT)),
+      reserveAccount(Pcg_1211_10.NatureDeReserve.AutresReserves(UNIT)),
+      listed(a.compteDesAcomptesSurDividendes),
+      dividendsPayable(),
+    ].map(
       (r) => [r.number, r.label]
     )
   )
@@ -195,29 +226,29 @@ export function allocationAccountLabels(): Record<string, string> {
  * 100,01 €, not 100,00 €).
  */
 export function legalReserveFor(balances: AllocationBalances, asOf: string): number {
-  const law = legalReserve({
-    asOf,
-    subject: true,
-    profitCents: balances.resultCents,
-    priorLossesCents: Math.max(0, balances.priorLossesCents),
-    legalReserveCents: balances.legalReserveCents,
-    shareCapitalCents: balances.capitalCents,
+  if (!textInForce(Ccom_l232_10, asOf)) throw new RangeError(`No version of Code de commerce art. L232-10 on ${asOf}`)
+  const law = Ccom_l232_10.reserveLegale({
+    dateAppreciationIn: date(asOf),
+    societeSoumiseIn: true,
+    beneficeIn: money(balances.resultCents, 'profitCents'),
+    pertesAnterieuresIn: money(Math.max(0, balances.priorLossesCents), 'priorLossesCents'),
+    reserveLegaleIn: money(balances.legalReserveCents, 'legalReserveCents'),
+    capitalSocialIn: money(balances.capitalCents, 'shareCapitalCents'),
   })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-10 on ${asOf}`)
-  return law.minimumAllocationCents
+  return cents(law.dotationMinimale)
 }
 
 /** Distributable profit of L. 232-11 al. 1, at least 0. */
 function distributableFor(balances: AllocationBalances, reserveAllocationsCents: number, asOf: string): number {
-  const law = distributableProfit({
-    asOf,
-    profitCents: balances.resultCents,
-    priorLossesCents: balances.priorLossesCents,
-    reserveAllocationsCents,
-    retainedEarningsCents: balances.retainedEarningsCents,
+  if (!textInForce(Ccom_l232_11, asOf)) throw new RangeError(`No version of Code de commerce art. L232-11 on ${asOf}`)
+  const law = Ccom_l232_11.beneficeDistribuable({
+    dateAppreciationIn: date(asOf),
+    beneficeIn: money(balances.resultCents, 'profitCents'),
+    pertesAnterieuresIn: money(balances.priorLossesCents, 'priorLossesCents'),
+    dotationsAuxReservesIn: money(reserveAllocationsCents, 'reserveAllocationsCents'),
+    reportBeneficiaireIn: money(balances.retainedEarningsCents, 'retainedEarningsCents'),
   })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-11 on ${asOf}`)
-  return law.distributableCents
+  return cents(law.beneficeDistribuable)
 }
 
 /**
@@ -228,15 +259,15 @@ function distributableFor(balances: AllocationBalances, reserveAllocationsCents:
  */
 export function maxDistributionFor(balances: AllocationBalances, asOf: string, newNonDistributableCents = 0): number | null {
   if (balances.equityCents === undefined) return null
-  const law = distributionLimit({
-    asOf,
-    equityCents: balances.equityCents,
-    shareCapitalCents: balances.capitalCents,
-    nonDistributableReservesCents: (balances.nonDistributableReservesCents ?? balances.legalReserveCents) + newNonDistributableCents,
-    distributionCents: 0,
+  if (!textInForce(Ccom_l232_11, asOf)) throw new RangeError(`No version of Code de commerce art. L232-11 on ${asOf}`)
+  const law = Ccom_l232_11.limiteDeDistribution({
+    dateAppreciationIn: date(asOf),
+    capitauxPropresIn: money(balances.equityCents, 'equityCents'),
+    capitalSocialIn: money(balances.capitalCents, 'shareCapitalCents'),
+    reservesNonDistribuablesIn: money((balances.nonDistributableReservesCents ?? balances.legalReserveCents) + newNonDistributableCents, 'nonDistributableReservesCents'),
+    distributionIn: money(0),
   })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-11 on ${asOf}`)
-  return law.maxDistributionCents
+  return cents(law.distributionMaximale)
 }
 
 const euros = (cents: number) =>
@@ -244,10 +275,11 @@ const euros = (cents: number) =>
 
 /** L. 232-12, al. 1: the dividend voted with the approved accounts stays within the distributable sums. */
 function dividendWithin(distributableCents: number, dividendCents: number, asOf: string): boolean {
-  const law = dividendAllowed({ asOf, accountsApproved: true, distributableCents, dividendCents })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-12 on ${asOf}`)
+  if (!textInForce(Ccom_l232_12, asOf)) throw new RangeError(`No version of Code de commerce art. L232-12 on ${asOf}`)
+  if (dividendCents < 0) throw new RangeError(`dividendCents must be zero or more, got ${dividendCents}`)
+  const law = Ccom_l232_12.dividende({ dateAppreciationIn: date(asOf), comptesApprouvesIn: true, sommesDistribuablesIn: money(distributableCents), dividendeIn: money(dividendCents) })
   // A dividend of zero is not "allowed" (nothing distributed) but not fictitious either
-  return !law.fictitious
+  return !law.dividendeFictif
 }
 
 /**
@@ -259,13 +291,19 @@ function dividendWithin(distributableCents: number, dividendCents: number, asOf:
  */
 function interimDividendWarning(balances: AllocationBalances, interimCents: number, profitCents: number, asOf: string): string | null {
   if (interimCents <= 0) return null
-  const law = interimDividendAllowed({ asOf, certifiedBalanceSheet: balances.interimCertifiedBalanceSheet === true, profitCents: Math.max(profitCents, 0), alreadyPaidCents: 0, interimCents })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-12 on ${asOf}`)
-  if (!law.fictitious) return null
+  if (!textInForce(Ccom_l232_12, asOf)) throw new RangeError(`No version of Code de commerce art. L232-12 on ${asOf}`)
+  const law = Ccom_l232_12.acompteSurDividendes({
+    dateAppreciationIn: date(asOf),
+    bilanCertifieIn: balances.interimCertifiedBalanceSheet === true,
+    beneficeIn: money(Math.max(profitCents, 0)),
+    acomptesDejaDistribuesIn: money(0),
+    acompteIn: money(interimCents),
+  })
+  if (!law.dividendeFictif) return null
   if (balances.interimCertifiedBalanceSheet !== true) {
     return `Des acomptes sur dividendes de ${euros(interimCents)} ont été versés (compte 1209) sans commissaire aux comptes indiqué pour l'exercice\u00a0: un acompte n'est permis que sur un bilan certifié par un commissaire aux comptes faisant apparaître un bénéfice, et dans la limite de ce bénéfice. Sinon, c'est un dividende fictif (Code de commerce art. L. 232-12, al. 2, et L. 242-6, 1°).`
   }
-  return `Les acomptes sur dividendes (${euros(interimCents)}, compte 1209) dépassent le bénéfice distribuable (${euros(law.ceilingCents)})\u00a0: au-delà, c'est un dividende fictif (Code de commerce art. L. 232-12, al. 2, et L. 242-6, 1°).`
+  return `Les acomptes sur dividendes (${euros(interimCents)}, compte 1209) dépassent le bénéfice distribuable (${euros(cents(law.plafond))})\u00a0: au-delà, c'est un dividende fictif (Code de commerce art. L. 232-12, al. 2, et L. 242-6, 1°).`
 }
 
 export function planAllocation(

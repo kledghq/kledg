@@ -27,7 +27,9 @@ import type { CvaeAdjustment, LocalTaxesView } from '@/lib/local-taxes/load-loca
 import type { CfeEntryResult } from '@/lib/local-taxes/prepare-cfe-entry.service'
 import type { CvaeEntryResult } from '@/lib/local-taxes/prepare-cvae-entry.service'
 import { formatBp, formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
-import { bankBalances, otherTaxAccounts } from '@kledg/law'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import { UNIT } from '@kledg/law/valeurs'
+import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
 import { cvaeBoxPlace, type CvaeForm } from '@/lib/local-taxes/cvae-form-lines'
 import { cfeCreationFigures, cfeInstalmentFigures, cfeMinimumExemptUpTo, cvaeAbolishedIn, cvaeFigures, cvaeInstalmentFigures } from './local-tax-law-figures'
 
@@ -35,8 +37,9 @@ const LOAD_ERROR = 'Les impôts locaux ne se sont pas chargés. Réessayez dans 
 const SAVE_ERROR = 'Les informations n’ont pas été enregistrées. Réessayez dans un instant.'
 
 /** The CET charge and the State account it is credited to (PCG art. 1214-44), and the bank account (art. 1215-51), through @kledg/law. */
-const CET_ACCOUNTS = otherTaxAccounts('cet')
-const BANK_ACCOUNT = bankBalances([]).account.number
+const CET_RULE = Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.ContributionEconomiqueTerritoriale(UNIT) })
+const CET_ACCOUNTS = { charge: String(CET_RULE.compteDeCharge), credit: String(CET_RULE.compteCredite) }
+const BANK_ACCOUNT = String(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)
 
 const LAW_NOT_HELD = 'règle non disponible pour cette année dans @kledg/law'
 
@@ -351,8 +354,8 @@ function CfeCard({ companyId, view, canWrite, onSaved }: { companyId: string; vi
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="bank">Paiement ({CET_ACCOUNTS.charge.number} / {BANK_ACCOUNT})</SelectItem>
-                    <SelectItem value="payable">Charge à payer ({CET_ACCOUNTS.charge.number} / {CET_ACCOUNTS.credit.number})</SelectItem>
+                    <SelectItem value="bank">Paiement ({CET_ACCOUNTS.charge} / {BANK_ACCOUNT})</SelectItem>
+                    <SelectItem value="payable">Charge à payer ({CET_ACCOUNTS.charge} / {CET_ACCOUNTS.credit})</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -438,7 +441,7 @@ function AdjustmentsEditor({ companyId, view, canWrite, onSaved }: { companyId: 
   )
 }
 
-/** Where a box sits on the form of `year` (@kledg/law cvae1329DefBoxes and cvae1329AcBoxes): "1329-DEF, ligne 09, case G". */
+/** Where a box sits on the form of `year` (cvae-form-lines.ts): "1329-DEF, ligne 09, case G". */
 function boxPlace(form: CvaeForm, year: number, box: string): string {
   const where = cvaeBoxPlace(form, year, box)
   return where ? `${form}, ${where}` : form
@@ -529,7 +532,7 @@ function CvaeSettlementLines({ view }: { view: LocalTaxesView }) {
       {s.refundCents > 0 ? (
         <Line label={`Excédent de versement (${place('1329-DEF', 'Z')})`} value={<Amount value={euros(s.refundCents)} />} hint="Restitué dans les soixante jours, déduction faite des autres impôts directs dus (CGI, art. 1679 septies)." strong />
       ) : (
-        <Line label={`Solde à payer avec la déclaration (${place('1329-DEF', 'Y')})`} value={<Amount value={euros(s.toPayCents)} />} hint={s.fromForm ? 'Montant de la déclaration 1329-DEF de l’année.' : 'Liquidation de la loi (cvaeSettlement de @kledg/law, CGI art. 1586 ter à 1586 septies et 1679 septies)\u00a0: chaque impôt dû moins ses acomptes versés, comme sur la déclaration 1329-DEF.'} strong />
+        <Line label={`Solde à payer avec la déclaration (${place('1329-DEF', 'Y')})`} value={<Amount value={euros(s.toPayCents)} />} hint={s.fromForm ? 'Montant de la déclaration 1329-DEF de l’année.' : 'Liquidation de la loi (CGI, art. 1586 ter à 1586 septies et 1679 septies)\u00a0: chaque impôt dû moins ses acomptes versés, comme sur la déclaration 1329-DEF.'} strong />
       )}
     </div>
   )
@@ -610,7 +613,6 @@ function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; v
       <CardHeader>
         <CardTitle>{title}</CardTitle>
         <CardDescription>
-          {/* LAW-MISSING: turnover above which the maximum CVAE rate applies (50 M€), CGI art. 1586 quater, I, b (cvaeRate gives the rate rounded to the hundredth, which reaches the maximum below that turnover) */}
           Taux maximal de {cvae.maxRate} en {year}.{law?.abolishedFrom ? ` La CVAE est supprimée à partir de ${law.abolishedFrom}.` : ''} Déclaration 1330-CVAE au-delà de{' '}
           {law ? formatEuros(law.liabilityThresholdCents) : 'du seuil légal'} de chiffre d’affaires{cvae.zeroRateBelowCents === null ? '' : `, CVAE due au-delà de ${frEuros(cvae.zeroRateBelowCents)}\u00a0€`}.
         </CardDescription>

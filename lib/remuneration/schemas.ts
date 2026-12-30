@@ -6,7 +6,6 @@
  * only).
  */
 
-import type { FamilySituation } from '@kledg/law'
 import { z } from 'zod'
 import { TNS_TRAINING_KINDS } from './rules'
 
@@ -19,8 +18,9 @@ const bp = (message: string) => z.number({ error: message }).int(message).min(0,
 export const DIRECTOR_STATUSES = ['assimile', 'tns'] as const
 export type DirectorStatus = (typeof DIRECTOR_STATUSES)[number]
 
-/** Family situation for the quotient familial (CGI art. 194): the values of @kledg/law familyQuotientParts. */
-export const FAMILY_SITUATIONS = ['single', 'married', 'widowed'] as const satisfies readonly FamilySituation[]
+/** Family situation for the quotient familial (CGI art. 194): célibataire or divorcé, married or PACS taxed jointly, veuf (Cgi_194.SituationFamille). */
+export const FAMILY_SITUATIONS = ['single', 'married', 'widowed'] as const
+export type FamilySituation = (typeof FAMILY_SITUATIONS)[number]
 
 /** How the dividends are taxed at the income tax: the flat tax, the progressive scale, or the better of the two for each scenario. */
 export const DIVIDEND_TAXATIONS = ['best', 'pfu', 'bareme'] as const
@@ -48,7 +48,7 @@ export const RemunerationInputsSchema = z.object({
   /**
    * Family situation of the household (CGI art. 6 and 194): single (célibataire, divorcé, or spouses taxed
    * apart), married (married or PACS partners taxed jointly) or widowed. With the children, it gives the parts
-   * of quotient familial (@kledg/law familyQuotientParts). Absent: single, or read from `householdParts`.
+   * of quotient familial (@kledg/law Cgi_194.quotientFamilial). Absent: single, or read from `householdParts`.
    */
   familySituation: z.enum(FAMILY_SITUATIONS, { error: 'Situation de famille inconnue\u00a0: single, married ou widowed' }).optional(),
   /** Children in the exclusive or main charge of the household (CGI art. 194, I). Absent: none. */

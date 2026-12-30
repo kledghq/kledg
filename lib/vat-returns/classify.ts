@@ -98,7 +98,7 @@
  * for the user to split by hand, and the checks say so.
  */
 
-// LAW-MISSING: the mapping of operation kinds (accounts and counterparts) to the lines of the CA3 and CA12, notices 3310-NOT-CA3-SD and 3517-S-NOT-SD 2026; PCG art. 1214-44
+// DOCTRINE: the mapping of operation kinds (accounts and counterparts) to the lines of the CA3 and CA12, notices 3310-NOT-CA3-SD and 3517-S-NOT-SD 2026; PCG art. 1214-44
 import { allocateCents, vatOnBaseCents } from '@/lib/invoices/amounts'
 import { REGULARISATION_REFERENCE_PREFIX } from '@/lib/vat-deduction/rules'
 import { STOCK_REGULARISATION_REFERENCE_PREFIX } from './stock-regularisations'
@@ -106,20 +106,25 @@ import { isOssVatCode } from '@/lib/invoices/oss'
 import { isSelfAssessedDueCode, isSelfAssessedDueOf } from '@/lib/invoices/self-assessed-accounts'
 import { listedAccount, openedSubdivision, vatAccount } from '@/lib/invoices/law-accounts'
 import { listedAccountBefore2025 } from '@/lib/accounting/pcg-labels'
-import { disposalEntryAccounts, pressVatRate, vatAccountsFor, vatRates } from '@kledg/law'
+import * as Pcg_1214_46 from '@kledg/law/Pcg_1214_46'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, optional, UNIT } from '@kledg/law/valeurs'
 import { ValidationError } from '@/lib/accounting/errors'
+import { bpCut } from '@/lib/law/numbers'
 
 /**
  * The rates of the rate lines of the CA3 (08 normal, 9B intermediate, 09
  * reduced, T6 2,1 %) and the CA12 (5A, 6C, 06, 09) in force on a day, in
  * basis points, read from @kledg/law: the general rates of the mainland
- * (`vatRates`: CGI art. 278, 279, 278-0 bis; CIBS art. L213-151 from
+ * (CGI art. 278, 279, 278-0 bis; CIBS art. L213-151 from
  * 2027), and 2,1 %, which until 2026 has no general article but one per
- * operation: it is read from the press (`pressVatRate`, CGI art. 298
+ * operation: it is read from CGI art. 281 quater or 281 sexies, else the
+ * press (CGI art. 298
  * septies; from 2027 the taux très réduit of L213-151).
  *
  * `overseasPress`: the press in Guadeloupe, Martinique and La Réunion,
- * 1,05 % (`pressVatRate`, CGI art. 298 septies, "au taux de 2,1 % dans les
+ * 1,05 % (CGI art. 298 septies, "au taux de 2,1 % dans les
  * départements de la France métropolitaine et de 1,05 % dans les
  * départements de la Guadeloupe, de la Martinique et de la Réunion"; CIBS
  * art. L213-212 from 2027). Declared on CA3 line T2 ("Opérations réalisées
@@ -138,19 +143,36 @@ export interface DeclaredRates {
   overseasPress: number
 }
 
+/** The VAT rate of press publications registered with the CPPAP on `asOf`, basis points; null when no rule covers them that day. */
+function pressRateBp(asOf: string, territory: 'mainland' | 'overseas'): number | null {
+  const r = Ordonnance_2025_1247_49.tauxPresse({ dateAppreciationIn: date(asOf), territoireIn: (territory === 'mainland' ? Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole : Ordonnance_2025_1247_49.TerritoireDesTaux.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
+  return r.code.tag !== 'AucunCode' && r.eligible ? bpCut(r.taux) : null
+}
+
+/** A Catala rate in basis points (0.2 is 2000). */
+
+/** The general rates of mainland France on a day, basis points; null on a day no rule is held for. */
+function mainlandGeneralRates(asOf: string): { normal: number; intermediate: number; reduced: number; superReduced: number | null } | null {
+  const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: date(asOf), territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
+  const intermediate = optional(r.intermediaire)
+  if (r.code.tag === 'AucunCode' || intermediate === null) return null
+  const superReduced = optional(r.tresReduit)
+  return { normal: bpCut(r.normal), intermediate: bpCut(intermediate), reduced: bpCut(r.reduit), superReduced: superReduced === null ? null : bpCut(superReduced) }
+}
+
 export function declaredRates(asOf: string): DeclaredRates {
-  const general = vatRates({ asOf, territory: 'mainland' })
-  const press = pressVatRate({ asOf, territory: 'mainland', conditionsMet: true })
-  const overseas = pressVatRate({ asOf, territory: 'overseas', conditionsMet: true })
-  if (!general.applicable || !press.applicable || !press.eligible || !overseas.applicable || !overseas.eligible) {
+  const general = mainlandGeneralRates(asOf)
+  const press = pressRateBp(asOf, 'mainland')
+  const overseas = pressRateBp(asOf, 'overseas')
+  if (!general || press === null || overseas === null) {
     throw new ValidationError(`Kledg ne connaît pas les taux de TVA en vigueur le ${asOf}.`)
   }
   return {
-    normal: general.normalBp,
-    intermediate: general.intermediateBp,
-    reduced: general.reducedBp,
-    superReduced: general.superReducedBp ?? press.rateBasisPoints,
-    overseasPress: overseas.rateBasisPoints,
+    normal: general.normal,
+    intermediate: general.intermediate,
+    reduced: general.reduced,
+    superReduced: general.superReduced ?? press,
+    overseasPress: overseas,
   }
 }
 
@@ -171,16 +193,18 @@ export function inferableRates(territory: 'mainland' | 'corsica' | 'overseas' | 
 /**
  * The rates an import of a company seated overseas may bear on top of
  * those of mainland France: the rates of Guadeloupe, Martinique and La
- * Réunion (`vatRates` of @kledg/law, territory overseas: CGI art. 296 and
- * 296 bis), 8,5 % and 1,05 % among them, declared on CA3 lines I3 and I6
- * (ca3RateLine, place import). Imports elsewhere bear the mainland rates.
+ * Réunion (CGI art. 296 and 296 bis; CIBS art. L213-151 with the particular
+ * rates of L213-167, L213-190, L213-212 and L213-230 from 2027), 8,5 % and 1,05 % among them, declared on CA3 lines I3 and I6
+ * (forms.ts rateLineOf on Ca3_<millésime>_cadre_b, place import). Imports elsewhere bear the mainland rates.
  */
 export function importInferableRates(territory: 'mainland' | 'corsica' | 'overseas' | null | undefined, rates: DeclaredRates, asOf: string): readonly number[] {
   const mainland = inferableRates(territory, rates)
   if (territory !== 'overseas') return mainland
-  const overseas = vatRates({ asOf, territory: 'overseas' })
-  if (!overseas.applicable) return mainland
-  return [...new Set([...mainland, overseas.normalBp, overseas.intermediateBp, overseas.reducedBp, ...(overseas.particularBp ?? [])])]
+  const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: date(asOf), territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.GuadeloupeMartiniqueReunion(UNIT) })
+  if (r.code.tag === 'AucunCode') return mainland
+  // The rate nul (0 %) is no rate line of the return
+  const overseas = [r.normal, optional(r.intermediaire), r.reduit, optional(r.tresReduit), ...r.particuliers].flatMap((rate) => (rate === null ? [] : [bpCut(rate)]))
+  return [...new Set([...mainland, ...overseas])]
 }
 
 interface VatEntryLine {
@@ -320,20 +344,23 @@ const starts = (code: string, ...roots: string[]) => roots.some((root) => code.s
  * accruals; 44574 (pending collected VAT) and 44588 (pending deductible
  * VAT) are subdivisions of 4457 and 4458 Kledg opens (art. 1131-1).
  */
+/** The account (not its subdivision) PCG art. 1214-44 names for a VAT movement (`Pcg_1214_44.compteDeTaxe`). */
+const vatRoot = (taxe: Pcg_1214_44.Taxe['tag']) => String(Pcg_1214_44.compteDeTaxe({ taxeIn: Pcg_1214_44.Taxe[taxe](UNIT) }).compte)
+
 export const VAT_RETURN_ACCOUNTS = {
-  collected: vatAccountsFor('collected').account.number,
-  collectedOtherTaxes: vatAccount('collectedOtherTaxes').root,
-  pendingCollected: openedSubdivision('44574', vatAccountsFor('collected').account.number, 'TVA collectée en attente').root,
-  deductibleFixedAssets: vatAccount('deductibleFixedAssets').root,
-  deductibleOther: vatAccount('deductibleGoodsAndServices').root,
-  deductible: vatAccountsFor('deductibleGoodsAndServices').account.number,
-  transferred: vatAccount('transferredByOtherEntities').root,
-  creditCarried: vatAccount('creditCarriedForward').root,
-  acomptes: vatAccount('simplifiedRegimeInstalments').root,
-  toPay: vatAccountsFor('toPay').account.number,
+  collected: vatRoot('Collectee'),
+  collectedOtherTaxes: vatAccount('AssimileeCollectee').root,
+  pendingCollected: openedSubdivision('44574', vatRoot('Collectee'), 'TVA collectée en attente').root,
+  deductibleFixedAssets: vatAccount('DeductibleSurImmobilisations').root,
+  deductibleOther: vatAccount('DeductibleSurAutresBiensEtServices').root,
+  deductible: vatRoot('DeductibleSurAutresBiensEtServices'),
+  transferred: vatAccount('TransfereeParDAutresEntites').root,
+  creditCarried: vatAccount('CreditAReporter').root,
+  acomptes: vatAccount('AcomptesRegimeSimplifie').root,
+  toPay: vatRoot('ADecaisser'),
   accruals: [listedAccount('44586').root, listedAccount('44587').root],
-  pendingDeductible: openedSubdivision('44588', vatAccountsFor('pending').account.number, 'TVA déductible en attente').root,
-  refundRequested: vatAccount('refundRequested').root,
+  pendingDeductible: openedSubdivision('44588', vatRoot('ARegulariserOuEnAttente'), 'TVA déductible en attente').root,
+  refundRequested: vatAccount('RemboursementDemande').root,
 }
 
 export const isCollectedCode = (code: string) => code.startsWith(VAT_RETURN_ACCOUNTS.collected) && !starts(code, VAT_RETURN_ACCOUNTS.pendingCollected, VAT_RETURN_ACCOUNTS.collectedOtherTaxes) && !isOssVatCode(code) && !isSelfAssessedDueCode(code)
@@ -366,24 +393,24 @@ export const isRefundRequestedCode = (code: string) => code.startsWith(VAT_RETUR
  * d'immobilisations" (PCG in force from 2025, ANC 2022-06) and 775
  * "Produits des cessions d'éléments d'actif", its account in the list before
  * (PCG art. 932-1, @kledg/law `pcgAccountBefore2025`). Their lines: CA3 A2
- * and CA12 11, from @kledg/law `ca3OperationLine` and `ca12DisposalLine`
+ * and CA12 11, from the Ca3_<millésime>_cadre_a and Ca12_<millésime>_cadre_vi modules of @kledg/law (forms.ts)
  * (forms.ts).
  */
 const DISPOSAL_PROCEEDS_BEFORE_2025 = listedAccountBefore2025('775', '2024-12-31').code
-export const isAssetDisposalCode = (code: string) => starts(code, disposalEntryAccounts({ asset: 'intangibleOrTangible' }).price.number, DISPOSAL_PROCEEDS_BEFORE_2025)
+export const isAssetDisposalCode = (code: string) => starts(code, String(Pcg_1214_46.cession({ actifIn: Pcg_1214_46.ActifCede.ImmobilisationIncorporelleOuCorporelle(UNIT), profitIn: false }).compteDuPrix), DISPOSAL_PROCEEDS_BEFORE_2025)
 /**
  * Self-supply of a fixed asset: "Le compte 72 « Production immobilisée »
  * enregistre le coût des travaux faits par l'entité pour elle-même", by the
  * debit of 23 or of the fixed asset account (PCG art. 1222-72, version in
  * force on 2026-01-01, www.anc.gouv.fr); the VAT of the livraison à
  * soi-même (CGI art. 257, I, 3 and II, 1, 2°,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046196126) is
+ * `Cgi_257`) is
  * collected in the same entry.
  * Notices 3310-NOT-CA3-SD (line A2: "livraisons à soi-même
  * d'immobilisations") and 3517-S-NOT-SD (line 12: "l'ensemble des
  * livraisons à soi-même, y compris immobilières").
  */
-// LAW-MISSING: which operation kind goes on which line of the CA3 and CA12 (self-supplies on A2 and line 12), notices 3310-NOT-CA3-SD and 3517-S-NOT-SD 2026
+// DOCTRINE: which operation kind goes on which line of the CA3 and CA12 (self-supplies on A2 and line 12), notices 3310-NOT-CA3-SD and 3517-S-NOT-SD 2026
 export const isSelfSupplyCode = (code: string) => code.startsWith(listedAccount('72').root)
 
 /** Opening (AN) and closing (CL) entries carry balances, not operations of the period. */

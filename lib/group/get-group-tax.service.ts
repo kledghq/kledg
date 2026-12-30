@@ -16,7 +16,8 @@ import { prisma } from '@/lib/prisma'
 import type { GroupAccess } from '@/lib/management-fees/access'
 import { buildCorporateTax, type CorporateTaxView } from '@/lib/corporate-tax/load-corporate-tax.service'
 import { ValidationError } from '@/lib/accounting/errors'
-import { LawNotHeldError, parentSubsidiaryStakeMet } from '@/lib/corporate-tax/rules'
+import { parentSubsidiaryStakeMet } from '@/lib/corporate-tax/rules'
+import { LawNotHeldError } from '@/lib/law/held'
 import { centsField } from '@/lib/api/zod-fields'
 import { GroupViewQuerySchema, periodRef, resolveHoldingFiscalYear, type PeriodRef } from './get-group-view.service'
 import { linkOf, perimeterWarnings, type GroupCompanyLink } from './members'
@@ -201,7 +202,7 @@ async function groupTaxReport(holdingId: string, query: GroupTaxQuery, access: G
     }
   })
   const totalBp = holdingShareholders.reduce((s, h) => s + h.bp, 0)
-  // The threshold of art. 223 A on the parent's closing day (groupHolding of @kledg/law), as simulateTaxIntegration reads it
+  // The threshold of art. 223 A on the parent's closing day (Cgi_223_a.detentionGroupe of @kledg/law), as simulateTaxIntegration reads it
   const parentClosing = integrationCompanies.find((c) => c.id === holdingId)?.fiscalYear?.endDate ?? new Date().toISOString().slice(0, 10)
   const thresholdBp = integrationThresholdBp(parentClosing)
   const companyHoldsThreshold = holdingShareholders.some((h) => h.type !== 'PHYSICAL' && h.bp >= thresholdBp)

@@ -24,7 +24,17 @@ import {
   type PeriodAutoLockMode,
   PERIOD_AUTO_LOCK_MAX_DELAY,
 } from '@/lib/deadlines/settings'
-import { accountsFiling, ca3Periodicity, cfeBareRental, cfeInstalment, cvaeLiability, feesReturnThreshold, franchiseEligibility, periodClosingDeadline, simplifiedRegimeInstalments, vatFilingDay, type Ca3Periodicity, type FranchiseActivity } from '@kledg/law'
+import * as Cgi_287 from '@kledg/law/Cgi_287'
+import * as Cgian4_39 from '@kledg/law/Cgian4_39'
+import * as Cibs_l233_3 from '@kledg/law/Cibs_l233_3'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { absent, cents, date, integer, money, optional, textInForce, UNIT, type Money, type Option, isoDate } from '@kledg/law/valeurs'
+import * as Pcg_1031_4 from '@kledg/law/Pcg_1031_4'
+import * as Ccom_l232_22 from '@kledg/law/Ccom_l232_22'
+import * as Cgi_1447 from '@kledg/law/Cgi_1447'
+import * as Cgi_1586_ter from '@kledg/law/Cgi_1586_ter'
+import * as Cgi_1679_quinquies from '@kledg/law/Cgi_1679_quinquies'
+import * as Cgi_240 from '@kledg/law/Cgi_240'
 import { formatEuros, formatLawDay, lawToday } from '@/lib/utils/law-format'
 import { instalmentFigures } from '@/components/features/corporate-tax/is-law-figures'
 import { ImportVatConditionsFields } from './import-vat-conditions'
@@ -41,10 +51,11 @@ function monthEnd(year: number, month: number): string {
 
 /** Hint of the simplified-regime VAT instalments: the exemption threshold of CGI art. 287, 3 in force on `today`. */
 function vatInstalmentsHint(today: string): string {
-  const rule = simplifiedRegimeInstalments({ asOf: today, previousExerciceVatCents: 0 })
-  if (!rule.applicable) return 'Kledg ne connaît pas la règle des acomptes à cette date.'
-  if (rule.exemptionThresholdCents === null) return 'Le régime simplifié de TVA ne prévoit plus d’acompte à cette date (loi n° 2025-127, art. 38).'
-  return `Désactivez si la TVA de l'année précédente est inférieure à ${formatEuros(rule.exemptionThresholdCents)}.`
+  const at = { dateAppreciationIn: date(today), finExerciceTransitoireIn: absent }
+  if (Cgi_287.texteApplicableRegimeSimplifie(at).texte.tag === 'AucunTexte') return 'Kledg ne connaît pas la règle des acomptes à cette date.'
+  const threshold = optional(Cgi_287.acomptesRegimeSimplifie({ ...at, taxeDueExercicePrecedentIn: money(0) }).seuilDispense)
+  if (threshold === null) return 'Le régime simplifié de TVA ne prévoit plus d’acompte à cette date (loi n° 2025-127, art. 38).'
+  return `Désactivez si la TVA de l'année précédente est inférieure à ${formatEuros(cents(threshold))}.`
 }
 
 /** Hint of the IS acomptes: the reference tax up to which none is due (CGI art. 1668, 1) on `today`. */
@@ -54,47 +65,68 @@ function isInstalmentsHint(today: string): string {
   return `Désactivez si l'impôt de l'exercice de référence ne dépasse pas ${formatEuros(figures.exemptUpToCents)}\u00a0: l'impôt se paie alors en une fois, au solde (CGI, art. 1668, 1).`
 }
 
-/** Hint of the DAS2 filed in `year`: the threshold per beneficiary on the sums paid the year before (BOI-BIC-DECLA-30-70-20, § 140), from feesReturnThreshold. */
+/** Hint of the DAS2 filed in `year`: the threshold per beneficiary on the sums paid the year before (BOI-BIC-DECLA-30-70-20, § 140), from Cgi_240.seuilDoctrinal. */
 function das2Hint(year: number): string {
-  const rule = feesReturnThreshold({ paymentYear: year - 1, paidCents: 0 })
-  const threshold = rule.applicable ? `plus de ${formatEuros(rule.thresholdCents)}` : 'plus que le seuil de la doctrine (non disponible dans @kledg/law pour cette année)'
+  const rule = Cgi_240.seuilDoctrinal({ anneeDeVersementIn: integer(year - 1, 'year'), sommesVerseesIn: money(0) })
+  const threshold = `plus de ${formatEuros(cents(rule.seuil))}`
   return `Si la société a versé ${threshold} d'honoraires, commissions, courtages, droits d'auteur ou autres rémunérations à un même bénéficiaire en ${year - 1}. Dépôt en ligne uniquement.`
 }
 
 /** Hint of the CFE: the receipts threshold of bare lettings (CGI art. 1447, I) of the year. */
 function cfeHint(year: number): string {
-  const rule = cfeBareRental({ year, residential: false, receiptsCents: 0, months: 12 })
-  const threshold = rule.applicable ? `pour moins de ${formatEuros(rule.thresholdCents)} de recettes par an` : 'sous le seuil de recettes de la loi'
+  const asOf = `${year}-01-01`
+  const rule = textInForce(Cgi_1447, asOf) ? Cgi_1447.locationImmeublesNus({ dateAppreciationIn: date(asOf), usageHabitationIn: false, recettesIn: money(0), dureeMoisIn: integer(12) }) : null
+  const threshold = rule ? `pour moins de ${formatEuros(cents(rule.seuil))} de recettes par an` : 'sous le seuil de recettes de la loi'
   return `Désactivez si la société n'exerce pas d'activité professionnelle au sens de la CFE, par exemple une SCI qui loue des locaux nus à usage d'habitation, ou d'autres locaux nus ${threshold} (CGI, art. 1447, I).`
 }
 
 /** Label and hint of the CFE instalment (CGI art. 1679 quinquies) of the year. */
 function cfeInstalmentCopy(year: number): { label: string; hint: string } {
-  const rule = cfeInstalment({ year, previousYearCfeCents: 0 })
-  if (!rule.applicable) return { label: 'Acompte de CFE', hint: 'Kledg ne connaît pas la règle de l’acompte de CFE pour cette année.' }
+  const asOf = `${year}-01-01`
+  if (!textInForce(Cgi_1679_quinquies, asOf)) return { label: 'Acompte de CFE', hint: 'Kledg ne connaît pas la règle de l’acompte de CFE pour cette année.' }
+  const rule = Cgi_1679_quinquies.acompteCfe({ dateAppreciationIn: date(asOf), cotisationAnneePrecedenteIn: money(0) })
   return {
-    label: rule.dueOn ? `Acompte de CFE au ${dayAndMonth(rule.dueOn)}` : 'Acompte de CFE',
-    hint: `Dû quand la CFE de l'année précédente atteignait ${formatEuros(rule.thresholdCents)}.`,
+    label: rule.dateLimiteConnue ? `Acompte de CFE au ${dayAndMonth(isoDate(rule.dateLimiteAcompte))}` : 'Acompte de CFE',
+    hint: `Dû quand la CFE de l'année précédente atteignait ${formatEuros(cents(rule.seuil))}.`,
   }
 }
 
 /** Hint of the 1330-CVAE: the turnover threshold of the CVAE (CGI art. 1586 ter) of the year. */
 function cvaeHint(year: number): string {
-  const rule = cvaeLiability({ year, turnoverCents: 0 })
-  return rule.applicable ? `Obligatoire au-delà de ${formatEuros(rule.thresholdCents)} de chiffre d'affaires hors taxes.` : 'La CVAE n’est plus due pour cette année (loi n° 2025-127, art. 62).'
+  const asOf = `${year}-01-01`
+  const rule = textInForce(Cgi_1586_ter, asOf) ? Cgi_1586_ter.assujettissement({ dateAppreciationIn: date(asOf), chiffreAffairesIn: money(0) }) : null
+  return rule ? `Obligatoire au-delà de ${formatEuros(cents(rule.seuil))} de chiffre d'affaires hors taxes.` : 'La CVAE n’est plus due pour cette année (loi n° 2025-127, art. 62).'
 }
 
 /** Hint of the online filing of the accounts: the deadlines of C. com. L232-22, on an approval on 30 June. */
 function accountsFilingHint(year: number): string {
   const approval = `${year}-06-30`
-  const paper = accountsFiling({ asOf: approval, form: 'SARL', online: false })
-  const online = accountsFiling({ asOf: approval, form: 'SARL', online: true })
-  if (!paper.applicable || !online.applicable) return "Le dépôt électronique laisse plus de temps après l'approbation."
-  return `Le dépôt électronique laisse plus de temps après l'approbation\u00a0: pour des comptes approuvés le ${formatLawDay(approval)}, jusqu'au ${formatLawDay(online.deadline)} au lieu du ${formatLawDay(paper.deadline)} (Code de commerce, art. L232-21 à L232-23).`
+  if (!textInForce(Ccom_l232_22, approval)) return "Le dépôt électronique laisse plus de temps après l'approbation."
+  const deadline = (online: boolean) => isoDate(Ccom_l232_22.depotDesComptes({ dateAppreciationIn: date(approval), depotElectroniqueIn: online }).dateLimite)
+  return `Le dépôt électronique laisse plus de temps après l'approbation\u00a0: pour des comptes approuvés le ${formatLawDay(approval)}, jusqu'au ${formatLawDay(deadline(true))} au lieu du ${formatLawDay(deadline(false))} (Code de commerce, art. L232-21 à L232-23).`
+}
+
+/** The CA3 periodicity of CGI art. 287 on `day`, with no turnover nor VAT; null when no version holds. */
+function ca3PeriodicityOn(day: string) {
+  const text = textInForce(Cgi_287, day)
+  if (!text) return null
+  const r = Cgi_287.periodiciteCA3({ dateAppreciationIn: date(day), chiffreAffairesAnneePrecedenteIn: money(0), chiffreAffairesAnneeEnCoursIn: money(0), taxeExigibleAnnuelleIn: money(0), optionMensuelleIn: false })
+  const centsOf = (o: Option<Money>) => {
+    const v = optional(o)
+    return v === null ? null : cents(v)
+  }
+  const previousYearCents = centsOf(r.seuilAnneePrecedente)
+  const currentYearCents = centsOf(r.seuilAnneeEnCours)
+  return {
+    version: text.version,
+    periodicity: r.periodicite.tag === 'Mensuelle' ? 'monthly' : 'quarterly',
+    annualVatThresholdCents: centsOf(r.seuilTaxeAnnuelle),
+    turnoverThresholds: previousYearCents !== null && currentYearCents !== null ? { previousYearCents, currentYearCents } : null,
+  }
 }
 
 /** The CA3 periodicity rule of the version in force on `day` (CGI art. 287), in a sentence. */
-function ca3RuleText(rule: Ca3Periodicity, year: number): string | null {
+function ca3RuleText(rule: NonNullable<ReturnType<typeof ca3PeriodicityOn>>, year: number): string | null {
   if (rule.annualVatThresholdCents !== null) return `En ${year}, mensuelle par défaut au réel normal, trimestrielle si la TVA annuelle est inférieure à ${formatEuros(rule.annualVatThresholdCents)}.`
   if (rule.turnoverThresholds) return `En ${year}, la déclaration CA3 est trimestrielle quand le chiffre d’affaires ne dépasse pas ${formatEuros(rule.turnoverThresholds.previousYearCents)} l’année précédente et ${formatEuros(rule.turnoverThresholds.currentYearCents)} l’année en cours, mensuelle au-delà.`
   return null
@@ -103,23 +135,23 @@ function ca3RuleText(rule: Ca3Periodicity, year: number): string | null {
 /** CA3 frequency: the options and the hint, from ca3Periodicity this year and next year. */
 function frequencyCopy(today: string): { options: Array<{ value: VatCa3Frequency; label: string }>; hint: string } {
   const year = Number(today.slice(0, 4))
-  const zero = { previousYearCents: 0, currentYearCents: 0, annualVatCents: 0 }
-  const now = ca3Periodicity({ asOf: today, ...zero })
-  const next = ca3Periodicity({ asOf: `${year + 1}-01-01`, ...zero })
-  const nowText = now.applicable ? ca3RuleText(now, year) : null
-  const nextText = next.applicable ? ca3RuleText(next, year + 1) : null
-  const versionChanges = next.applicable && (!now.applicable || now.version !== next.version)
+  const now = ca3PeriodicityOn(today)
+  const next = ca3PeriodicityOn(`${year + 1}-01-01`)
+  const nowText = now ? ca3RuleText(now, year) : null
+  const nextText = next ? ca3RuleText(next, year + 1) : null
+  const versionChanges = next !== null && (now === null || now.version !== next.version)
   // The version of next year sets turnover thresholds: no turnover yet means quarterly returns by default
-  const quarterlyByDefaultNext = versionChanges && next.applicable && next.turnoverThresholds !== null && next.periodicity === 'quarterly'
-  // LAW-MISSING: the minimum length of the monthly option (four quarters), CGI art. 287, 3 bis: no field of ca3Periodicity gives it.
-  const option = "La déclaration mensuelle reste une option, pour quatre trimestres au moins, à exercer auprès du service des impôts (CGI, art. 287, 3 bis)\u00a0: choisissez Mensuelle si la société l’a demandée."
+  const quarterlyByDefaultNext = versionChanges && next !== null && next.turnoverThresholds !== null && next.periodicity === 'quarterly'
+  // The minimum length of the monthly option (CGI art. 287, 3 bis, Cgi_287.optionMensuelle): none before 2027
+  const minQuarters = optional(Cgi_287.optionMensuelle({ dateAppreciationIn: date(today) }).dureeMinimaleTrimestres)
+  const option = minQuarters !== null ? `La déclaration mensuelle reste une option, pour ${Number(minQuarters) === 4 ? 'quatre' : String(minQuarters)} trimestres au moins, à exercer auprès du service des impôts (CGI, art. 287, 3 bis)\u00a0: choisissez Mensuelle si la société l’a demandée.` : null
   return {
     options: [
       { value: 'auto', label: quarterlyByDefaultNext ? `Selon la loi (trimestrielle par défaut à partir de ${year + 1})` : 'Selon la loi' },
       { value: 'monthly', label: 'Mensuelle (option)' },
       {
         value: 'quarterly',
-        label: now.applicable && now.annualVatThresholdCents !== null ? `Trimestrielle (en ${year}\u00a0: TVA annuelle inférieure à ${formatEuros(now.annualVatThresholdCents)})` : 'Trimestrielle',
+        label: now !== null && now.annualVatThresholdCents !== null ? `Trimestrielle (en ${year}\u00a0: TVA annuelle inférieure à ${formatEuros(now.annualVatThresholdCents)})` : 'Trimestrielle',
       },
     ],
     hint: [nowText ?? 'Kledg ne connaît pas la règle de périodicité de la CA3 à cette date.', versionChanges ? nextText?.replace(/^En \d{4}/, `À partir de ${year + 1}`) : null, option].filter(Boolean).join(' '),
@@ -128,10 +160,12 @@ function frequencyCopy(today: string): { options: Array<{ value: VatCa3Frequency
 
 /** Franchise en base: the ceilings of each activity in force on `today` (CGI art. 293 B; CIBS art. L233-9 from 2027). */
 function franchiseOptions(today: string): Array<{ value: VatFranchiseActivity; label: string }> {
-  const ceilings = (activity: FranchiseActivity) => {
-    const nothing = activity === 'general' ? { allCents: 0, servicesCents: 0 } : { professionalCents: 0, otherCents: 0 }
-    const rule = franchiseEligibility({ asOf: today, activity, previousYear: nothing, currentYear: nothing })
-    return rule.applicable ? { main: formatEuros(rule.mainCeiling.previousYearCents), secondary: formatEuros(rule.secondaryCeiling.previousYearCents) } : null
+  const ceilings = (activity: VatFranchiseActivity) => {
+    const general = activity === 'general'
+    const nothing = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
+    const at = { dateAppreciationIn: date(today), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: nothing, chiffreAffairesAnneeEnCoursIn: nothing, chiffreAffairesPenultiemeAnneeIn: nothing, activiteOcculteIn: false, outreMerIn: false, debutActiviteIn: absent }
+    const r = Ordonnance_2025_1247_49.franchise({ ...at, activiteIn: (general ? Cibs_l233_3.Activite.Generale : Cibs_l233_3.Activite.AvocatAuteurArtisteInterprete)(UNIT) })
+    return r.code.tag !== 'AucunCode' ? { main: formatEuros(cents(r.plafondPrincipal.anneeCivilePrecedente)), secondary: formatEuros(cents(r.plafondSecondaire.anneeCivilePrecedente)) } : null
   }
   const general = ceilings('general')
   const lawyer = ceilings('lawyer_author_performer')
@@ -141,18 +175,25 @@ function franchiseOptions(today: string): Array<{ value: VatFranchiseActivity; l
   ]
 }
 
+/** The day of a CA3 with import VAT of a company outside Paris and its inner ring on `today`; null when no text holds. */
+function importVatFilingDay(today: string): number | null {
+  const d = date(today)
+  const day = optional(Cgian4_39.jourLimite({ dateAppreciationIn: d, lieuIn: Cgian4_39.LieuImposition.AutresDepartements(UNIT), formeIn: Cgian4_39.FormeJuridique.SocieteAutreQueSA(UNIT), nomDeAAHIn: false, sirenDeuxPremiersChiffresIn: integer(0), declarationRecapitulativeGroupeIn: false, tvaProduitsPetroliersIn: false, importationsDeclareesIn: true }).jourLimite)
+  return day === null ? null : Number(day)
+}
+
 /** Hint of the VAT filing day: the range of the grid and the day of a period with import VAT (CIBS art. A161-29), today. */
 function vatDayHint(today: string): string {
-  const imports = vatFilingDay({ asOf: today, place: 'other', legalForm: 'company', siren: '000000000', importVat: true })
-  const importText = imports.applicable ? ` Une période avec de la TVA à l'importation se déclare le ${imports.day}.` : ''
+  const importVatDay = importVatFilingDay(today)
+  const importText = importVatDay === null ? '' : ` Une période avec de la TVA à l'importation se déclare le ${importVatDay}.`
   return `Entre le ${VAT_FILING_DAY_MIN} et le ${VAT_FILING_DAY_MAX} du mois suivant selon la forme juridique, le département et le SIREN (CIBS, art. A161-29). Votre jour figure dans votre espace professionnel sur impots.gouv.fr.${importText}`
 }
 
-/** Hint of the period lock: PCG art. 1031-4, with the last day to close January (periodClosingDeadline). */
+/** Hint of the period lock: PCG art. 1031-4, with the last day to close January (Pcg_1031_4.delaiDeCloture). */
 function periodLockHint(today: string): string {
   const year = Number(today.slice(0, 4))
-  const january = periodClosingDeadline({ nextPeriodEnd: monthEnd(year, 2), closedOn: monthEnd(year, 1) })
-  return `Le plan comptable impose de clôturer chaque période au plus tard avant la fin de la suivante (PCG art. 1031-4)\u00a0: janvier ${year} au plus tard le ${formatLawDay(january.lastDay)}. Une période qui contient encore des brouillons n'est pas clôturée\u00a0: la raison est inscrite au journal d'audit. Une période clôturée ne se rouvre pas.`
+  const january = Pcg_1031_4.delaiDeCloture({ finDeLaPeriodeSuivanteIn: date(monthEnd(year, 2)), dateDeClotureEffectiveIn: date(monthEnd(year, 1)) })
+  return `Le plan comptable impose de clôturer chaque période au plus tard avant la fin de la suivante (PCG art. 1031-4)\u00a0: janvier ${year} au plus tard le ${formatLawDay(isoDate(january.dernierJourPourCloturer))}. Une période qui contient encore des brouillons n'est pas clôturée\u00a0: la raison est inscrite au journal d'audit. Une période clôturée ne se rouvre pas.`
 }
 
 /** The switches, their copy read from @kledg/law on `today`. */

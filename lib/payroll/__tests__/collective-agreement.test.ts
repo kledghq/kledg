@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest'
 import { computePayslip, NO_ELEMENTS, type PayslipInput } from '../compute-payslip'
 import { agreementNotice, checkAgreementPay, classificationLabel, conventionalDismissalIndemnity, effectiveIdcc, heldAgreements, NO_CLASSIFICATION } from '../collective-agreement'
 import { addIsoMonths } from '@/lib/utils/date'
+import { minimumWage } from '../minimum-wage'
 
 const EMPLOYER: PayslipInput['employer'] = { headcount: 5, previousHeadcounts: [5, 5, 4, 3, 2], accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null }
 const CONTRACT: PayslipInput['contract'] = { kind: 'permanent', executive: false, startDate: '2025-09-01', endDate: null, monthlyGrossCents: 250_000, workingTimeShare: 1, withholdingRateBp: null }
@@ -35,7 +36,8 @@ describe('payslip: minimum wage of the agreement (March 2026)', () => {
     expect(p.agreement).toMatchObject({ idcc: '1486', held: true, classification: 'Ingénieurs et cadres, coefficient 130', minimum: { period: 'month', minimumCents: 285_000, payCents: 200_000, shortfallCents: 85_000 } })
     const note = p.notes.find((n) => n.includes('minimum conventionnel'))
     expect(note).toMatch(/^Salaire mensuel de 2\s000\s€ sous le salaire minimum conventionnel de 2\s850\s€ \(Ingénieurs et cadres, coefficient 130, IDCC 1486\)\u00a0: il manque 850\s€ par mois/)
-    expect(note).toMatch(/Accord du 26 juin 2024 relatif aux salaires minimaux/)
+    expect(note).toMatch(/Source\u00a0: IDCC 1486, salaires minimaux hiérarchiques, grille ingénieurs et cadres/)
+    expect(p.agreement?.minimum?.sources[0]).toEqual({ label: 'IDCC 1486, salaires minimaux hiérarchiques, grille ingénieurs et cadres', url: 'https://www.legifrance.gouv.fr/conv_coll/article/KALIARTI000050228718' })
     expect(p.notes.join(' ')).not.toMatch(/LAW-MISSING|qu’il ne tient pas/)
   })
 
@@ -48,11 +50,27 @@ describe('payslip: minimum wage of the agreement (March 2026)', () => {
     expect(half.notes.join(' ')).toMatch(/Salaire mensuel en équivalent temps plein de 2\s000\s€/)
   })
 
+  it('floors a grid minimum under the SMIC at the SMIC of the same period, C. trav. art. D3231-5', () => {
+    // ETAM coefficient 240: 1 815 € a month in 2026, under the monthly SMIC for 35 hours (C. trav. art. D3231-5, L3242-1).
+    const out = checkAgreementPay({ idcc: '1486', asOf: '2026-03-15', classification: ETAM_240, monthlyFullTimeCents: 250_000, hourlyCents: 1_648, partTime: false })
+    const smic = minimumWage('2026-03-15')?.monthlyCents
+    expect(smic).toBeGreaterThan(181_500)
+    expect(out?.minimum).toMatchObject({ minimumCents: 181_500, floorCents: smic })
+    expect(out?.minimum?.sources.map((s) => s.label)).toContain('Code du travail, art. D3231-5')
+  })
+
   it('checks the hourly rate of HCR (IDCC 1979)', () => {
     // 1 850 € over 151,67 hours: 12,20 € an hour, above the SMIC (12,02 €) and under niveau II échelon 1 (12,28 €).
     const p = computePayslip({ month: '2026-03', contract: { ...CONTRACT, monthlyGrossCents: 185_000, idcc: '1979', classification: { ...NO_CLASSIFICATION, level: 2, echelon: 1 } }, employer: EMPLOYER })
     expect(p.agreement?.minimum).toMatchObject({ period: 'hour', minimumCents: 1_228, payCents: 1_220, shortfallCents: 8 })
     expect(p.notes.join(' ')).toMatch(/Taux horaire de 12,20\s€ sous le salaire minimum conventionnel de 12,28\s€/)
+  })
+
+  it('checks a niveau of IDCC 2216 out of the période d’accueil (échelon B)', () => {
+    const level1 = { ...NO_CLASSIFICATION, level: 1 }
+    const out = checkAgreementPay({ idcc: '2216', asOf: '2022-10-15', classification: level1, monthlyFullTimeCents: 150_000, hourlyCents: 989, partTime: false })
+    expect(out?.minimum).toMatchObject({ period: 'month', minimumCents: 168_805, shortfallCents: 18_805, version: 'Idcc2216salaires2022_09_01' })
+    expect(out?.minimum?.sources[0]?.url).toBe('https://www.legifrance.gouv.fr/conv_coll/article/KALIARTI000046033740')
   })
 
   it('checks the yearly floor of the Syntec forfait jours and réalisation de missions', () => {

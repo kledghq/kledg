@@ -2,9 +2,9 @@
  * The partial obligations of the CVAE, from the results of @kledg/law:
  * - the second relevé 1329-AC adjusting the first (boxes I, J, K, L; CGI
  *   art. 1679 septies; notice of the 1329-AC-SD 2026), from
- *   cvaeInstalment1329Ac;
+ *   releveDAcompte of the Cvae1329ac modules;
  * - which declaration of results each relevé takes (the one required on the
- *   day of the payment), from corporateTaxReturnDue and cvaeInstalmentRules;
+ *   day of the payment), from Cgi_223.delaiDeclaration and Cgi_1679_septies.acomptesCvae;
  * - the liquidation through the instalments paid (1329-DEF, boxes I3, J3, M,
  *   N, O, lines 27 and 28);
  * - the line labels with their box letters;
@@ -13,7 +13,9 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { corporateTaxReturnDue, cvaeInstalmentRules } from '@kledg/law'
+import * as Cgi_1679_septies from '@kledg/law/Cgi_1679_septies'
+import * as Cgi_223 from '@kledg/law/Cgi_223'
+import { date, isoDate, money } from '@kledg/law/valeurs'
 import { computeCvae, cvaeAcomptes, cvaeInstalmentReferences, firstInstalmentAdjustment, splitCvaeInstalmentsPaid } from '../cvae'
 import { cvaeBoxPlace, cvaeFormLine, cvaeFormLineLabel } from '../cvae-form-lines'
 import { cvaeFactsOf } from '../cvae-deadline-facts.service'
@@ -43,7 +45,7 @@ describe('second relevé 1329-AC: adjustment of the first instalment (boxes I, J
   it('composes the adjustment from the articles for a year whose relevé @kledg/law does not hold', () => {
     const acomptes = cvaeAcomptes(2027, e(20_000), reference(60_000_000, 10_000_000), { secondReference: reference(60_000_000, 20_000_000) })
     expect(acomptes.second).toMatchObject({ adjusted: true, increaseCents: e(14_000), eachCents: e(42_000), form1329Ac: null })
-    // cvaeSecondInstalmentAdjustment of @kledg/law: box I on the newer value added against box L of June; box L of September I + J - K
+    // Cgi_1679_septies.ajustementSecondAcompte of @kledg/law: box I on the newer value added against box L of June; box L of September I + J - K
     expect(firstInstalmentAdjustment(2027, e(20_000), e(14_000), e(28_000))).toEqual({ increaseCents: e(14_000), decreaseCents: 0, secondInstalmentCents: e(42_000) })
     expect(firstInstalmentAdjustment(2027, e(20_000), e(14_000), e(7_000))).toEqual({ increaseCents: 0, decreaseCents: e(7_000), secondInstalmentCents: 0 })
     // Amounts above 2^31 cents
@@ -60,10 +62,10 @@ describe('second relevé 1329-AC: adjustment of the first instalment (boxes I, J
 
 describe('which declaration of results each relevé takes (CGI art. 1679 septies)', () => {
   it('takes the fiscal years closed in the year when their declaration is required before the payment', () => {
-    const rules = cvaeInstalmentRules({ year: 2026 })
-    expect(rules.applicable && [rules.firstDueOn, rules.secondDueOn]).toEqual(['2026-06-15', '2026-09-15'])
+    const rules = Cgi_1679_septies.acomptesCvae({ dateAppreciationIn: date('2026-01-01'), cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) })
+    expect([isoDate(rules.datePremierAcompte), isoDate(rules.dateSecondAcompte)]).toEqual(['2026-06-15', '2026-09-15'])
     // Closed on 31 January 2026: declared by 30 April (CGI art. 223, 1), before both relevés
-    expect(corporateTaxReturnDue('2026-01-31')).toMatchObject({ applicable: true, dueDate: '2026-04-30' })
+    expect(isoDate(Cgi_223.delaiDeclaration({ dateAppreciationIn: date('2026-01-31') }).dateLimite)).toBe('2026-04-30')
     expect(cvaeInstalmentReferences(2026, period('2026-01-31'))).toEqual({ june: 'current', september: 'current', currentDeclarationDueOn: '2026-04-30' })
     // Closed on 31 March 2026: declared by 30 June, between the two: September adjusts June
     expect(cvaeInstalmentReferences(2026, period('2026-03-31'))).toEqual({ june: 'previous', september: 'current', currentDeclarationDueOn: '2026-06-30' })
@@ -76,7 +78,7 @@ describe('which declaration of results each relevé takes (CGI art. 1679 septies
 })
 
 describe('liquidation 1329-DEF through the instalments paid', () => {
-  it('leaves the balance to pay (line 27) or the excess to refund (line 28) from cvaeSettlement', () => {
+  it('leaves the balance to pay (line 27) or the excess to refund (line 28) from the settlement of the law', () => {
     // 2026, no 1329-DEF held: 28 000 € of CVAE and 2 584 € of taxe additionnelle due, 30 000 € and 3 000 € paid: 2 416 € refunded
     const year = { year: 2026, turnoverCents: e(60_000_000), turnoverAnnualCents: e(60_000_000), valueAddedCents: e(10_000_000) }
     expect(computeCvae({ ...year, instalmentsPaid: { cvaeCents: e(30_000), additionalTaxCents: e(3_000), complementaryCents: 0 } }).settlement).toEqual({
@@ -100,7 +102,7 @@ describe('liquidation 1329-DEF through the instalments paid', () => {
     expect(c.settlement).toMatchObject({ toPayCents: e(129), fromForm: false })
   })
 
-  it('reads lines 27 and 28 of the 1329-DEF of 2025 from cvaeLiquidation1329Def', () => {
+  it('reads lines 27 and 28 of the 1329-DEF of 2025 from liquidation of Cvae1329def_2025_declaration', () => {
     const acomptes = cvaeAcomptes(2025, e(20_000), reference(60_000_000, 10_000_000))
     // All the instalments paid, and 1 000 € more: the excess of line 28
     const paid = splitCvaeInstalmentsPaid(e(30_636), acomptes)
@@ -117,7 +119,7 @@ describe('box letters of the forms', () => {
     expect(cvaeFormLine('1329-AC', 2026, '13')).toMatchObject({ box: 'K' })
     expect(cvaeFormLineLabel('1329-AC', 2026, '14')).toMatch(/^Ligne 14, case L\u00a0: /)
     expect(cvaeFormLineLabel('1329-DEF', 2025, '28')).toMatch(/^Ligne 28, case Z\u00a0: /)
-    // The wording is the form's, from cvae1329AcBoxes and cvae1329DefBoxes
+    // The wording is the form's, from the boxes of cvae-form-lines.ts
     expect(cvaeFormLineLabel('1329-AC', 2026, '12')).toBe('Ligne 12, case J\u00a0: Augmentation')
     expect(cvaeFormLine('1329-AC', 2025, '17')).toEqual({ box: 'O', label: 'Acompte de contribution complémentaire (L x 2 x 47,4 %)' })
     expect(cvaeFormLine('1329-AC', 2026, '17')).toMatchObject({ box: 'O', label: 'CADRE RÉSERVÉ' })

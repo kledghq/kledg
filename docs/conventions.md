@@ -286,6 +286,50 @@ it must hold for every code path, by the database (trigger in a migration).
 - Every accounting or tax rule has a test and cites its source in a comment
   (PCG article, BOFiP, LPF, form notice).
 
+## The law (@kledg/law)
+
+Rules of French law come from the compiled Catala modules of `@kledg/law`
+(Kledg calls them, client code included). `lib/law/` is the one place for
+the helpers around them:
+
+- Import a module whole under its own name: `import * as Cgi_219 from
+  '@kledg/law/Cgi_219'`; the conversions come as named imports from
+  `@kledg/law/valeurs` (`money`, `cents`, `date`, `isoDate`, `decimal`,
+  `percentOf`, `decimalOf`, `option`...). Never a `src/` or `dist/` path.
+- Run a scope through `heldScope(module, what, asOf, run)` or `held(rule,
+  what, asOf)` (`lib/law/held.ts`): a day the module holds no version for,
+  or a scope that fails as Catala does before its first version, becomes
+  `LawNotHeldError`. Catch that error, never a bare `catch` around a law
+  call.
+- Cite a text the package holds through its module (`lib/law/text-source.ts`):
+  `lawText(label, Module)` in a source table, resolved on the day of the rule
+  with `cite` / `citeAll`, or `textSource`, `textSourceIn`, `textSources`
+  directly. The link is then the one of the version in force that day.
+- A text the package does not hold (a law article not compiled, a décret, a
+  convention collective on KALI) is linked from `LEGIFRANCE` in
+  `lib/law/unheld-texts.ts`, the only file with a Légifrance URL. BOFiP,
+  notices and forms stay in the domain source tables.
+- Rates and quantities to and from Catala decimals go through
+  `lib/law/numbers.ts` (`bpOf`, `bpCut`, `bpRound`, `bpRate`, `percentCut`,
+  `percentRate`, `quantity`, `quantityOf`, `percentOf4`).
+
+The architecture test (`law usage`) enforces the import style and the
+Légifrance rule. The `law-missing.ts` files hold, provisionally, rules not yet
+in `@kledg/law` (`LAW-MISSING`); they are left out of these rules until their
+swap.
+
+What Kledg writes itself next to the law is marked with one of:
+
+| Marker | Meaning |
+|---|---|
+| `LABELS:` | Words the law or a form prints (labels of boxes and lines, mentions, form numbers): Catala has no strings |
+| `PRODUCT:` | A product choice (which conventions collectives Kledg holds, a default) |
+| `DOCTRINE:` | Doctrine or an administrative model no module holds (BOI-LETTRE) |
+| `SPEC:` | An official technical specification, not law (cahier technique DSN) |
+| `TECHNICAL:` | Plumbing around a law call (cutting characters Catala cannot read) |
+| `LAW-IN-KLEDG:` | Law that Kledg applies in its own code: to move to `@kledg/law` |
+| `LAW-MISSING` | Law not yet in `@kledg/law`, in a `law-missing.ts` file |
+
 ## Errors and logging
 
 - Throw the typed errors of `lib/accounting/errors.ts`; let the route

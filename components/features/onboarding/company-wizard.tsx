@@ -35,18 +35,16 @@ import {
   type CreateCompanyInput,
 } from '@/lib/companies/company-wizard'
 import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-regime'
-import {
-  ca3Periodicity,
-  firstCorporateTaxPeriod,
-  fiscalYearLength,
-  franchiseEligibility,
-  returnAttachments,
-  simplifiedRegimeFiling,
-  simplifiedRegimeInstalments,
-  simplifiedRegimeOption,
-  simplifiedVatRegimeThresholds,
-  type ReturnDocument,
-} from '@kledg/law'
+import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
+import { absent, date, isoDate, textInForce, UNIT, cents, integer, money, optional, present } from '@kledg/law/valeurs'
+import * as Cgi_209 from '@kledg/law/Cgi_209'
+import * as Cgian3_38 from '@kledg/law/Cgian3_38'
+import * as Cgi_287 from '@kledg/law/Cgi_287'
+import * as Cgi_302_septies_a from '@kledg/law/Cgi_302_septies_a'
+import * as Cibs_l162_1 from '@kledg/law/Cibs_l162_1'
+import * as Cibs_l233_3 from '@kledg/law/Cibs_l233_3'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import * as Loi_2025_127_38 from '@kledg/law/Loi_2025_127_38'
 import { plural } from '@/lib/utils/plural'
 import { DisplayModeStep } from './display-mode-step'
 
@@ -75,11 +73,10 @@ const VAT_LABELS: Record<VatOption['value'], string> = {
 /**
  * The VAT regimes a new company can choose for its first fiscal year: the
  * réel simplifié only while it still exists for that exercice (loi n°
- * 2025-127, art. 38, VI, `simplifiedVatRegimeEnd`), its returns
- * (`simplifiedRegimeFiling`, CGI art. 287, 3), its acomptes, whether the
- * réel normal can be chosen instead (`simplifiedRegimeOption`, CIBS art.
- * L162-1) and the franchise text from @kledg/law on the first day of the
- * exercice.
+ * 2025-127, art. 38, VI), its returns (Cgi_287.declarationRegimeSimplifie,
+ * CGI art. 287, 3), its acomptes, whether the réel normal can be chosen
+ * instead (Cibs_l162_1.regime, CIBS art. L162-1) and the franchise text
+ * from @kledg/law on the first day of the exercice.
  */
 function vatOptions(input: { start: string; end: string; today: string }): { options: VatOption[]; simplifiedNote: string | null } {
   const day = input.today > input.start ? input.today : input.start
@@ -89,15 +86,17 @@ function vatOptions(input: { start: string; end: string; today: string }): { opt
     options.push({ value: 'simplified', label: VAT_LABELS.simplified, help: `${simplifiedReturnsText(day, input.end)} ${firstExerciceInstalmentsText(day, input.end)}. ${simplified.note ?? ''}`.trim() })
   }
   const ca3 = ca3PeriodicityText(day)
-  const option = simplifiedRegimeOption({ asOf: input.start, conditionsMet: true })
-  const onOption = option.applicable && option.renunciationPossible ? ', possible sur option' : ''
+  const renunciationPossible = textInForce(Cibs_l162_1, input.start) !== null && Cibs_l162_1.regime({ dateAppreciationIn: date(input.start), conditionsRempliesIn: true, renonciationIn: false }).renonciationPossible
+  const onOption = renunciationPossible ? ', possible sur option' : ''
   options.push({
     value: 'normal',
     label: VAT_LABELS.normal,
     help: simplified.offered ? `${ca3} Obligatoire ${simplifiedThresholdsText(day)}${onOption}.` : ca3,
   })
-  const franchise = franchiseEligibility({ asOf: day, activity: 'general', previousYear: NO_TURNOVER, currentYear: NO_TURNOVER })
-  const article = franchise.applicable ? franchise.sources.map((s) => s.label).join(', ') : null
+  const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
+  const { code } = Ordonnance_2025_1247_49.franchise({ dateAppreciationIn: date(day), activiteIn: Cibs_l233_3.Activite.Generale(UNIT), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, chiffreAffairesPenultiemeAnneeIn: none, activiteOcculteIn: false, outreMerIn: false, debutActiviteIn: absent })
+  const article =
+    code.tag === 'AucunCode' ? null : code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L233-3, CIBS, art. L233-9, CIBS, art. L233-10, CIBS, art. L233-21' : day >= '2025-03-01' ? 'CGI, art. 293 B, I, I bis et II' : 'CGI, art. 293 B'
   options.push({
     value: 'franchise',
     label: VAT_LABELS.franchise,
@@ -108,59 +107,73 @@ function vatOptions(input: { start: string; end: string; today: string }): { opt
   return { options, simplifiedNote: simplified.offered ? null : simplified.note }
 }
 
-const NO_TURNOVER = { allCents: 0, servicesCents: 0 }
-
 /**
  * Where the réel normal becomes compulsory: the thresholds of the réel simplifié of the year of `day`
- * (simplifiedVatRegimeThresholds, CIBS art. L162-4 and L162-5), for both kinds of activity since the
+ * (CGI art. 302 septies A while its thresholds are fixed, then CIBS art. L162-4 and L162-5), for both kinds of activity since the
  * wizard does not ask it. Without thresholds held for that day, the sentence names them only.
  */
 function simplifiedThresholdsText(day: string): string {
-  const sales = simplifiedVatRegimeThresholds({ asOf: day, activity: 'sales_lodging' })
-  const other = simplifiedVatRegimeThresholds({ asOf: day, activity: 'other' })
-  if (!sales.applicable || !other.applicable) return 'au-delà des seuils du réel simplifié'
-  const article = [...new Set([...sales.sources, ...other.sources].map((s) => s.label))].join(', ')
-  return `au-delà de ${formatEuros(sales.previousYearCents)} de chiffre d'affaires l'année précédente pour la vente de biens ou l'hébergement, ${formatEuros(other.previousYearCents)} pour les autres activités (${article})`
+  const d = date(day)
+  const threshold = (sales: boolean): { cents: number; article: string } | null => {
+    const r = Cgi_302_septies_a.seuilsDuRegime({ dateAppreciationIn: d, anneeIn: integer(Number(day.slice(0, 4))), activiteIn: (sales ? Cgi_302_septies_a.Activite.VenteOuLogement : Cgi_302_septies_a.Activite.Autres)(UNIT) })
+    if (!r.seuilConnu) return null
+    // The 2022 wording of the article sends to CIBS art. L162-4 and L162-5, whose ceilings the scope reads
+    const cibs = textInForce(Cgi_302_septies_a, day)?.version === 'Cgi302septiesa2022_01_01'
+    return { cents: cents(r.seuil), article: cibs ? 'CIBS, art. L162-4, CIBS, art. L162-5' : 'CGI, art. 302 septies A, I et II' }
+  }
+  const sales = threshold(true)
+  const other = threshold(false)
+  if (!sales || !other) return 'au-delà des seuils du réel simplifié'
+  const article = [...new Set([sales.article, other.article])].join(', ')
+  return `au-delà de ${formatEuros(sales.cents)} de chiffre d'affaires l'année précédente pour la vente de biens ou l'hébergement, ${formatEuros(other.cents)} pour les autres activités (${article})`
 }
 
 /**
  * The returns of a new company under the réel simplifié (CGI art. 287, 3 to
- * 3 ter, `simplifiedRegimeFiling`), asked with no VAT for a previous year.
+ * 3 ter, Cgi_287.declarationRegimeSimplifie), asked with no VAT for a previous year.
  */
 function simplifiedReturnsText(day: string, exerciceEnd: string): string {
-  const rule = simplifiedRegimeFiling({ asOf: day, previousYearVatCents: 0, transitionalExerciceEnd: exerciceEnd })
-  if (!rule.applicable) return 'Des déclarations (règle non connue de Kledg à cette date)'
-  if (rule.filing === 'annual') return 'Une déclaration annuelle (CA12)'
-  if (rule.filing === 'monthly') return 'Une déclaration CA3 chaque mois'
-  if (rule.filing === 'quarterly') return 'Une déclaration CA3 chaque trimestre'
+  const at = { dateAppreciationIn: date(day), finExerciceTransitoireIn: present(date(exerciceEnd)) }
+  if (Cgi_287.texteApplicableRegimeSimplifie(at).texte.tag === 'AucunTexte') return 'Des déclarations (règle non connue de Kledg à cette date)'
+  const filing = Cgi_287.declarationRegimeSimplifie({ ...at, chiffreAffairesSousSeuilsIn: true, taxeExigibleAnneePrecedenteIn: money(0), acquisitionsOuImportationsIn: false, taxeExigibleAnnuelleIn: money(0) }).depot.tag
+  if (filing === 'DepotAnnuel') return 'Une déclaration annuelle (CA12)'
+  if (filing === 'DepotMensuel') return 'Une déclaration CA3 chaque mois'
+  if (filing === 'DepotTrimestriel') return 'Une déclaration CA3 chaque trimestre'
   return 'Plus de déclaration au réel simplifié'
 }
 
 /**
  * The acomptes of the first exercice under the réel simplifié: CGI art. 287,
  * 3 bases them on the tax due for the previous exercice, which a new company
- * has not, so `simplifiedRegimeInstalments` is asked with no tax (0 cents).
+ * has not, so Cgi_287.acomptesRegimeSimplifie is asked with no tax (0 cents).
  */
 function firstExerciceInstalmentsText(day: string, exerciceEnd: string): string {
-  const rule = simplifiedRegimeInstalments({ asOf: day, previousExerciceVatCents: 0, transitionalExerciceEnd: exerciceEnd })
-  if (!rule.applicable || !rule.instalmentsProvided) return 'sans acompte'
-  const source = rule.sources.map((s) => s.label).join(', ')
-  if (rule.exempt) {
-    const threshold = rule.exemptionThresholdCents !== null ? `, puis des acomptes les exercices suivants si la taxe de l'exercice précédent atteint ${formatEuros(rule.exemptionThresholdCents)}` : ''
+  const at = { dateAppreciationIn: date(day), finExerciceTransitoireIn: present(date(exerciceEnd)) }
+  if (Cgi_287.texteApplicableRegimeSimplifie(at).texte.tag === 'AucunTexte') return 'sans acompte'
+  const rule = Cgi_287.acomptesRegimeSimplifie({ ...at, taxeDueExercicePrecedentIn: money(0) })
+  if (!rule.acomptesPrevus) return 'sans acompte'
+  const source = textInForce(Loi_2025_127_38, day) ? 'CGI, art. 287, Loi n° 2025-127 du 14 février 2025, art. 38, VI' : 'CGI, art. 287'
+  if (rule.dispense) {
+    const exemption = optional(rule.seuilDispense)
+    const threshold = exemption !== null ? `, puis des acomptes les exercices suivants si la taxe de l'exercice précédent atteint ${formatEuros(cents(exemption))}` : ''
     return `sans acompte le premier exercice, faute de taxe due l'exercice précédent${threshold} (${source})`
   }
-  const count = rule.instalments.length
+  const count = rule.acomptes.length
   return `et ${count === 2 ? 'deux' : count} acomptes dans l'année (${source})`
 }
 
-/** CA3 periodicity of a new company at the réel normal on `day` (CGI art. 287), from ca3Periodicity with no turnover nor VAT yet. */
+/** CA3 periodicity of a new company at the réel normal on `day` (CGI art. 287), from Cgi_287.periodiciteCA3 with no turnover nor VAT yet. */
 function ca3PeriodicityText(day: string): string {
-  const rule = ca3Periodicity({ asOf: day, previousYearCents: 0, currentYearCents: 0, annualVatCents: 0 })
-  if (!rule.applicable) return 'Une déclaration CA3 par période. Kledg ne connaît pas la règle de périodicité de la CA3 à cette date.'
-  const source = rule.sources.map((s) => s.label).join(', ')
-  if (rule.annualVatThresholdCents !== null) return `Une déclaration CA3 chaque mois, ou chaque trimestre si la TVA de l'année est inférieure à ${formatEuros(rule.annualVatThresholdCents)} (${source}).`
-  if (rule.turnoverThresholds) return `Une déclaration CA3 chaque trimestre tant que le chiffre d'affaires ne dépasse pas ${formatEuros(rule.turnoverThresholds.previousYearCents)} l'année précédente et ${formatEuros(rule.turnoverThresholds.currentYearCents)} l'année en cours, chaque mois au-delà ou sur option (${source}).`
-  return `Une déclaration CA3 ${rule.periodicity === 'monthly' ? 'chaque mois' : 'chaque trimestre'} (${source}).`
+  const text = textInForce(Cgi_287, day)
+  if (!text) return 'Une déclaration CA3 par période. Kledg ne connaît pas la règle de périodicité de la CA3 à cette date.'
+  const rule = Cgi_287.periodiciteCA3({ dateAppreciationIn: date(day), chiffreAffairesAnneePrecedenteIn: money(0), chiffreAffairesAnneeEnCoursIn: money(0), taxeExigibleAnnuelleIn: money(0), optionMensuelleIn: false })
+  const source = text.version === 'Cgi287_2027' ? 'CGI, art. 287, 3 et 3 bis' : 'CGI, art. 287, 2'
+  const annualVat = optional(rule.seuilTaxeAnnuelle)
+  const previousYear = optional(rule.seuilAnneePrecedente)
+  const currentYear = optional(rule.seuilAnneeEnCours)
+  if (annualVat !== null) return `Une déclaration CA3 chaque mois, ou chaque trimestre si la TVA de l'année est inférieure à ${formatEuros(cents(annualVat))} (${source}).`
+  if (previousYear !== null && currentYear !== null) return `Une déclaration CA3 chaque trimestre tant que le chiffre d'affaires ne dépasse pas ${formatEuros(cents(previousYear))} l'année précédente et ${formatEuros(cents(currentYear))} l'année en cours, chaque mois au-delà ou sur option (${source}).`
+  return `Une déclaration CA3 ${rule.periodicite.tag === 'Mensuelle' ? 'chaque mois' : 'chaque trimestre'} (${source}).`
 }
 
 /** End of the first IS period of a company created on `created` whose first exercice closes on `firstClosing` (CGI art. 209, I), in a sentence. */
@@ -168,32 +181,40 @@ function firstIsPeriodText(created: string | null, firstClosing: string): string
   const fallback = "Pour une société à l'impôt sur les sociétés, la première période d'imposition (CGI, art. 209, I)"
   const isDay = (d: string | null): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d)
   if (!isDay(created) || !isDay(firstClosing) || firstClosing < created) return `${fallback} dépend des dates de création et de clôture du premier exercice.`
-  const rule = firstCorporateTaxPeriod({ created, firstClosing })
-  if (!rule.applicable) return `${fallback}\u00a0: Kledg ne connaît pas la règle à cette date.`
-  const source = rule.sources.map((s) => s.label).join(', ')
-  if (!rule.ruleApplies) return `Pour une société à l'impôt sur les sociétés, la première période d'imposition est le premier exercice (${source}).`
-  return rule.twoPeriods
-    ? `Pour une société à l'impôt sur les sociétés, la première période d'imposition se termine le ${formatIsoDateFr(rule.firstPeriodEnd)}, avant la clôture choisie\u00a0: le premier exercice est imposé en deux périodes (${source}).`
-    : `Pour une société à l'impôt sur les sociétés, la première période d'imposition se termine avec le premier exercice, au plus tard le ${formatIsoDateFr(rule.firstPeriodEnd)} (${source}).`
+  const text = textInForce(Cgi_209, firstClosing)
+  if (!text) return `${fallback}\u00a0: Kledg ne connaît pas la règle à cette date.`
+  const rule = Cgi_209.premierePeriode({ dateAppreciationIn: date(firstClosing), dateCreationIn: date(created), bilanDressePremiereAnneeIn: false })
+  const firstPeriodEnd = isoDate(rule.finPremierePeriode)
+  const source = text.text?.to ? `CGI, art. 209, I, version du ${formatIsoDateFr(text.text.from ?? '')} au ${formatIsoDateFr(text.text.to)}` : 'CGI, art. 209, I'
+  if (!rule.regleApplicable) return `Pour une société à l'impôt sur les sociétés, la première période d'imposition est le premier exercice (${source}).`
+  return rule.deuxPeriodes
+    ? `Pour une société à l'impôt sur les sociétés, la première période d'imposition se termine le ${formatIsoDateFr(firstPeriodEnd)}, avant la clôture choisie\u00a0: le premier exercice est imposé en deux périodes (${source}).`
+    : `Pour une société à l'impôt sur les sociétés, la première période d'imposition se termine avec le premier exercice, au plus tard le ${formatIsoDateFr(firstPeriodEnd)} (${source}).`
 }
 
-// LAW-MISSING: the DGFiP tables carrying the documents of each regime (2033-A to 2033-G under the régime simplifié,
-// 2050 to 2059-G under the réel normal): DGFiP practice, not in CGI ann. III art. 38 (returnAttachments lists the documents)
+// LABELS: the DGFiP tables carrying the documents of each regime (2033-A to 2033-G under the régime simplifié,
+// 2050 to 2059-G under the réel normal): DGFiP practice, not in CGI ann. III art. 38 (Cgian3_38.documentsJoints lists the documents)
 const LIASSE_TABLES = { simplified: '2033', normal: '2050 à 2059' } as const
 
 /** The statements among the documents of the return (the rest are its annexed tables). */
-const STATEMENTS: ReadonlySet<ReturnDocument> = new Set(['balanceSheet', 'incomeStatement', 'simplifiedBalanceSheet', 'simplifiedIncomeStatement'])
+const STATEMENTS: ReadonlySet<Cgian3_38.Document['tag']> = new Set(['Bilan', 'CompteDeResultat', 'BilanSimplifie', 'CompteDeResultatSimplifie'])
 
 /**
  * The corporate tax regimes, with the documents each attaches to the return
- * of results (CGI ann. III, art. 38, II and III, `returnAttachments` of
+ * of results (CGI ann. III, art. 38, II and III, `Cgian3_38.documentsJoints` of
  * @kledg/law) at the closing of the first fiscal year.
  */
 function isOptions(input: { closing: string; legalPerson: boolean }): Array<{ value: 'simplified' | 'normal' | 'none'; label: string; help: string }> {
   const documents = (regime: 'simplified' | 'normal') => {
-    const r = returnAttachments({ asOf: input.closing, regime, legalPerson: input.legalPerson })
-    if (!r.applicable) return 'documents à joindre non connus de Kledg à cette date'
-    const annexes = r.documents.filter((d) => !STATEMENTS.has(d)).length
+    if (textInForce(Cgian3_38, input.closing) === null) return 'documents à joindre non connus de Kledg à cette date'
+    const r = Cgian3_38.documentsJoints({
+      dateAppreciationIn: date(input.closing),
+      regimeIn: regime === 'normal' ? Cgian3_38.Regime.ReelNormal(UNIT) : Cgian3_38.Regime.ReelSimplifie(UNIT),
+      personneMoraleIn: input.legalPerson,
+      valeurAjouteeADeclarerIn: false,
+      ecartsDeReevaluationIn: false,
+    })
+    const annexes = r.documents.filter((d) => !STATEMENTS.has(d.tag)).length
     const statements = regime === 'simplified' ? 'bilan et compte de résultat simplifiés' : 'bilan et compte de résultat'
     return `${statements} et ${plural(annexes, 'tableau annexe', 'tableaux annexes')}`
   }
@@ -322,9 +343,12 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
     if (!simplifiedOffered && getValues('vatRegime') === 'simplified') setValue('vatRegime', undefined as never, { shouldDirty: true })
   }, [simplifiedOffered, getValues, setValue])
   // L123-12 through @kledg/law: its article and the inventory day of an exercice longer than a year
-  const lengthRule = fiscalYear.startDate ? fiscalYearLength({ start: fiscalYear.startDate, end: `${Number(fiscalYear.startDate.slice(0, 4)) + 3}${fiscalYear.startDate.slice(4)}` }) : null
-  const lengthSource = lengthRule?.applicable ? lengthRule.sources.map((s) => s.label).join(', ') : null
-  const inventoryDueBy = lengthRule?.applicable ? lengthRule.inventoryDueBy : null
+  const lengthInForce = fiscalYear.startDate ? textInForce(Ccom_l123_12, fiscalYear.startDate) !== null : false
+  const lengthRule = fiscalYear.startDate && lengthInForce
+    ? Ccom_l123_12.dureeDeLExercice({ dateAppreciationIn: date(fiscalYear.startDate), premierJourIn: date(fiscalYear.startDate), dernierJourIn: date(`${Number(fiscalYear.startDate.slice(0, 4)) + 3}${fiscalYear.startDate.slice(4)}`) })
+    : null
+  const lengthSource = lengthRule ? 'Code de commerce, art. L123-12' : null
+  const inventoryDueBy = lengthRule ? isoDate(lengthRule.dernierJourDInventaire) : null
   const capitalCents = shareCapitalCents(values.totalShares, values.shareNominalValueCents)
   const heldShares = (values.shareholders ?? []).reduce((sum, s) => sum + (Number(s.numberOfShares) || 0), 0)
 

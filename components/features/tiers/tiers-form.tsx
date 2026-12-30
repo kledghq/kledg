@@ -20,7 +20,9 @@ import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate, frenchVatRatesBp } from '@/lib/invoices/amounts'
 import { generalCapDays } from '@/lib/reports/third-parties/payment-terms'
 import { lawToday } from '@/lib/utils/law-format'
-import { vatDeductionRule } from '@kledg/law'
+import type * as Cgi_269 from '@kledg/law/Cgi_269'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, UNIT } from '@kledg/law/valeurs'
 import { checkIdentifiers } from '@/lib/tiers/identifiers'
 import {
   PAYMENT_SECTOR_CHOICES,
@@ -138,15 +140,23 @@ interface TiersFormProps {
 
 const text = (value: string) => (value.trim() ? value.trim() : null)
 
-const DEDUCTIBLE_ON = { supply: 'à la réalisation', payment: 'au paiement', invoice: 'à la facture', invoice_or_15th_of_next_month: 'à la facture ou le 15 du mois suivant' } as const
+const DEDUCTIBLE_ON: Record<Cgi_269.Moment['tag'], string> = { FaitGenerateur: 'à la réalisation', Encaissement: 'au paiement', Debit: 'à la facture', QuinzeDuMoisSuivant: 'à la facture ou le 15 du mois suivant' }
 
-/** When the VAT of a supplier's services is deducted, with and without its option for debits (vatDeductionRule of @kledg/law, on `day`). */
+/**
+ * When the VAT of a supplier's services is deducted, with and without its
+ * option for debits, on `day`: when it is due at the supplier (@kledg/law
+ * Ordonnance_2025_1247_49.naissanceDroitDeduction, CGI art. 271, I, 2 and
+ * 269, 2, c; from 2027 CIBS art. L222-2 and L214-6).
+ */
 function debitsOptionNote(day: string): string {
-  const withOption = vatDeductionRule({ asOf: day, operation: 'services', supplierDebitsOption: true })
-  const without = vatDeductionRule({ asOf: day, operation: 'services', supplierDebitsOption: false })
-  if (!withOption.applicable || !without.applicable) return 'La mention figure sur ses factures. Kledg ne connaît pas la règle de déduction de la TVA à cette date.'
-  const sources = [...new Set([...withOption.sources, ...without.sources].map((s) => s.label))].join(', ')
-  return `La mention figure sur ses factures. Sa TVA sur prestations est alors déduite ${DEDUCTIBLE_ON[withOption.deductibleOn]}\u00a0; sinon elle est déduite ${DEDUCTIBLE_ON[without.deductibleOn]} (${sources}).`
+  const dateAppreciationIn = date(day)
+  const rule = (optionDebitsIn: boolean) => Ordonnance_2025_1247_49.naissanceDroitDeduction({ dateAppreciationIn, operationIn: Ordonnance_2025_1247_49.OperationExigibilite.Prestation(UNIT), optionDebitsDuFournisseurIn: optionDebitsIn })
+  const code = rule(false).code.tag
+  if (code === 'AucunCode') return 'La mention figure sur ses factures. Kledg ne connaît pas la règle de déduction de la TVA à cette date.'
+  const cibs = code === 'CodeDesImpositionsSurLesBiensEtServices'
+  const deductibleOn = (optionDebitsIn: boolean): Cgi_269.Moment['tag'] => rule(optionDebitsIn).moment.tag
+  const sources = cibs ? 'CIBS, art. L222-2, CIBS, art. L214-6, CIBS, art. L214-9' : 'CGI, art. 271, I, 2, CGI, art. 269, 2, c'
+  return `La mention figure sur ses factures. Sa TVA sur prestations est alors déduite ${DEDUCTIBLE_ON[deductibleOn(true)]}\u00a0; sinon elle est déduite ${DEDUCTIBLE_ON[deductibleOn(false)]} (${sources}).`
 }
 
 export function TiersForm({ companyId, tiersId, initial, locked = false, canWrite, canDelete = false }: TiersFormProps) {

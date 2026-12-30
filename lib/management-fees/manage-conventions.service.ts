@@ -23,8 +23,12 @@ import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { dayToDate, todayParis } from '@/lib/accounting/entry-date'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
-import { franchiseConsequences, franchiseOperationExemption, franchisePaymentDispense } from '@kledg/law'
-import { franchiseCeilingsOn } from '@/lib/vat-returns/franchise'
+import * as Cgi_293_b from '@kledg/law/Cgi_293_b'
+import * as Cgi_293_e from '@kledg/law/Cgi_293_e'
+import * as Cibs_l233_3 from '@kledg/law/Cibs_l233_3'
+import * as Cibs_l233_21 from '@kledg/law/Cibs_l233_21'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { UNIT, absent, date, money, textInForce } from '@kledg/law/valeurs'
 import { calendarDay, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { writeAuditLog } from '@/lib/audit'
 import { formatVatRate, isFrenchVatRate } from '@/lib/invoices/amounts'
@@ -205,31 +209,27 @@ export async function getConvention(holdingId: string, id: string, access: Group
 /**
  * Whether the invoices of a company under the franchise carry no VAT on
  * `day`: from 2027 its operations fall under the exonération dérogatoire of
- * CIBS art. L233-21 (@kledg/law `franchiseOperationExemption`); from
- * 2025-03-01 the VAT may not appear on its invoices (CGI art. 293 E, II,
- * `franchiseConsequences`) and it is dispensed from paying it (CGI art.
- * 293 B, I, `franchisePaymentDispense`).
+ * CIBS art. L233-21 (`Cibs_l233_21.operationFranchisee`); from 1999-03-31
+ * the VAT may not appear on its invoices (CGI art. 293 E, II,
+ * `Cgi_293_e.consequencesFranchise`) and it is dispensed from paying it (CGI
+ * art. 293 B, I, `Cgi_293_b.dispensePaiement`, from 2002-03-31).
  */
 function franchiseInvoicesWithoutVat(day: string): boolean {
-  const exemption = franchiseOperationExemption({ asOf: day, underFrenchFranchise: true })
-  if (exemption.applicable) return exemption.derogatoryExemption
-  const consequences = franchiseConsequences({ asOf: day, basis: '293B' })
-  const dispense = franchisePaymentDispense({ asOf: day, underFranchise: true })
-  if (consequences.applicable && dispense.applicable) return consequences.vatOnInvoiceBarred && dispense.dispensed
-  if (consequences.applicable) return consequences.vatOnInvoiceBarred
-  // LAW-MISSING: before 2025-03-01, the versions of CGI art. 293 B, I (dispense du paiement) and 293 E (no VAT on invoices) in force: franchiseConsequences and franchisePaymentDispense start on 2025-03-01
+  const on = date(day)
+  const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
+  const dispense = Ordonnance_2025_1247_49.franchise({ dateAppreciationIn: on, activiteIn: Cibs_l233_3.Activite.Generale(UNIT), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, chiffreAffairesPenultiemeAnneeIn: none, activiteOcculteIn: false, outreMerIn: false, debutActiviteIn: absent })
+  const mention = Ordonnance_2025_1247_49.mentionFranchise({ dateAppreciationIn: on, baseIn: Cgi_293_e.BaseDeLaFranchise.Article293B(UNIT) })
+  if (dispense.code.tag !== 'AucunCode' && mention.code.tag !== 'AucunCode') return mention.taxeSurFactureInterdite && dispense.dispenseDuPaiement
+  if (mention.code.tag !== 'AucunCode') return mention.taxeSurFactureInterdite
+  // No text of the mention held (before 1999-03-31): no VAT on the invoices, as from then
   return true
 }
 
-/** The article of the franchise on `day`: CIBS L233-21 from 2027 (`franchiseOperationExemption`), CGI art. 293 B, I from 2025-03-01 (`franchisePaymentDispense`), else the text `franchiseEligibility` reads (CGI art. 293 B). */
+/** The article of the franchise on `day`: CIBS L233-21 from 2027, CGI art. 293 B from 2002-03-31 (the versions Cgi_293_b holds). */
 function franchiseArticle(day: string): string {
-  const exemption = franchiseOperationExemption({ asOf: day, underFrenchFranchise: true })
-  if (exemption.applicable) return exemption.sources[0].label
-  const dispense = franchisePaymentDispense({ asOf: day, underFranchise: true })
-  if (dispense.applicable) return dispense.sources[0].label
-  const ceilings = franchiseCeilingsOn('general', day)
-  if (!ceilings) throw new ValidationError(`Kledg ne connaît pas la franchise en base de TVA en vigueur le ${day}.`)
-  return ceilings.sources[0].label
+  if (textInForce(Cibs_l233_21, day)) return 'CIBS, art. L233-21'
+  if (textInForce(Cgi_293_b, day)) return day >= '2025-03-01' ? 'CGI, art. 293 B, I et I bis' : 'CGI, art. 293 B, I'
+  throw new ValidationError(`Kledg ne connaît pas la franchise en base de TVA en vigueur le ${day}.`)
 }
 
 /** Checks of a convention that need no subsidiary: one French 400 listing every problem. */

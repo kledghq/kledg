@@ -1,10 +1,10 @@
 /**
  * Renvois of the bilan (lib/liasse/renvois.ts): forms 2033-A-SD (renvois 1
  * to 5, notice 2033-NOT-SD), 2033-B-SD (box 018), 2050-SD and 2051-SD
- * (notice 2032-NOT-SD), the boxes rounded and checked by form2033ABalanceSheet,
- * form2033BAccountingResult, form2050Assets and form2051Liabilities of
+ * (notice 2032-NOT-SD), the boxes rounded and checked by F2033_2025_2033_a.renvois, F2033_2026_2033_a.renvois,
+ * F2033_<millésime>_2033_b, F2050_<millésime>_2050 and F2050_<millésime>_2051 of
  * @kledg/law; renvois of the 2053-SD, their accounts from
- * form2053RenvoiAccounts and their checks from form2053Result.
+ * the accounts of the renvois of F2050_<millésime>_2053 and their checks from F2050_2025_2053.renvois, F2050_2026_2053.renvois, F2050_2025_2053.beneficeOuPerte.
  */
 
 import { describe, expect, it } from 'vitest'

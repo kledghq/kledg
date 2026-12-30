@@ -4,7 +4,7 @@
  * whole percents, days as yyyy-mm-dd.
  *
  * Until 2026-12-31, CGI ann. II art. 207
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046086720):
+ * (`Cgian2_207`):
  * - II: "une régularisation de la taxe initialement déduite est opérée
  *   chaque année pendant cinq ans, dont celle au cours de laquelle ils ont
  *   été acquis", by twentieths over twenty years for a building; each year
@@ -22,7 +22,7 @@
  *   transfer under CGI art. 257 bis (III, 4).
  *
  * From 2027-01-01, CIBS art. L223-24 to L223-26 and L231-31
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525109):
+ * (`Cibs_l223_25`):
  * each of the five calendar years from the first use (twenty for a
  * building) is allocated 20 % of the VAT (5 %), deductible in the
  * proportion of that year; the amount of a later year "est réputé être
@@ -55,33 +55,90 @@
  * whose definitive coefficient is the reference to record on the asset.
  */
 
-import {
-  annualVatRegularisation,
-  changeOfUseResidualTax,
-  changeOfUseYearDeduction,
-  globalVatRegularisation,
-  investmentGoodYearlyDeduction,
-  regularisationPeriod,
-  residualTaxOnExit as lawResidualTaxOnExit,
-  vatAccountsFor,
-  type ChangeOfUseEvent,
-  type Coefficients,
-  type InvestmentGoodExit,
-  type ResidualTaxTreatment,
-} from '@kledg/law'
+import * as Cgian2_207 from '@kledg/law/Cgian2_207'
+import * as Cibs_l223_24 from '@kledg/law/Cibs_l223_24'
+import * as Cibs_l223_25 from '@kledg/law/Cibs_l223_25'
+import * as Cibs_l223_26 from '@kledg/law/Cibs_l223_26'
+import * as Cibs_l223_27 from '@kledg/law/Cibs_l223_27'
+import * as Cibs_l223_28 from '@kledg/law/Cibs_l223_28'
+import * as Cibs_l223_29 from '@kledg/law/Cibs_l223_29'
+import * as Cibs_l223_31 from '@kledg/law/Cibs_l223_31'
+import * as Cibs_l223_32 from '@kledg/law/Cibs_l223_32'
+import * as Cibs_l223_33 from '@kledg/law/Cibs_l223_33'
+import * as Cibs_l223_34 from '@kledg/law/Cibs_l223_34'
+import * as Cibs_l223_35 from '@kledg/law/Cibs_l223_35'
+import * as Cibs_l223_36 from '@kledg/law/Cibs_l223_36'
+import * as Cibs_l223_37 from '@kledg/law/Cibs_l223_37'
+import * as Cibs_l223_38 from '@kledg/law/Cibs_l223_38'
+import * as Cibs_l223_39 from '@kledg/law/Cibs_l223_39'
+import * as Cibs_l223_40 from '@kledg/law/Cibs_l223_40'
+import * as Cibs_l223_41 from '@kledg/law/Cibs_l223_41'
+import * as Cibs_l223_42 from '@kledg/law/Cibs_l223_42'
+import * as Cibs_l226_5 from '@kledg/law/Cibs_l226_5'
+import * as Cibs_l231_31 from '@kledg/law/Cibs_l231_31'
+import { Decimal, UNIT, cents, date, int, integer, isoDate, money, textInForce, type Versioned } from '@kledg/law/valeurs'
 import { ValidationError } from '@/lib/accounting/errors'
 import { chartAccount, listedAccount } from '@/lib/accounting/pcg-labels'
+import { vatAccount } from '@/lib/invoices/law-accounts'
 import { deductibleAtPercent, deductionPercent } from './rules'
+import { percentCut, percentRate } from '@/lib/law/numbers'
+import { textSourceIn, type TextSource } from '@/lib/law/text-source'
+
+/** Coefficients of a good, in whole percents (each already rounded up, CGI ann. II art. 206, V, 2). */
+export interface Coefficients {
+  liabilityPercent: number
+  taxationPercent: number
+  admissionPercent: number
+}
+
+/** The reallocation of CIBS art. L223-35 that the residual tax reads. */
+type InvestmentGoodExit =
+  | { kind: 'sale'; rightToDeduct: boolean; buyerHoldsAsInvestmentGood?: boolean }
+  | { kind: 'no_longer_investment_good' }
+  | { kind: 'sector_transfer'; newUseStart?: string }
+  | { kind: 'deemed_supply'; newUseStart?: string }
+  | { kind: 'link_broken' }
 
 /**
- * The deduction period of an investment good from 2027 (CIBS art. L223-25,
- * @kledg/law `investmentGoodYearlyDeduction`): null when that rule does not
- * apply on `asOf`, the year being under CGI ann. II art. 207.
+ * What becomes of the residual tax: fully deductible now (CIBS art. L223-41),
+ * not deductible (art. L223-42), deductible within a new deduction period
+ * (art. L223-39, 1°), passed to the buyer (art. L223-39, 2° and L223-40),
+ * deductible under the rules of goods other than investment goods (art.
+ * L223-38).
+ */
+export type ResidualTaxTreatment = 'fully_deductible' | 'not_deductible' | 'new_period' | 'transferred_to_buyer' | 'as_other_goods'
+
+/** The change of use of CIBS art. L223-32 (1° and 2°) and L223-33 (first paragraph) that Kledg records. */
+export type ChangeOfUseEvent = 'start_deductible_use' | 'end_deductible_use' | 'exclusion_rules_change'
+
+type Source = TextSource
+
+/** A whole percent as a Catala decimal. */
+function share(percent: number): Decimal {
+  if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new RangeError(`A share must be a whole percent between 0 and 100, got ${percent}`)
+  return percentRate(percent)
+}
+/** A Catala share as a whole percent, rounded down. */
+
+
+/** A regularisation is the right found corrected by the amounts found before (CIBS art. L226-5); the asset is in use. */
+function regularisationOn(day: string, rightCents: number, beforeCents: number): number {
+  return cents(Cibs_l226_5.montantRegularisation({ dateAppreciationIn: date(day), bienUtiliseIn: true, droitDetermineIn: money(rightCents), montantsAnterieursIn: [money(beforeCents)] }).montant)
+}
+
+/**
+ * The deduction period of an investment good from 2027 (CIBS art. L223-24
+ * and L223-25): null when that rule does not apply on `asOf`, the year being
+ * under CGI ann. II art. 207.
  */
 function cibsPeriodOn(asOf: string, immovable: boolean, firstYear: number): { lastYear: number } | null {
-  const rule = investmentGoodYearlyDeduction({ asOf, vatCents: 0, immovable, firstYear, deductiblePercent: 100 })
-  return rule.applicable ? { lastYear: rule.lastYear } : null
+  if (!textInForce(Cibs_l223_25, asOf)) return null
+  const period = Cibs_l223_24.periodeDeduction({ dateAppreciationIn: date(asOf), anneeDebutIn: integer(firstYear, 'firstYear'), immeubleIn: immovable, anneeIn: integer(yearOf(asOf)) })
+  return { lastYear: int(period.derniereAnnee) }
 }
+
+/** The nature of the asset under CGI ann. II art. 207, II, 1. */
+const natureOf = (immovable: boolean) => (immovable ? Cgian2_207.NatureBien.Immeuble(UNIT) : Cgian2_207.NatureBien.BienMeuble(UNIT))
 
 export type FixedAssetVatRegime = 'cgi-ann2-207' | 'cibs-l223-25'
 
@@ -106,7 +163,7 @@ export interface VatFollowedAsset {
 
 /** Whether the rules of the investment goods of the CIBS (art. L223-24 and following) apply on `asOf`, from @kledg/law: true from 2027-01-01. */
 export function cibsInvestmentGoodsOn(asOf: string): boolean {
-  return investmentGoodYearlyDeduction({ asOf, vatCents: 0, immovable: false, firstYear: Number(asOf.slice(0, 4)), deductiblePercent: 100 }).applicable
+  return textInForce(Cibs_l223_25, asOf) !== null
 }
 
 /** Land and buildings (211 to 214): "immeubles immobilisés", twentieths over twenty years. */
@@ -128,9 +185,8 @@ export function regularisationYears(asset: VatFollowedAsset, year: number): { re
     const firstYear = yearOf(asset.inServiceDate)
     return { regime: 'cibs-l223-25', firstYear, lastYear: cibs.lastYear, years: cibs.lastYear - firstYear + 1 }
   }
-  const period = regularisationPeriod({ asOf: `${year}-12-31`, asset: immovable ? 'immovable' : 'movable' })
-  if (!period.applicable) throw new ValidationError(`Kledg ne connaît pas la période de régularisation de la TVA des immobilisations de ${year} (CGI, ann. II, art. 207).`)
-  const years = period.years
+  if (!textInForce(Cgian2_207, `${year}-12-31`)) throw new ValidationError(`Kledg ne connaît pas la période de régularisation de la TVA des immobilisations de ${year} (CGI, ann. II, art. 207).`)
+  const years = int(Cgian2_207.periodeRegularisation({ dateAppreciationIn: date(`${year}-12-31`), natureIn: natureOf(immovable) }).duree)
   const firstYear = yearOf(asset.acquisitionDate)
   return { regime: 'cgi-ann2-207', firstYear, lastYear: firstYear + years - 1, years }
 }
@@ -182,19 +238,21 @@ export function yearlyVatRegularisation(
     const takingIntoAccountYear = changeYear + 1
     const takingPercent = year === takingIntoAccountYear ? yearDeductionPercent : takingIntoAccountDeductionPercent
     if (takingPercent === null || takingPercent === undefined) return null
-    const rule = changeOfUseYearDeduction({
-      asOf: asset.changeOfUseDate,
-      vatCents: asset.initialVatCents,
-      immovable,
-      firstYear,
-      year,
-      takingIntoAccountYearPercent: takingPercent,
-      deductiblePercent: yearDeductionPercent,
+    const changeDay = asset.changeOfUseDate
+    if (!textInForce(Cibs_l223_34, changeDay) || !textInForce(Cibs_l223_25, yearEnd)) return null
+    const rule = Cibs_l223_34.taxeDeductibleAnneeRestante({
+      dateAppreciationIn: date(changeDay),
+      taxeIn: money(asset.initialVatCents, 'initialVatCents'),
+      immeubleIn: immovable,
+      anneeDebutIn: integer(firstYear, 'firstYear'),
+      anneeIn: integer(year, 'year'),
+      proportionAnneeDePriseEnCompteIn: share(takingPercent),
+      proportionAnneeIn: share(yearDeductionPercent),
     })
-    if (!rule.applicable || !rule.remainingYear) return null
-    const allocated = investmentGoodYearlyDeduction({ asOf: yearEnd, vatCents: asset.initialVatCents, immovable, firstYear, deductiblePercent: 100 })
-    if (!allocated.applicable) return null
-    const regularisationCents = rule.deductibleCents - deductibleAtPercent(yearEnd, allocated.allocatedCents, referenceDeductionPercent)
+    if (!rule.anneeRestante) return null
+    const allocatedCents = cents(Cibs_l223_25.taxeDeductibleAnnee({ dateAppreciationIn: date(yearEnd), taxeIn: money(asset.initialVatCents), immeubleIn: immovable, proportionDeductibleIn: share(100) }).montantImpute)
+    const deductibleCents = cents(rule.taxeDeductible)
+    const regularisationCents = deductibleCents - deductibleAtPercent(yearEnd, allocatedCents, referenceDeductionPercent)
     return {
       regime,
       firstYear,
@@ -203,48 +261,67 @@ export function yearlyVatRegularisation(
       yearDeductionPercent,
       due: regularisationCents !== 0,
       regularisationCents,
-      deductibleCents: rule.deductibleCents,
+      deductibleCents,
       deadline: null,
-      sources: rule.sources,
+      sources: [
+        ...textSourceIn('CIBS, art. L223-34', Cibs_l223_34, changeDay),
+        ...textSourceIn('CIBS, art. L223-25', Cibs_l223_25, changeDay),
+        ...textSourceIn('CIBS, art. L223-26', Cibs_l223_26, changeDay),
+        ...textSourceIn('CIBS, art. L223-31', Cibs_l223_31, changeDay),
+      ],
     }
   }
   if (regime === 'cibs-l223-25') {
-    const rule = investmentGoodYearlyDeduction({
-      asOf: `${year}-12-31`,
-      vatCents: asset.initialVatCents,
-      immovable,
-      firstYear,
-      deductiblePercent: yearDeductionPercent,
-      firstYearDeductiblePercent: referenceDeductionPercent,
-    })
-    if (!rule.applicable || !rule.inPeriod) return null
-    const regularisationCents = rule.deemedIdentical ? 0 : rule.deductibleCents - deductibleAtPercent(yearEnd, rule.allocatedCents, referenceDeductionPercent)
+    // The share of the first year is kept when the gap is 10 points or less (art. L223-26), the year's VAT being 20 % (5 %) of it (art. L223-25)
+    const asOf = date(yearEnd)
+    const period = Cibs_l223_24.periodeDeduction({ dateAppreciationIn: asOf, anneeDebutIn: integer(firstYear, 'firstYear'), immeubleIn: immovable, anneeIn: integer(year) })
+    if (!period.dansLaPeriode) return null
+    const kept = Cibs_l223_26.proportionRetenue({ dateAppreciationIn: asOf, proportionPremiereAnneeIn: share(referenceDeductionPercent), proportionAnneeIn: share(yearDeductionPercent), anneeDePriseEnCompteIn: false })
+    const rule = Cibs_l223_25.taxeDeductibleAnnee({ dateAppreciationIn: asOf, taxeIn: money(asset.initialVatCents, 'initialVatCents'), immeubleIn: immovable, proportionDeductibleIn: kept.proportionRetenue })
+    const deductibleCents = cents(rule.taxeDeductible)
+    const regularisationCents = kept.reputeeIdentique ? 0 : deductibleCents - deductibleAtPercent(yearEnd, cents(rule.montantImpute), referenceDeductionPercent)
     return {
       regime,
       firstYear,
-      lastYear: rule.lastYear,
+      lastYear: int(period.derniereAnnee),
       referenceDeductionPercent,
       yearDeductionPercent,
       due: regularisationCents !== 0,
       regularisationCents,
-      deductibleCents: rule.deductibleCents,
+      deductibleCents,
       deadline: null,
-      sources: rule.sources,
+      sources: [
+        ...textSourceIn('CIBS, art. L223-24', Cibs_l223_24, yearEnd),
+        ...textSourceIn('CIBS, art. L223-25', Cibs_l223_25, yearEnd),
+        ...textSourceIn('CIBS, art. L223-26', Cibs_l223_26, yearEnd),
+        ...(immovable ? textSourceIn('CIBS, art. L231-31', Cibs_l231_31, yearEnd) : []),
+      ],
     }
   }
-  const rule = annualVatRegularisation({ asOf: `${year}-12-31`, asset: immovable ? 'immovable' : 'movable', initialVatCents: asset.initialVatCents, year: ofYear, reference })
-  if (!rule.applicable) return null
+  if (!textInForce(Cgian2_207, yearEnd)) return null
+  const rule = Cgian2_207.regularisationAnnuelle({
+    dateAppreciationIn: date(yearEnd),
+    natureIn: natureOf(immovable),
+    taxeInitialeIn: money(asset.initialVatCents, 'initialVatCents'),
+    assujettissementAnneeIn: share(ofYear.liabilityPercent),
+    taxationAnneeIn: share(ofYear.taxationPercent),
+    admissionAnneeIn: share(ofYear.admissionPercent),
+    assujettissementReferenceIn: share(reference.liabilityPercent),
+    taxationReferenceIn: share(reference.taxationPercent),
+    admissionReferenceIn: share(reference.admissionPercent),
+    membreAssujettiUniqueAvecOptionIn: false,
+  })
   return {
     regime,
     firstYear,
     lastYear,
-    referenceDeductionPercent: rule.referenceDeductionPercent,
-    yearDeductionPercent: rule.yearDeductionPercent,
-    due: rule.due,
-    regularisationCents: rule.due ? rule.regularisationCents : 0,
+    referenceDeductionPercent: percentCut(rule.coefficientReference),
+    yearDeductionPercent: percentCut(rule.coefficientAnnee),
+    due: rule.regularisationDue,
+    regularisationCents: rule.regularisationDue ? cents(rule.regularisation) : 0,
     deductibleCents: null,
-    deadline: rule.deadline,
-    sources: rule.sources,
+    deadline: isoDate(rule.dateLimite),
+    sources: textSourceIn('CGI, ann. II, art. 207, II', Cgian2_207, yearEnd),
   }
 }
 
@@ -265,7 +342,7 @@ export interface DisposalVatRegularisation {
  * The global regularisation of art. 207, III for an exit on `disposalDate`
  * (until 2026-12-31). Null when the exit is from 2027 (CIBS, not computed),
  * the VAT borne is unknown, or the period is over. `exempted`: a transfer of
- * a universality of CGI art. 257 bis (vatBusinessTransfer of @kledg/law), for
+ * a universality of CGI art. 257 bis (Cibs_l211_108.transmissionActivite, Cgi_257_bis.transmissionUniversalite of @kledg/law), for
  * which art. 207, III, 4 makes no regularisation.
  */
 export function disposalVatRegularisation(asset: VatFollowedAsset, disposalDate: string, event: DisposalVatEvent, exempted = false): DisposalVatRegularisation | null {
@@ -273,17 +350,26 @@ export function disposalVatRegularisation(asset: VatFollowedAsset, disposalDate:
   const { regime, firstYear, lastYear } = regularisationYears(asset, yearOf(disposalDate))
   if (regime === 'cibs-l223-25') return null
   if (yearOf(disposalDate) >= lastYear) return null
-  const rule = globalVatRegularisation({
-    asOf: disposalDate,
-    asset: isImmovableAccount(asset.assetAccountCode) ? 'immovable' : 'movable',
-    initialVatCents: asset.initialVatCents,
-    firstYear,
-    event: { kind: event },
-    reference: referenceCoefficients(asset),
-    exempted,
+  if (!textInForce(Cgian2_207, disposalDate)) return null
+  const E = Cgian2_207.Evenement
+  const rule = globalRegularisation(asset, disposalDate, firstYear, event === 'sale_with_vat' ? E.CessionSoumise(UNIT) : event === 'sale_without_vat' ? E.CessionNonSoumise(UNIT) : E.CessationOperationsImposables(UNIT), exempted)
+  return { event, remainingYears: int(rule.anneesRestantes), regularisationCents: cents(rule.regularisation), certificateVatCents: cents(rule.taxeAttestation), sources: textSourceIn('CGI, ann. II, art. 207, III', Cgian2_207, disposalDate) }
+}
+
+/** The global regularisation of CGI ann. II art. 207, III for an event on `day`, the text being in force then. */
+function globalRegularisation(asset: VatFollowedAsset, day: string, firstYear: number, event: Cgian2_207.Evenement, exempted: boolean) {
+  const reference = referenceCoefficients(asset)
+  return Cgian2_207.regularisationGlobale({
+    dateAppreciationIn: date(day),
+    natureIn: natureOf(isImmovableAccount(asset.assetAccountCode)),
+    taxeInitialeIn: money(asset.initialVatCents, 'initialVatCents'),
+    anneeDebutIn: integer(firstYear, 'firstYear'),
+    evenementIn: event,
+    assujettissementReferenceIn: share(reference.liabilityPercent),
+    taxationReferenceIn: share(reference.taxationPercent),
+    admissionReferenceIn: share(reference.admissionPercent),
+    dispenseIn: exempted,
   })
-  if (!rule.applicable) return null
-  return { event, remainingYears: rule.remainingYears, regularisationCents: rule.regularisationCents, certificateVatCents: rule.certificateVatCents, sources: rule.sources }
 }
 
 /**
@@ -314,27 +400,21 @@ export interface ChangeOfUseVatRegularisation {
  * L223-34: no global regularisation, each year left is computed with the
  * new use), when the VAT borne is unknown, or the period is over.
  */
-export function changeOfUseVatRegularisation(asset: VatFollowedAsset, date: string, kind: ChangeOfUseKind, newPercent: number): ChangeOfUseVatRegularisation | null {
-  if (cibsInvestmentGoodsOn(date) || asset.initialVatCents <= 0) return null
-  const { firstYear, lastYear } = regularisationYears(asset, yearOf(date))
-  if (yearOf(date) < firstYear || yearOf(date) >= lastYear) return null
+export function changeOfUseVatRegularisation(asset: VatFollowedAsset, day: string, kind: ChangeOfUseKind, newPercent: number): ChangeOfUseVatRegularisation | null {
+  if (cibsInvestmentGoodsOn(day) || asset.initialVatCents <= 0) return null
+  const { firstYear, lastYear } = regularisationYears(asset, yearOf(day))
+  if (yearOf(day) < firstYear || yearOf(day) >= lastYear) return null
   const reference = referenceCoefficients(asset)
-  const rule = globalVatRegularisation({
-    asOf: date,
-    asset: isImmovableAccount(asset.assetAccountCode) ? 'immovable' : 'movable',
-    initialVatCents: asset.initialVatCents,
-    firstYear,
-    event: { kind, newPercent },
-    reference,
-  })
-  if (!rule.applicable) return null
+  if (!textInForce(Cgian2_207, day)) return null
+  const E = Cgian2_207.Evenement
+  const rule = globalRegularisation(asset, day, firstYear, kind === 'admission_change' ? E.ModificationAdmission(share(newPercent)) : E.ModificationTaxation(share(newPercent)), false)
   return {
     kind,
     previousPercent: kind === 'admission_change' ? reference.admissionPercent : reference.taxationPercent,
     newPercent,
-    remainingYears: rule.remainingYears,
-    regularisationCents: rule.regularisationCents,
-    sources: rule.sources,
+    remainingYears: int(rule.anneesRestantes),
+    regularisationCents: cents(rule.regularisation),
+    sources: textSourceIn('CGI, ann. II, art. 207, III', Cgian2_207, day),
   }
 }
 
@@ -381,8 +461,8 @@ const lawExit = (exit: ExitReallocation | { kind: 'sector_transfer' | 'deemed_su
 /**
  * The residual tax of a reallocation from 2027-01-01, a "réaffectation" of
  * CIBS art. L223-35 that ends the deduction period at the end of its year
- * (art. L223-37), from @kledg/law `residualTaxOnExit` (art. L223-27 to
- * L223-29, L223-35 to L223-42). Null before 2027, when the VAT borne is
+ * (art. L223-37), from the modules of art. L223-27 to L223-29 and
+ * L223-35 to L223-42 of @kledg/law. Null before 2027, when the VAT borne is
  * unknown, or out of scope (exit in the last calendar year of the period,
  * art. L223-27).
  *
@@ -392,30 +472,80 @@ const lawExit = (exit: ExitReallocation | { kind: 'sector_transfer' | 'deemed_su
  * antérieurement"). Reading kept: the acquisition deducted each year's
  * share at the reference proportion recorded on the asset.
  */
-export function residualTaxOnExit(asset: VatFollowedAsset, date: string, exit: ExitReallocation | { kind: 'sector_transfer' | 'deemed_supply'; newUseStart?: string }): ResidualTaxOnExit | null {
-  if (asset.initialVatCents <= 0) return null
+export function residualTaxOnExit(asset: VatFollowedAsset, day: string, exit: ExitReallocation | { kind: 'sector_transfer' | 'deemed_supply'; newUseStart?: string }): ResidualTaxOnExit | null {
+  if (asset.initialVatCents <= 0 || !textInForce(Cibs_l223_29, day)) return null
   const reference = referenceCoefficients(asset)
-  const referenceDeductionPercent = deductionPercent(date, reference.liabilityPercent, reference.taxationPercent, reference.admissionPercent)
-  const law = lawResidualTaxOnExit({
-    asOf: date,
-    vatCents: asset.initialVatCents,
-    immovable: isImmovableAccount(asset.assetAccountCode),
-    firstYear: yearOf(asset.inServiceDate),
-    exit: lawExit(exit),
-    previousDeductiblePercent: referenceDeductionPercent,
+  const referenceDeductionPercent = deductionPercent(day, reference.liabilityPercent, reference.taxationPercent, reference.admissionPercent)
+  const good = lawExit(exit)
+  const asOf = date(day)
+  const immovable = isImmovableAccount(asset.assetAccountCode)
+  const vat = money(asset.initialVatCents, 'initialVatCents')
+  const E = Cibs_l223_35.Evenement
+  const event = { sale: E.TransmissionOnereuse, no_longer_investment_good: E.PerteQualification, sector_transfer: E.TransfertEntreSecteurs, deemed_supply: E.OperationAssimilee, link_broken: E.RuptureDuLien }[good.kind](UNIT)
+  const sale = good.kind === 'sale' ? good : null
+  const rightToDeduct = sale?.rightToDeduct ?? false
+  const buyerHolds = sale?.buyerHoldsAsInvestmentGood ?? false
+  const newUseStart = (good.kind === 'sector_transfer' || good.kind === 'deemed_supply') && good.newUseStart ? date(good.newUseStart) : asOf
+
+  const r = Cibs_l223_29.taxeResiduelle({ dateAppreciationIn: asOf, taxeIn: vat, immeubleIn: immovable, anneeDebutIn: integer(yearOf(asset.inServiceDate), 'firstYear') })
+  if (!r.dansLeChamp) return null
+  // What becomes of the residual tax, article by article of the paragraph (art. L223-38 to L223-42); Kledg records no first use by the buyer (art. L223-40).
+  const law = Cibs_l223_42.traitementDeLaTaxeResiduelle({
+    dateAppreciationIn: asOf,
+    evenementIn: event,
+    operationOuvrantDroitADeductionIn: rightToDeduct,
+    destinataireBienDInvestissementIn: buyerHolds,
+    debutNouvelleUtilisationIn: newUseStart,
+    taxeResiduelleIn: r.taxeResiduelle,
+    immeubleIn: immovable,
+    anneeDebutUtilisationParLeDestinataireIn: integer(0),
+    perteQualificationAvantUtilisationIn: false,
   })
-  if (!law.applicable || !law.inScope) return null
+  const TREATMENT: Record<Cibs_l223_42.Traitement['tag'], ResidualTaxTreatment | null> = {
+    AucunTraitement: null,
+    IntegralementDeductible: 'fully_deductible',
+    TransfereeAuDestinataire: 'transferred_to_buyer',
+    NouvellePeriodeDeDeduction: 'new_period',
+    CommeLesAutresBiens: 'as_other_goods',
+    NonDeductible: 'not_deductible',
+  }
+  const treatment = TREATMENT[law.traitement.tag]
+  if (treatment === null) throw new Error('CIBS art. L223-42: the reallocation falls under no article')
+  const deductibleCents = treatment === 'fully_deductible' ? cents(law.taxeIntegralementDeductible) : treatment === 'not_deductible' || treatment === 'transferred_to_buyer' ? 0 : null
+  // The buyer's share (art. L223-40)
+  const transferredCents = treatment === 'transferred_to_buyer' ? cents(law.taxeTransferee) : 0
+  const remainingYears = int(r.anneesRestantes)
+  const alreadyDeductedCents = cents(Cibs_l223_25.taxeDeductibleAnnee({ dateAppreciationIn: asOf, taxeIn: vat, immeubleIn: immovable, proportionDeductibleIn: share(referenceDeductionPercent) }).taxeDeductible) * remainingYears
+
+  const at = (label: string, module: Versioned<string>) => textSourceIn(label, module, day)
+  const treatmentSources: Record<ResidualTaxTreatment, Source[]> = {
+    fully_deductible: at('CIBS, art. L223-41', Cibs_l223_41),
+    not_deductible: at('CIBS, art. L223-42', Cibs_l223_42),
+    new_period: at('CIBS, art. L223-39', Cibs_l223_39),
+    transferred_to_buyer: [...at('CIBS, art. L223-39', Cibs_l223_39), ...at('CIBS, art. L223-40', Cibs_l223_40)],
+    as_other_goods: at('CIBS, art. L223-38', Cibs_l223_38),
+  }
   return {
     reallocation: exit.kind as ExitReallocation['kind'],
-    treatment: law.treatment,
-    remainingYears: law.remainingYears,
-    residualCents: law.residualCents,
-    deductibleCents: law.deductibleCents,
-    alreadyDeductedCents: law.previousDeductibleCents ?? 0,
-    regularisationCents: law.regularisationCents,
-    transferredCents: law.transferredCents,
-    newPeriodFirstYear: law.newPeriodFirstYear,
-    sources: law.sources,
+    treatment,
+    remainingYears,
+    residualCents: cents(r.taxeResiduelle),
+    deductibleCents,
+    alreadyDeductedCents,
+    regularisationCents: deductibleCents === null ? null : regularisationOn(day, deductibleCents, alreadyDeductedCents),
+    transferredCents,
+    newPeriodFirstYear: treatment === 'new_period' ? int(law.premiereAnneeNouvellePeriode) : null,
+    sources: [
+      ...at('CIBS, art. L223-27', Cibs_l223_27),
+      ...at('CIBS, art. L223-28', Cibs_l223_28),
+      ...at('CIBS, art. L223-29', Cibs_l223_29),
+      ...at('CIBS, art. L223-25', Cibs_l223_25),
+      ...at('CIBS, art. L223-35', Cibs_l223_35),
+      ...(good.kind === 'sector_transfer' ? at('CIBS, art. L223-36', Cibs_l223_36) : []),
+      ...at('CIBS, art. L223-37', Cibs_l223_37),
+      ...treatmentSources[treatment],
+      ...(deductibleCents !== null ? at('CIBS, art. L226-5', Cibs_l226_5) : []),
+    ],
   }
 }
 
@@ -435,7 +565,7 @@ export interface CibsChangeOfUse {
 
 /**
  * The regularisation of a change of use on `date`, from 2027 (CIBS art.
- * L223-32 to L223-34, @kledg/law `changeOfUseResidualTax`): the residual
+ * L223-32 to L223-34, the modules of @kledg/law): the residual
  * tax deductible at the new share of deductible VAT, less what was deducted
  * of it at the reference share. A new coefficient d'admission is a change
  * of the rules excluding the right to deduct (art. L223-33, first
@@ -445,33 +575,47 @@ export interface CibsChangeOfUse {
  * share does not change, or the change is out of scope (last year of the
  * period, art. L223-27).
  */
-export function cibsChangeOfUseRegularisation(asset: VatFollowedAsset, date: string, kind: ChangeOfUseKind, newPercent: number): CibsChangeOfUse | null {
-  if (!cibsInvestmentGoodsOn(date) || asset.initialVatCents <= 0) return null
+export function cibsChangeOfUseRegularisation(asset: VatFollowedAsset, day: string, kind: ChangeOfUseKind, newPercent: number): CibsChangeOfUse | null {
+  if (!cibsInvestmentGoodsOn(day) || asset.initialVatCents <= 0 || !textInForce(Cibs_l223_34, day)) return null
   const reference = referenceCoefficients(asset)
   const after = kind === 'admission_change' ? { ...reference, admissionPercent: newPercent } : { ...reference, taxationPercent: newPercent }
-  const previousDeductionPercent = deductionPercent(date, reference.liabilityPercent, reference.taxationPercent, reference.admissionPercent)
-  const newDeductionPercent = deductionPercent(date, after.liabilityPercent, after.taxationPercent, after.admissionPercent)
+  const previousDeductionPercent = deductionPercent(day, reference.liabilityPercent, reference.taxationPercent, reference.admissionPercent)
+  const newDeductionPercent = deductionPercent(day, after.liabilityPercent, after.taxationPercent, after.admissionPercent)
   const event: ChangeOfUseEvent = kind === 'admission_change' ? 'exclusion_rules_change' : newPercent > reference.taxationPercent ? 'start_deductible_use' : 'end_deductible_use'
   if (kind === 'taxation_change' && newPercent === reference.taxationPercent) return null
-  const law = changeOfUseResidualTax({
-    asOf: date,
-    vatCents: asset.initialVatCents,
-    immovable: isImmovableAccount(asset.assetAccountCode),
-    firstYear: yearOf(asset.inServiceDate),
-    event,
-    newDeductiblePercent: newDeductionPercent,
-    previousDeductiblePercent: previousDeductionPercent,
+  const asOf = date(day)
+  const assimilated = Cibs_l223_33.evenementAssimile({ dateAppreciationIn: asOf, evolutionDesExclusionsIn: event === 'exclusion_rules_change', debutOuFinDeRegimeParticulierIn: false })
+  const U = Cibs_l223_32.Evenement
+  const use = Cibs_l223_32.modificationUtilisation({
+    dateAppreciationIn: asOf,
+    evenementIn: event === 'start_deductible_use' ? U.DebutUtilisationOuvrantDroit(UNIT) : event === 'end_deductible_use' ? U.FinUtilisationOuvrantDroit(UNIT) : assimilated.assimile ? U.EvenementAssimile(UNIT) : U.AutreEvenement(UNIT),
+    ruptureDuLienIn: false,
   })
-  if (!law.applicable || !law.inScope) return null
+  if (!use.modification) throw new Error(`CIBS art. L223-32: ${event} is not a change of use`)
+  const base = { dateAppreciationIn: asOf, taxeIn: money(asset.initialVatCents, 'initialVatCents'), immeubleIn: isImmovableAccount(asset.assetAccountCode), anneeDebutIn: integer(yearOf(asset.inServiceDate), 'firstYear') }
+  const r = Cibs_l223_34.taxeResiduelleDeductible({ ...base, proportionNouvelleIn: share(newDeductionPercent) })
+  if (!r.dansLeChamp) return null
+  const before = Cibs_l223_34.taxeResiduelleDeductible({ ...base, proportionNouvelleIn: share(previousDeductionPercent) })
+  const deductibleCents = cents(r.taxeResiduelleDeductible)
+  const at = (label: string, module: Versioned<string>) => textSourceIn(label, module, day)
   return {
     event,
     previousDeductionPercent,
     newDeductionPercent,
-    remainingYears: law.remainingYears,
-    residualCents: law.residualCents,
-    deductibleCents: law.deductibleCents,
-    regularisationCents: law.regularisationCents ?? 0,
-    sources: law.sources,
+    remainingYears: int(r.anneesRestantes),
+    residualCents: cents(r.taxeResiduelle),
+    deductibleCents,
+    regularisationCents: regularisationOn(day, deductibleCents, cents(before.taxeResiduelleDeductible)),
+    sources: [
+      ...at('CIBS, art. L223-27', Cibs_l223_27),
+      ...at('CIBS, art. L223-28', Cibs_l223_28),
+      ...at('CIBS, art. L223-29', Cibs_l223_29),
+      ...at('CIBS, art. L223-25', Cibs_l223_25),
+      ...at('CIBS, art. L223-32', Cibs_l223_32),
+      ...(event === 'exclusion_rules_change' ? at('CIBS, art. L223-33', Cibs_l223_33) : []),
+      ...at('CIBS, art. L223-34', Cibs_l223_34),
+      ...at('CIBS, art. L226-5', Cibs_l226_5),
+    ],
   }
 }
 
@@ -488,16 +632,15 @@ export function cibsChangeOfUseRegularisation(asset: VatFollowedAsset, date: str
  * deduction, corrected by the regularisations of art. 207).
  */
 export const FIXED_ASSET_VAT_ACCOUNTS = {
-  vat: chartAccount(vatSubdivision('deductibleFixedAssets')),
+  vat: chartAccount(vatSubdivision('DeductibleSurImmobilisations')),
   income: listedAccount('758'),
   charge: listedAccount('6352'),
 } as const
 
-/** The subdivision of the list that `vatAccountsFor` names (PCG art. 1214-44 and art. 1121-1); throws when there is none (a bug). */
-function vatSubdivision(kind: 'deductibleFixedAssets'): { number: string; label: string } {
-  const { subdivision } = vatAccountsFor(kind)
-  if (!subdivision) throw new Error(`PCG art. 1214-44 names no subdivision for ${kind}`)
-  return subdivision
+/** The subdivision of the list `Pcg_1214_44.compteDeTaxe` names (PCG art. 1214-44 and art. 1121-1, `vatAccount`); throws when there is none (a bug). */
+function vatSubdivision(taxe: 'DeductibleSurImmobilisations'): { number: string; label: string } {
+  const { root, label } = vatAccount(taxe)
+  return { number: root, label }
 }
 
 export interface VatRegularisationLine {

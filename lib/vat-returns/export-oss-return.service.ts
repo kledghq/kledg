@@ -37,7 +37,7 @@ export function ossReturnCsv(oss: OssReturn, companyName: string): string {
   const rows: Array<Array<string | number | null>> = [
     ['Société', companyName],
     ['Déclaration', `Guichet unique OSS (régime de l’Union), ${quarterLabel(oss.period)}, du ${oss.start} au ${oss.end}`],
-    ['Échéance (dépôt et paiement)', oss.dueDate],
+    ...(oss.paymentDueDate === oss.dueDate ? [['Échéance (dépôt et paiement)', oss.dueDate]] : [['Échéance (dépôt)', oss.dueDate], ['Échéance (paiement)', oss.paymentDueDate]]),
     ['Factures comptées', oss.invoices],
     ['Paiements sans facture comptés', oss.payments],
     ['Pièces en attente, non comptées', oss.waiting.length],
@@ -48,7 +48,7 @@ export function ossReturnCsv(oss: OssReturn, companyName: string): string {
   ]
   if (oss.corrections.length > 0) {
     rows.push([], ['Corrections des trimestres précédents'], ['Code État membre', 'État membre de consommation', 'Trimestre corrigé', 'TVA (€)', 'Dernier jour pour corriger'])
-    for (const c of oss.corrections) rows.push([c.country, countryName(c.country), c.period ?? 'À préciser (vente d’origine inconnue)', amount(c.vatCents), c.lastDay ?? ''])
+    for (const c of oss.corrections) rows.push([c.country, countryName(c.country), c.period ? `${c.period}${c.byAmendment ? ' (à corriger en modifiant sa déclaration, hors total)' : ''}` : 'À préciser (vente d’origine inconnue)', amount(c.vatCents), c.lastDay ?? ''])
   }
   rows.push([], ['Totaux par État membre'], ['Code État membre', 'État membre de consommation', 'Base imposable (€)', 'TVA du trimestre (€)', 'Corrections (€)', 'Solde (€)'])
   for (const c of oss.countries) rows.push([c.country, countryName(c.country), amount(c.baseCents), amount(c.vatCents), amount(c.correctionVatCents), amount(c.balanceVatCents)])

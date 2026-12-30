@@ -67,7 +67,7 @@ describe('frame C', () => {
 })
 
 describe('lines of frame C', () => {
-  it('lists the lines the form prints, in its order (TRAINING_REPORT_C_LINES of @kledg/law), then revenue outside training', () => {
+  it('lists the lines the form prints, in its order (TRAINING_REPORT_C_LINES), then revenue outside training', () => {
     expect(TRAINING_ORIGINS.map((o) => o.line)).toEqual(['1', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', '3', '4', '5', '6', '7', '8', '9', '10', '11', ''])
     expect(TRAINING_ORIGINS.find((o) => o.code === 'c2a')?.label).toBe('Organismes gestionnaires des fonds de la formation, dans le cadre des contrats d’apprentissage')
     expect(TRAINING_ORIGINS.find((o) => o.code === 'c5')?.label).toBe('Pouvoirs publics pour la formation de publics spécifiques\u00a0: État')
@@ -75,7 +75,7 @@ describe('lines of frame C', () => {
 })
 
 describe('frame D', () => {
-  it('takes the accounts of its « dont » lines from trainingReportFrameDAccounts (notice 50199#17)', () => {
+  it('takes the accounts of its « dont » lines from comptesDuCadreD (notice 50199#17)', () => {
     expect(frameDAccounts(M)).toEqual({ trainerSalaries: ['6411'], trainingPurchases: ['604'], trainingFees: ['6226'] })
   })
 
@@ -116,7 +116,7 @@ describe('pedagogical frames and checks of the notice', () => {
     expect(checks[2]).toMatch(/F-2/)
   })
 
-  it('keeps the five main specialities by hours, then trainees, then code, and adds up the rest (trainingReportFrameF)', () => {
+  it('keeps the five main specialities by hours, then trainees, then code, and adds up the rest (cadreF)', () => {
     const s = (code: string, count: number, hours: number) => ({ code, label: `Spécialité ${code}`, count, hours })
     const data = parseTrainingReportData({
       trainees: { employees: { count: 21, hours: 9_000_100 } },
@@ -153,7 +153,7 @@ describe('pedagogical frames and checks of the notice', () => {
     expect(trainingReportChecks(frames, frameC([], 0, M), 0)).toEqual([expect.stringMatching(/détaillez-les une par code NSF/)])
   })
 
-  it('fills frames E and G from what was entered (trainingReportFrameE, trainingReportFrameG)', () => {
+  it('fills frames E and G from what was entered (cadreE, cadreG)', () => {
     const frames = pedagogicalFrames(parseTrainingReportData({ trainers: { internal: { count: 2, hours: 300 }, external: { count: 1, hours: 40 } }, entrusted: { count: 5, hours: 35 } }), M)
     expect(frames.trainers).toEqual({ internal: { count: 2, hours: 300 }, external: { count: 1, hours: 40 } })
     expect(frames.entrusted).toEqual({ count: 5, hours: 35 })
@@ -174,7 +174,7 @@ describe('pedagogical frames and checks of the notice', () => {
     expect(trainingReportChecks(entrusted, frameC([], 0, M), 0)).toEqual([expect.stringMatching(/cadre G sans produits à la ligne 10/)])
   })
 
-  it('keeps F-2 within F-1 in hours too (trainingReportFrameF)', () => {
+  it('keeps F-2 within F-1 in hours too (cadreF)', () => {
     const frames = pedagogicalFrames(parseTrainingReportData({ trainees: { employees: { count: 10, hours: 70 } }, subcontracted: { count: 4, hours: 80 }, objectives: { other: { count: 10, hours: 70 } }, specialities: [{ code: '314', label: 'Comptabilité', count: 10, hours: 70 }] }), M)
     expect(frames.subcontractedWithinTotal1).toBe(false)
     expect(trainingReportChecks(frames, frameC([], 0, M), 0)).toEqual([expect.stringMatching(/F-2.*en nombre et en heures/)])

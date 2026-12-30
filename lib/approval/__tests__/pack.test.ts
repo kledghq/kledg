@@ -672,7 +672,7 @@ describe('filing checklist (L232-22, L232-23)', () => {
   })
 
   it('says when filing the signed accounts is worth approval (EURL, SASU)', () => {
-    // Jeanne Martin, the associé unique of the register, is the only dirigeant written: filingWorthApproval of @kledg/law says yes
+    // Jeanne Martin, the associé unique of the register, is the only dirigeant written: Ccom_l223_31.depotVautApprobation, Ccom_l227_9.depotVautApprobation of @kledg/law says yes
     expect(buildApprovalPack(contextFor('EURL'), complete()).publication.notes.join(' ')).toMatch(/Jeanne Martin, associé unique, est le seul gérant\u00a0: le dépôt au greffe .* vaut approbation/)
     // L232-23 I: no filing of the management report, except listed companies and those under L232-6-3 or L233-28-4
     expect(buildApprovalPack(contextFor('SARL'), complete()).publication.notes.join(' ')).toContain("soumise à la publication d'informations en matière de durabilité (C. com. art. L. 232-6-3 ou L. 233-28-4)")

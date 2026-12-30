@@ -16,7 +16,9 @@
  * Every query is scoped by the company.
  */
 
-import { franchiseOperationExemption } from '@kledg/law'
+import * as Cgi_293_e from '@kledg/law/Cgi_293_e'
+import * as Cibs_l233_21 from '@kledg/law/Cibs_l233_21'
+import { UNIT, date, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { calendarDayOf } from '@/lib/utils/date'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
@@ -47,13 +49,13 @@ interface CompanyVat {
 /**
  * A company under the franchise deducts no VAT. From 2027 its operations are
  * an "exonération dérogatoire" that opens no right to deduct (CIBS art.
- * L233-21, @kledg/law `franchiseOperationExemption`); before, CGI art. 293
- * E has no rule in @kledg/law.
+ * L233-21, @kledg/law `Cibs_l233_21.operationFranchisee`); before, CGI art.
+ * 293 E, I (`Cgi_293_e.consequencesFranchise`, from 1999-03-31).
  */
 function franchiseDeductsNothing(day: string): boolean {
-  const law = franchiseOperationExemption({ asOf: day, underFrenchFranchise: true })
-  if (law.applicable) return law.derogatoryExemption
-  // LAW-MISSING: no deduction under the franchise before 2027, CGI art. 293 E, I ("ne peuvent opérer aucune déduction de la taxe sur la valeur ajoutée")
+  if (textInForce(Cibs_l233_21, day)) return Cibs_l233_21.operationFranchisee({ dateAppreciationIn: date(day), soumiseALaFranchiseFrancaiseIn: true }).exonerationDerogatoire
+  if (textInForce(Cgi_293_e, day)) return Cgi_293_e.consequencesFranchise({ dateAppreciationIn: date(day), baseIn: Cgi_293_e.BaseDeLaFranchise.Article293B(UNIT) }).deductionInterdite
+  // No rule held before 1999-03-31: the bar of the later versions
   return true
 }
 

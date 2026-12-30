@@ -11,27 +11,39 @@
  * Kledg decides from the activity the company declares (Informations,
  * secteur d'activité): a construction company supplies its materials, its
  * works are goods (FD, 214); any other company's works are services (FG,
- * 218): `worksSalesHeading` of @kledg/law gives the heading and its boxes.
+ * 218): `classementDesTravaux` of the modules F2050_2052 and F2033_2033_b
+ * (millésime 2026) gives the heading, the boxes of the 2052-SD and the line
+ * of the 2033-B-SD.
  * The default layout is created that way; the user can still move the
  * accounts in the layout editor.
  */
 
-import { worksSalesHeading } from '@kledg/law'
+import * as F2050_2052 from '@kledg/law/F2050_2052'
+import * as F2033_2033_b from '@kledg/law/F2033_2033_b'
+import { millesimeIn } from '@/lib/law/millesime'
 import type { DefaultIncomeStatementConfigEntry } from './default-pcg-config-complete-2026'
 
 const WORKS_ACCOUNTS = ['704', '7094'] as const
 
-/** The default layouts are those of the forms of the millésime 2026. */
+/** The millésime of the forms of the default layouts. */
 const LAYOUT_MILLESIME = 2026
 
 /** Sectors whose works supply the materials (construction, building trades): Kledg's reading of the declared activity. */
 const WORKS_AS_GOODS_SECTORS = new Set(['construction'])
 
-/** The heading of the works sold (`worksSalesHeading` of @kledg/law): the boxes of the 2052-SD and the line of the 2033-B-SD. */
+/**
+ * The heading of the works sold (`classementDesTravaux` of the 2052-SD and of
+ * the 2033-B-SD, millésime 2026): the boxes of the 2052-SD and the line of
+ * the 2033-B-SD (production vendue de biens 214, de services 218). The
+ * box « dont export » of the line (215, 217) holds no account of the
+ * default layouts.
+ */
 function worksHeading(suppliesLabourAndMaterials: boolean): { heading: 'goods' | 'services'; codes: ReadonlySet<string> } {
-  const law = worksSalesHeading({ millesime: LAYOUT_MILLESIME, suppliesLabourAndMaterials })
-  if (!law.available) throw new Error(`Kledg ne connaît pas le classement des travaux au compte de résultat (millésime ${LAYOUT_MILLESIME}).`)
-  return { heading: law.heading, codes: new Set([...law.codes2052, law.line2033B]) }
+  const r = F2050_2052.classementDesTravaux({ millesimeIn: millesimeIn({ millesimesDisponibles: F2050_2052.millesimesDeClassementDesTravaux }, LAYOUT_MILLESIME, '2052-SD'), fournitMainDOeuvreEtMateriauxIn: suppliesLabourAndMaterials })
+  const r2033B = F2033_2033_b.classementDesTravaux({ millesimeIn: millesimeIn({ millesimesDisponibles: F2033_2033_b.millesimesDisponibles }, LAYOUT_MILLESIME, '2033-B-SD'), fournitMainDOeuvreEtMateriauxIn: suppliesLabourAndMaterials })
+  const heading = r.rubrique.tag === 'ProductionVendueDeBiens' ? 'goods' : 'services'
+  if (r2033B.rubrique.tag !== r.rubrique.tag) throw new Error('Les formulaires 2052-SD et 2033-B-SD ne classent pas les travaux vendus sous la même rubrique.')
+  return { heading, codes: new Set([...r.cases.map((c) => c.tag.replace(/^Case/, '')), r2033B.ligne.tag.replace(/^Case/, '')]) }
 }
 
 /** The works of a company of the sector go with the goods sold (the company supplies labour and materials). */

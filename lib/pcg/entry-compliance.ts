@@ -1,6 +1,6 @@
 /**
  * PCG 2026 checks of one accounting entry: double entry (art. 1031-1,
- * entryIsBalanced of @kledg/law: debits equal credits on two lines at
+ * Pcg_1031_1.ecriture of @kledg/law: debits equal credits on two lines at
  * least) and no netting (art. 112-2). Pure module without disk access:
  * lib/accounting/validator.ts imports it on the request path of the app's
  * routes.

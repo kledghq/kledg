@@ -148,16 +148,53 @@ describe('legal notice and documents to file', () => {
   })
 
   it('publishes a seat moved to another greffe in the department of the new seat only (R210-3: no text asks for the former)', () => {
-    const checklist = filingChecklist({ kind: 'seat', decidedOn: '2026-09-15', details: body({ kind: 'seat', address: { street: 'x', postalCode: '1', city: 'y' }, otherGreffe: true }) })
+    const checklist = filingChecklist({ kind: 'seat', decidedOn: '2026-09-15', filedOn: null, details: body({ kind: 'seat', address: { street: 'x', postalCode: '1', city: 'y' }, otherGreffe: true }) }, '2026-09-20')
     expect(checklist.at(-1)).toBe('Annonce légale dans un support habilité du département du nouveau siège')
     expect(checklist.join(' ')).not.toContain('ancien siège')
   })
 
-  it('lists the documents of each change (R123-105, A123-45)', () => {
+  // Ccom_a123_45.documentsDeLInscriptionModificative: R123-105 (act, statuts updated), annexe 1-1, annexes III and IV (pieces)
+  it('lists the documents of each change from the law (R123-105, A123-45, annexe 1-1)', () => {
     const decidedOn = '2026-09-15'
-    expect(filingChecklist({ kind: 'president', decidedOn, details: body({ kind: 'president', firstName: 'Paul', name: 'Durand' }) })).toContain('Déclaration sur l’honneur de non-condamnation et attestation de filiation du nouveau président')
-    expect(filingChecklist({ kind: 'capital-increase', decidedOn, details: body({ kind: 'capital-increase', newShares: 10 }) })).toContain('Certificat du dépositaire des fonds (banque ou notaire)')
-    expect(filingChecklist({ kind: 'capital-reduction', decidedOn, details: body({ kind: 'capital-reduction', cancelledShares: 10, reason: 'repayment' }) })).toContain('Certificat de non-opposition des créanciers délivré par le greffe, ou décision de justice')
+    const today = '2026-09-20'
+    const list = (details: Record<string, unknown>, filedOn: string | null = null) => filingChecklist({ kind: details.kind as never, decidedOn, filedOn, details: body(details) }, today)
+    const president = list({ kind: 'president', firstName: 'Paul', name: 'Durand' })
+    expect(president[0]).toBe('Acte, délibération ou décision qui décide la modification')
+    expect(president).not.toContain('Statuts mis à jour, certifiés conformes par le représentant légal')
+    expect(president.join(' ')).toContain('Copie de la carte nationale d’identité ou du passeport')
+    expect(president.join(' ')).toContain('faisant apparaître sa filiation')
+    // A foreign président who does not live in France: the receipt of the prefecture, no sworn statement
+    const foreign = list({ kind: 'president', firstName: 'Ana', name: 'Silva', situation: 'foreign-non-resident' })
+    expect(foreign.join(' ')).toContain('Récépissé du dépôt de la déclaration préalable')
+    expect(foreign.join(' ')).not.toContain('filiation')
+    expect(list({ kind: 'president', name: 'Holding SAS', legalPerson: true }).join(' ')).toContain('personne morale présidente')
+    const seat = { kind: 'seat', address: { street: 'x', postalCode: '1', city: 'y' } }
+    expect(list(seat)).toContain('Statuts mis à jour, certifiés conformes par le représentant légal')
+    expect(list(seat).join(' ')).toContain('Justificatif de la jouissance des locaux')
+    expect(list({ ...seat, premises: 'representative-home' }).join(' ')).toContain('Justificatif du domicile du représentant légal')
+    expect(list({ ...seat, premises: 'domiciliation' }).join(' ')).toContain('Extrait d’immatriculation au RCS ou au répertoire des métiers du domiciliataire')
+    expect(list({ ...seat, premises: 'domiciliation', domiciliationExtractNotDue: true }).join(' ')).not.toContain('répertoire des métiers du domiciliataire')
+    // A seat moved to another greffe (annexe 1-1, annexe V, 1.1): the extract of the previous seat, unless it passes between the greffes (A123-46, al. 2)
+    const moved = list({ ...seat, otherGreffe: true, extractTransmitted: false })
+    expect(moved).toContain('Extrait d’immatriculation au RCS du précédent siège datant de moins de trois mois')
+    expect(moved.join(' ')).toContain('Justificatif de la jouissance des locaux')
+    expect(list({ ...seat, otherGreffe: true }).join(' ')).not.toContain('précédent siège')
+    expect(list(seat).join(' ')).not.toContain('précédent siège')
+    // The acts filed before the declaration: the receipt of that filing (annexe IV, 1.1)
+    expect(list({ kind: 'name', newName: 'Nova', actsFiledBefore: true })).toContain('Copie du récépissé du dépôt des actes au greffe')
+    expect(list({ kind: 'name', newName: 'Nova' })).toContain('Attestation de parution de l’avis dans un journal d’annonces légales, ou copie de celui-ci')
+    // Capital increase: the certificate of the depositary (L225-146, R123-103 by R123-105); no subscription forms, no text files them
+    const increase = list({ kind: 'capital-increase', newShares: 10 }).join(' ')
+    expect(increase).toContain('Certificat du dépositaire des fonds')
+    expect(increase).not.toContain('Bulletins de souscription')
+    // Capital reduction by repayment: no certificate of non-opposition, no text asks for it
+    expect(list({ kind: 'capital-reduction', cancelledShares: 10, reason: 'repayment' }).join(' ')).not.toContain('non-opposition')
+    // No certified copy of the decision: R123-105 certifies the statuts only
+    expect(list({ kind: 'purpose', newPurpose: 'Conseil' }).join(' ')).not.toContain('Copie de la décision, certifiée')
+  })
+
+  it('lists no documents for a filing before A123-45 (2009-01-21)', () => {
+    expect(filingChecklist({ kind: 'name', decidedOn: '2008-12-01', filedOn: '2008-12-10', details: body({ kind: 'name', decidedOn: '2008-12-01', newName: 'Nova' }) }, '2026-09-20')).toEqual([])
   })
 })
 

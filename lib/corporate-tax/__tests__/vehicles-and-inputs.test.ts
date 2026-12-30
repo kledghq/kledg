@@ -99,6 +99,10 @@ describe('annual taxes on vehicles: scales, E85, exemptions', () => {
     expect(vehicleTaxDeclaration(2026, 'simplified').label).toContain('3517')
     expect(vehicleTaxDeclaration(2026, 'none')).toMatchObject({ month: '2027-01' })
     expect(vehicleTaxDeclaration(2026, 'none').label).toContain('régime annuel')
+    // A company not liable to VAT files the annex 3310-A alone (notice 3310-A-SD, depotDeLAnnexe)
+    expect(vehicleTaxDeclaration(2026, 'none').label).toContain('l’annexe 3310-A (lignes')
+    expect(vehicleTaxDeclaration(2026, 'none').label).toContain('déposée seule')
+    expect(vehicleTaxDeclaration(2026, 'normal').label).not.toContain('déposée seule')
     // Before the texts @kledg/law holds (2025): a notice, no month
     expect(vehicleTaxDeclaration(2024, 'normal')).toMatchObject({ month: null })
     expect(vehicleTaxDeclaration(2024, 'normal').label).toContain('Kledg ne connaît pas')
@@ -177,7 +181,7 @@ describe('depreciation of passenger cars above the cap (CGI art. 39, 4)', () => 
 })
 
 describe('interest of the partners’ current accounts (CGI art. 39, 1, 3°)', () => {
-  // The limit rate of 2026 is partnerInterestLimitRate of @kledg/law: 4,31 % (Q1), 4,35 % (Q2), 4,63 % (Q3, for the six months left) = 4,48 %
+  // The limit rate of 2026 from the avis on usury of @kledg/law (partnerInterestLimitRate): 4,31 % (Q1), 4,35 % (Q2), 4,63 % (Q3, for the six months left) = 4,48 %
   const base = { opening: '2026-01-01', closing: CLOSING, duration: YEAR, interestPaidCents: 6_000 * EUR, averageLoansCents: 100_000 * EUR, rateBp: 477, capitalPaidUp: true as boolean | null }
 
   it('takes the limit rate from @kledg/law, not the one typed', () => {
@@ -277,7 +281,7 @@ describe('carry-back: the profit distributed or paid with credits leaves the cei
       // 100 407 x 25 % + 27 095 x 15 %
       receivable: 29_166,
     })
-    // The worksheet (carryBack of @kledg/law, fixed in 0.8.0) agrees with the form but for its euro rounding: no notice any more
+    // The worksheet (Cgi_220_quinquies.reportEnArriere of @kledg/law, fixed in 0.8.0) agrees with the form but for its euro rounding: no notice any more
     expect(c.carryBack?.carriedBackCents).toBe(127_500 * EUR)
     expect(form?.notice).toBeNull()
     // A closing whose millésime @kledg/law does not hold (2026, before the first one held): the nearest form held, 2027, with its millésime

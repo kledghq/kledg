@@ -12,8 +12,9 @@
  *   otherwise the user types it once (vat_instalment_bases.previousVat). A
  *   typed amount wins.
  * - The shares and the 1 000 € exemption are those of @kledg/law
- *   `simplifiedRegimeInstalments`: no instalment at all under it.
- * - Each 3514-SD (`vatInstalment3514` through annexes.ts): line 02 of the
+ *   (`acomptesRegimeSimplifie` of module Cgi_287): no instalment at all
+ *   under it.
+ * - Each 3514-SD (`avisDAcompte` of Avis3514_2015_avis through annexes.ts): line 02 of the
  *   first one takes the credit of line 52 of that CA12 (form 3516), each
  *   next one the surplus of the one before (BOI-TVA-DECLA-20-20-30-20, § 360
  *   to 370 and 440).
@@ -28,10 +29,14 @@
  *   the notices before it. The estimate is the company's.
  */
 
-import { simplifiedRegimeInstalments, type LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
+import * as Cgi_287 from '@kledg/law/Cgi_287'
+import * as Loi_2025_127_38 from '@kledg/law/Loi_2025_127_38'
+import { absent, cents, date, money, optional, present, textInForce } from '@kledg/law/valeurs'
 import { instalment3514Worksheets, type Instalment3514Worksheet } from './annexes'
 import { instalmentReduction } from './law-missing'
 import { roundEuros } from './round'
+import { percentCut } from '@/lib/law/numbers'
 
 /** What Kledg knows of the instalments of a year; amounts in cents. */
 export interface VatInstalmentFacts {
@@ -63,7 +68,7 @@ export interface VatInstalmentsOfYear {
   notices: Instalment3514Worksheet[]
   /** The reductions typed: what the law asks and the surcharge risked. */
   warnings: string[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const MONTH_NAMES = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
@@ -72,14 +77,26 @@ const euros = (value: number) => `${value.toLocaleString('fr-FR').replace(/\s/g,
 /** The instalments of `year` from the facts; no notice when line 57 is unknown or under the threshold. */
 export function vatInstalmentsOfYear(year: number, facts: VatInstalmentFacts | undefined, options: { transitionalExerciceEnd?: string } = {}): VatInstalmentsOfYear {
   const previousVatCents = facts?.previousVatCents ?? null
-  const law = simplifiedRegimeInstalments({ asOf: `${year}-01-01`, previousExerciceVatCents: previousVatCents ?? 0, transitionalExerciceEnd: options.transitionalExerciceEnd })
-  const provided = law.applicable && law.instalmentsProvided
+  const asOf = date(`${year}-01-01`)
+  const transitional = options.transitionalExerciceEnd === undefined ? absent : present(date(options.transitionalExerciceEnd))
+  const version = Cgi_287.texteApplicableRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: transitional }).texte.tag
+  const law =
+    version === 'AucunTexte'
+      ? null
+      : Cgi_287.acomptesRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: transitional, taxeDueExercicePrecedentIn: money(previousVatCents ?? 0, 'previousVatCents') })
+  const provided = law !== null && law.acomptesPrevus
   const known = previousVatCents !== null
-  const exempt = provided && known && law.exempt
+  const exempt = provided && known && law.dispense
   const previousVatEuros = known ? roundEuros(previousVatCents) : null
   const creditEuros = roundEuros(Math.max(facts?.creditCents ?? 0, 0))
   const reducedEuros = Object.fromEntries(Object.entries(facts?.reducedCents ?? {}).flatMap(([month, cents]) => (cents === null || cents === undefined ? [] : [[Number(month), roundEuros(Math.max(cents, 0))]])))
-  const instalments = provided && known && !exempt ? law.instalments.map((i) => ({ month: i.month, monthName: MONTH_NAMES[i.month - 1], percent: i.percent, euros: roundEuros(i.amountCents) })) : []
+  const instalments =
+    law && provided && known && !exempt
+      ? law.acomptes.map((a) => {
+          const month = Number(a.moisAcompte)
+          return { month, monthName: MONTH_NAMES[month - 1], percent: percentCut(a.partTaxe), euros: roundEuros(cents(a.montantAcompte)) }
+        })
+      : []
   const estimate = facts?.estimatedYearVatCents ?? null
   const paidBeforeEuros = Object.fromEntries(Object.entries(facts?.paidBeforeCents ?? {}).map(([month, cents]) => [Number(month), roundEuros(Math.max(cents ?? 0, 0))]))
   const notices =
@@ -99,10 +116,19 @@ export function vatInstalmentsOfYear(year: number, facts: VatInstalmentFacts | u
     source: known ? (facts?.source ?? null) : null,
     provided,
     exempt,
-    thresholdEuros: law.applicable && law.exemptionThresholdCents !== null ? roundEuros(law.exemptionThresholdCents) : null,
+    thresholdEuros: law && optional(law.seuilDispense) !== null ? roundEuros(cents(optional(law.seuilDispense)!)) : null,
     creditEuros,
     notices,
     warnings,
-    sources: [...(law.applicable ? law.sources : []), ...(warnings.length > 0 && reduction ? reduction.sources : [])],
+    sources: [...(version === 'AucunTexte' ? [] : instalmentSources(version, asOf)), ...(warnings.length > 0 && reduction ? reduction.sources : [])],
   }
+}
+
+/** CGI art. 287 in the version that governs the simplified regime, and loi n° 2025-127, art. 38, VI (its end) once in force; links from the modules' versions. */
+function instalmentSources(version: Exclude<Cgi_287.Texte['tag'], 'AucunTexte'>, asOf: ReturnType<typeof date>): TextSource[] {
+  const loi = textInForce(Loi_2025_127_38, asOf)
+  return [
+    { label: 'CGI, art. 287', url: Cgi_287.versions[version].url },
+    ...(loi?.text?.url ? [{ label: 'Loi n° 2025-127 du 14 février 2025, art. 38, VI', url: loi.text.url }] : []),
+  ]
 }

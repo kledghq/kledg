@@ -2,12 +2,12 @@
  * "Détermination des effectifs et de la valeur ajoutée": form 2033-E-SD
  * (régime simplifié) and form 2059-E-SD (régime normal), 2026, on plain
  * values (pure; inputs in cents, boxes in whole euros, the totals and
- * the value added from form2033EValueAdded and form2059EValueAdded of
- * @kledg/law, which add the rounded lines). Same lines on both forms, different box codes.
+ * the value added from `valeurAjoutee` of the 2033-E and 2059-E modules,
+ * which add the rounded lines). Same lines on both forms, different box codes.
  *
  * Read in the balances of the income statement accounts of the year
  * (closing entry excluded). The box of each account comes from
- * valueAddedBoxes of @kledg/law (notices 2033-NOT-SD and 2032-NOT-SD of the
+ * `casesDuCompte` of the 2033-E and 2059-E modules (notices 2033-NOT-SD and 2032-NOT-SD of the
  * millésime, BOI-CVAE-BASE-20): an account the notice gives to one box
  * without condition is read in that box (ventes 108 / OA, redevances
  * 118 / OK, autres produits de gestion courante 115 / OH with 7583,
@@ -27,7 +27,7 @@
  *
  * The form is due when the chiffre d'affaires of the year, ramené à douze
  * mois, exceeds the CVAE threshold of CGI art. 1586 ter (152 500 € HT,
- * cvaeLiability of @kledg/law; notice 2033-NOT-SD, "Les informations du
+ * Cgi_1586_ter.assujettissement of @kledg/law; notice 2033-NOT-SD, "Les informations du
  * formulaire n° 2033-E-SD doivent être fournies lorsque le chiffre
  * d'affaires [...] est supérieur à 152 500 € HT").
  *
@@ -37,7 +37,7 @@
  * total 1) and the transferts de charges deductible from the value added
  * (116 / OI, total 2); both to fill by hand, with the balance of 79 as a
  * hint (the accounts do not say which transfer re-invoices a charge,
- * valueAddedBoxes gives them under a condition).
+ * `casesDuCompte` gives them under a condition).
  */
 
 import type { FiscalYearDuration } from '@/lib/corporate-tax/rules'
@@ -45,9 +45,33 @@ import { cvaeYearStatus } from '@/lib/local-taxes/cvae'
 import { cvaeTurnoverFullYear } from '@/lib/local-taxes/period'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { formatCentsFr } from '@/lib/utils/money'
-import { cvaeLiability, form2033EValueAdded, form2059EValueAdded, valueAddedBoxes, type Form2033EWorkforce, type Form2059EWorkforce } from '@kledg/law'
+import * as Cgi_1586_ter from '@kledg/law/Cgi_1586_ter'
+import * as F2033_2033_e from '@kledg/law/F2033_2033_e'
+import * as F2050_2059_e from '@kledg/law/F2050_2059_e'
+import { millesimeIn } from '@/lib/law/millesime'
+import { cents as centsOf, date, decimal, decimalOf, integer, money, textInForce } from '@kledg/law/valeurs'
 import { addIsoDays, addIsoMonths } from '@/lib/utils/date'
-import { amount, cell, count, eurosAmount, field, lawForm, manual, months, sumCells, text, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
+import { amount, cell, count, accountStarts, eurosAmount, field, lawEuros, manual, months, sumCells, text, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
+
+/** The boxes of the totals 1, 2 and 3 in the order `valeurAjoutee` takes them (`casesDesTotaux` of the module), read from `cents` (zero when absent). */
+function valueAddedInput(form: '2033-E' | '2059-E', millesime: number, cents: Readonly<Record<string, number>>) {
+  const lists = form === '2059-E' ? F2050_2059_e.casesDesTotaux({ millesimeIn: millesimeIn(F2050_2059_e, millesime, '2059-E-SD') }) : F2033_2033_e.casesDesTotaux({ millesimeIn: millesimeIn(F2033_2033_e, millesime, '2033-E-SD') })
+  const read = (boxes: readonly { tag: string }[]) => boxes.map((c) => c.tag.replace(/^Case/, '')).map((box) => money(cents[box] ?? 0, `${form}-SD ${box}`))
+  return { chiffreDAffairesIn: read(lists.chiffreDAffaires), autresProduitsIn: read(lists.autresProduits), chargesIn: read(lists.charges) }
+}
+
+/** The conditions of the waiver of form 1330-CVAE-SD, none of which Kledg holds: all false, as the scopes take them. */
+const NO_WAIVER = {
+  unSeulEtablissementAuSensDeLaCfeIn: false,
+  salariesPlusDeTroisMoisHorsDeLEntrepriseIn: false,
+  societeCivileDeMoyensIn: false,
+  plusieursActivitesDeNaturesDifferentesIn: false,
+  plusieursExercicesClosDansLaPeriodeIn: false,
+  fusionDansLaPeriodeIn: false,
+  immeublesSansSalarieNiEtablissementEnFranceIn: false,
+  exerciceDePlusDe12MoisHorsCreationIn: false,
+  regimeDesMicroEntreprisesIn: false,
+}
 
 export interface ValueAddedCodes {
   employees: string
@@ -194,8 +218,8 @@ interface BoxReading {
 }
 
 /**
- * The accounts of the year read box by box with valueAddedBoxes of
- * @kledg/law. `incomeBoxes` are read credit minus debit, the others debit
+ * The accounts of the year read box by box with `casesDuCompte` of the
+ * 2033-E or 2059-E module. `incomeBoxes` are read credit minus debit, the others debit
  * minus credit; 603 and 713 are read together (the notice takes their
  * joint balance).
  */
@@ -204,8 +228,9 @@ function readBoxes(accounts: readonly AccountTotals[], form: '2059-E' | '2033-E'
   const add = (codes: string[], account: string, debitCents: number, creditCents: number) => {
     const net = creditCents - debitCents
     if (net === 0) return
-    const law = lawForm(valueAddedBoxes({ millesime, form, account, balance: net > 0 ? 'credit' : 'debit' }), form === '2059-E' ? '2059-E-SD' : '2033-E-SD')
-    for (const { box, conditional } of law.boxes) {
+    const args = { debutsDuNumeroIn: accountStarts(account), soldeDebiteurIn: net < 0 }
+    const found = form === '2059-E' ? F2050_2059_e.casesDuCompte({ ...args, millesimeIn: millesimeIn(F2050_2059_e, millesime, '2059-E-SD') }).cases : F2033_2033_e.casesDuCompte({ ...args, millesimeIn: millesimeIn(F2033_2033_e, millesime, '2033-E-SD') }).cases
+    for (const { box, conditional } of found.map((c) => ({ box: c.caseDuTableau.tag.replace(/^Case/, ''), conditional: c.sousCondition }))) {
       const r = boxes.get(box) ?? { cents: 0, accounts: [], conditionalCents: 0, conditionalAccounts: [] }
       const value = incomeBoxes.has(box) ? net : -net
       if (conditional) {
@@ -259,7 +284,7 @@ export interface ContractSpan {
  * mandat social left out. Null when salaries are booked and the payroll holds
  * no contract of the exercice: Kledg cannot tell.
  */
-// LAW-MISSING: the quarter ends of an exercice that is not a whole number of quarters, notice 2033-NOT-SD (376) and 2032-NOT-SD (YP): Kledg takes the ends of the whole quarters from its first day, and the closing day of an exercice shorter than a quarter
+// DOCTRINE: the quarter ends of an exercice that is not a whole number of quarters, notice 2033-NOT-SD (376) and 2032-NOT-SD (YP): Kledg takes the ends of the whole quarters from its first day, and the closing day of an exercice shorter than a quarter
 export function quarterEndHeadcounts(fiscalYear: { startDate: string; endDate: string }, contracts: readonly ContractSpan[], salariesBooked: boolean): { days: string[]; headcounts: number[] } | null {
   const employees = contracts.filter((c) => c.kind !== 'corporate_officer' && c.startDate <= fiscalYear.endDate && (c.endDate === null || c.endDate >= fiscalYear.startDate))
   if (employees.length === 0 && salariesBooked) return null
@@ -283,26 +308,49 @@ interface LawValueAdded {
 }
 
 /**
- * Totals 1, 2, 3 and the value added of the 2033-E-SD or the 2059-E-SD (form2033EValueAdded, form2059EValueAdded), and with
- * the quarter-end headcounts the option `workforce`. Box EV / 020 is not known to Kledg: given unticked, the waiver of the
+ * Totals 1, 2, 3 and the value added of the 2033-E-SD or the 2059-E-SD (`valeurAjoutee`), and with
+ * the quarter-end headcounts `effectifsEtMonoEtablissement` (the box EV / 020 unticked, no waiver, nothing else typed). Box EV / 020 is not known to Kledg: given unticked, the waiver of the
  * 1330-CVAE-SD it decides is not read; 023 / EY, 026 / HX, 657 / YF, 651 / YG and 861 / RL stay to fill by hand.
  */
 function lawValueAdded(input: ValueAddedInput, cents: Record<string, number>): LawValueAdded {
   const { codes, millesime } = input
   const q = input.quarterEnds
   const months = input.duration.months
-  const workforce = q && months !== null ? { quarterEndHeadcounts: q.headcounts, singleEstablishment: false, months, taxYear: Number(input.fiscalYear.endDate.slice(0, 4)) } : undefined
+  const workforce =
+    q && months !== null
+      ? {
+          effectifsALaFinDesTrimestresIn: q.headcounts.map((n, i) => integer(n, `quarterEndHeadcounts[${i}]`)),
+          ...NO_WAIVER,
+          dureeMoisIn: integer(months, 'months'),
+          dateAppreciationIn: date(`${input.fiscalYear.endDate.slice(0, 4)}-01-01`),
+          chiffreAffairesDuGroupeIn: money(0),
+        }
+      : null
   if (codes.valueAdded === 'OG') {
-    const law = lawForm(form2059EValueAdded({ millesime, boxes: cents, ...(workforce ? { workforce } : {}) }), '2059-E-SD')
-    const w: Form2059EWorkforce | undefined = law.workforce
-    return { total1: law.lines.OX, total2: law.lines.OM, total3: law.lines.OJ, valueAdded: law.lines.OG, workforce: w ? { average: w.workforce.YP, turnover12: w.lines.GX } : null }
+    const year = millesimeIn(F2050_2059_e, millesime, '2059-E-SD')
+    const r = F2050_2059_e.valeurAjoutee({ millesimeIn: year, ...valueAddedInput('2059-E', millesime, cents), ligneSaIn: money(cents.SA ?? 0) })
+    const w = workforce
+      ? F2050_2059_e.effectifsEtMonoEtablissement({ millesimeIn: year, ...workforce, ligneYfIn: decimal(0), ligneYgIn: decimal(0), ligneRlIn: decimal(0), ligneEvIn: false, ligneOxIn: r.ligneOx, ligneEyIn: integer(0) })
+      : null
+    return { total1: lawEuros(r.ligneOx), total2: lawEuros(r.ligneOm), total3: lawEuros(r.ligneOj), valueAdded: lawEuros(r.ligneOg), workforce: w ? { average: decimalOf(w.ligneYp), turnover12: lawEuros(w.ligneGx) } : null }
   }
-  const law = lawForm(
-    form2033EValueAdded({ millesime, boxes: cents, ...(workforce ? { workforce: { ...workforce, referencePeriod: { start: input.fiscalYear.startDate, end: input.fiscalYear.endDate } } } : {}) }),
-    '2033-E-SD',
-  )
-  const w: Form2033EWorkforce | undefined = law.workforce
-  return { total1: law.lines['106'], total2: law.lines['144'], total3: law.lines['152'], valueAdded: law.lines['137'], workforce: w ? { average: w.workforce['376'], turnover12: w.lines['022'] } : null }
+  const year = millesimeIn(F2033_2033_e, millesime, '2033-E-SD')
+  const r = F2033_2033_e.valeurAjoutee({ millesimeIn: year, ...valueAddedInput('2033-E', millesime, cents), ligne117In: money(cents['117'] ?? 0) })
+  const w = workforce
+    ? F2033_2033_e.effectifsEtMonoEtablissement({
+        millesimeIn: year,
+        ...workforce,
+        ligne657In: decimal(0),
+        ligne651In: decimal(0),
+        ligne861In: decimal(0),
+        ligne020In: false,
+        ligne106In: r.ligne106,
+        ligne023In: integer(0),
+        debutDeLaPeriodeDeReferenceIn: date(input.fiscalYear.startDate),
+        finDeLaPeriodeDeReferenceIn: date(input.fiscalYear.endDate),
+      })
+    : null
+  return { total1: lawEuros(r.ligne106), total2: lawEuros(r.ligne144), total3: lawEuros(r.ligne152), valueAdded: lawEuros(r.ligne137), workforce: w ? { average: decimalOf(w.ligne376), turnover12: lawEuros(w.ligne022) } : null }
 }
 
 function valueAddedForm(input: ValueAddedInput): LiasseForm {
@@ -315,7 +363,7 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
     r.conditionalAccounts.length > 0
       ? `Selon les cas, ajoutez tout ou partie des comptes ${r.conditionalAccounts.join(', ')} (${formatCentsFr(r.conditionalCents)}) : la notice les rattache à cette case sous une condition que les comptes ne disent pas.`
       : undefined
-  /** Cents of the computed boxes, for the form rule of @kledg/law. */
+  /** Cents of the computed boxes, for `valeurAjoutee`. */
   const cents: Record<string, number> = {}
   /** A box the accounts feed: the accounts the notice gives to it without condition, the others named in the note. */
   const books = (box: string, label: string) => {
@@ -422,7 +470,7 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
   )
   const total3 = sumCells(codes.total3, 'Total 3', [purchases, stockDecrease, external, rents, taxes, otherCharges, capitalizedCharges, leasedDepreciation, losses])
 
-  // IV. Valeur ajoutée: the totals and the value added from the form rule of @kledg/law
+  // IV. Valeur ajoutée: the totals and the value added from `valeurAjoutee`
   const law = lawValueAdded(input, cents)
   // The average headcount from the payroll contracts, through the law, in place of an answer
   const warnings: string[] = []
@@ -475,8 +523,9 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
   const turnover = readOf(codes.sales).cents
   // Due above the CVAE threshold (CGI art. 1586 ter) of the year of the closing, on the turnover brought to a full year (art. 1586 quinquies, II, `cvaeFullYearTurnover`)
   const annual = abolished ? 0 : cvaeTurnoverFullYear(year, Math.max(turnover, 0), input.duration)
-  const cvaeLaw = abolished ? null : cvaeLiability({ year, turnoverCents: annual })
-  const required = !cvaeLaw?.applicable || cvaeLaw.liable
+  const yearStart = `${year}-01-01`
+  const cvaeLaw = abolished || !textInForce(Cgi_1586_ter, yearStart) ? null : Cgi_1586_ter.assujettissement({ dateAppreciationIn: date(yearStart), chiffreAffairesIn: money(annual, 'turnoverCents') })
+  const required = !cvaeLaw || cvaeLaw.soumise
   const fields = (prefix: string, list: LiasseCell[]): LiasseRow[] => list.map((c, i) => ({ ...field(`${prefix}-${i}`, c), total: c.label.startsWith('Total') || c === valueAdded }))
   return {
     id: input.form.id,
@@ -501,13 +550,13 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
       ...warnings,
       ...(t1 + t2 - t3 < 0 ? ['La valeur ajoutée calculée est négative : la valeur ajoutée assujettie à la CVAE se déclare alors pour 0.'] : []),
       ...(abolished ? [`La CVAE n’existe plus pour ${year} (CGI, art. 1586 ter et suivants) : le cadre V de la cotisation sur la valeur ajoutée est sans objet.`] : []),
-      ...(abolished || cvaeLaw?.applicable ? [] : [`Kledg ne connaît pas de seuil de CVAE (article 1586 ter du CGI) pour ${year} : le tableau est présenté comme exigé.`]),
+      ...(abolished || cvaeLaw ? [] : [`Kledg ne connaît pas de seuil de CVAE (article 1586 ter du CGI) pour ${year} : le tableau est présenté comme exigé.`]),
     ],
     required: required
       ? { value: true, reason: null }
       : {
           value: false,
-          reason: `Chiffre d'affaires ramené à douze mois de ${formatCentsFr(annual)}, inférieur ou égal à ${cvaeLaw.applicable ? formatCentsFr(cvaeLaw.thresholdCents) : ''} : les informations de ce tableau ne sont pas exigées (notice 2033-NOT-SD).`,
+          reason: `Chiffre d'affaires ramené à douze mois de ${formatCentsFr(annual)}, inférieur ou égal à ${cvaeLaw ? formatCentsFr(centsOf(cvaeLaw.seuil)) : ''} : les informations de ce tableau ne sont pas exigées (notice 2033-NOT-SD).`,
         },
   }
 }

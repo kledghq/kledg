@@ -2,14 +2,14 @@
  * Charges à payer and produits à recevoir of a closing from the invoices
  * Kledg holds (lib/year-end/accruals.ts): an invoice issued after the
  * closing for a delivery on or before it belongs to the closed year
- * (liabilityToRecognise of @kledg/law, C. com. L123-20 al. 3; income
+ * (Ccom_l123_20.passifARetenir of @kledg/law, C. com. L123-20 al. 3; income
  * realised, C. com. L123-21). Fictitious data.
  */
 
 import { describe, expect, it } from 'vitest'
-import { liabilityToRecognise } from '@kledg/law'
-import { accrualReference, accrualSideOf, planAccruals, type AccrualInvoice } from '../accruals'
-import { incomeRealisedAtClosing } from '../law-missing'
+import * as Ccom_l123_20 from '@kledg/law/Ccom_l123_20'
+import { date } from '@kledg/law/valeurs'
+import { accrualReference, incomeRealisedAtClosing, accrualSideOf, planAccruals, type AccrualInvoice } from '../accruals'
 
 const YEAR = { year: 2026, startDate: '2026-01-01', endDate: '2026-12-31' }
 const DRAWN_UP = '2027-03-15'
@@ -34,7 +34,7 @@ function invoice(overrides: Partial<AccrualInvoice> = {}): AccrualInvoice {
 
 const rows = (lines: Array<{ code: string; debitCents: number; creditCents: number }>) => lines.map((l) => [l.code, l.debitCents, l.creditCents])
 
-describe('charges à payer (C. com. L123-20, al. 3, liabilityToRecognise)', () => {
+describe('charges à payer (C. com. L123-20, al. 3, Ccom_l123_20.passifARetenir)', () => {
   it('books a purchase delivered before the closing and invoiced after it to 4081, with its VAT to 44586', () => {
     const plan = planAccruals([invoice()], YEAR, DRAWN_UP)
     expect(plan.items).toEqual([expect.objectContaining({ invoiceId: 'i1', side: 'purchase', creditNote: false, exclTaxCents: 100_000, vatCents: 20_000 })])
@@ -49,9 +49,8 @@ describe('charges à payer (C. com. L123-20, al. 3, liabilityToRecognise)', () =
   })
 
   it('follows the law on the day the debt became known', () => {
-    const known = liabilityToRecognise({ closingDate: YEAR.endDate, arisenOn: '2026-12-20', knownOn: '2027-04-01', accountsDrawnUpOn: DRAWN_UP })
-    if (!known.applicable) throw new Error('law not applicable')
-    expect(known.recognise).toBe(false)
+    const known = Ccom_l123_20.passifARetenir({ dateAppreciationIn: date(YEAR.endDate), naissanceDuPassifIn: date('2026-12-20'), connaissanceDuPassifIn: date('2027-04-01'), etablissementDesComptesIn: date(DRAWN_UP) })
+    expect(known.aRetenir).toBe(false)
     expect(planAccruals([invoice({ knownOn: '2027-04-01' })], YEAR, DRAWN_UP).items).toEqual([])
   })
 

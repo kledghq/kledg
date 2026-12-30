@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { simplifiedVatRegimeAvailability } from '../simplified-vat-regime'
 
-// Loi n° 2025-127, art. 38, VI (simplifiedVatRegimeEnd of @kledg/law): the réel simplifié of VAT ends
+// Loi n° 2025-127, art. 38, VI (Loi_2025_127_38.entreeEnVigueur of @kledg/law): the réel simplifié of VAT ends
 // on 31 December 2026, or at the closing of an exercice that includes that day.
 describe('simplifiedVatRegimeAvailability', () => {
   it('offers the regime for a calendar exercice of 2026 and says when it ends', () => {

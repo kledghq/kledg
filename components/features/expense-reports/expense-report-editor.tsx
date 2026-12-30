@@ -21,7 +21,7 @@ import { commonVatRatesBp, formatVatRate, frenchVatRatesBp } from '@/lib/invoice
 import { assignPriorDistances, computeReport, type LineInput } from '@/lib/expense-reports/amounts'
 import { assignGiftTotals, isGiftCategory } from '@/lib/expense-reports/gift-ceiling'
 import { EXPENSE_CATEGORIES, EXPENSE_LINE_CATEGORIES, type ExpenseCategory } from '@/lib/expense-reports/categories'
-// LAW-MISSING: the account of meals while travelling (6256 missions), PCG list art. 1121-1: no @kledg/law function; Kledg's category sets it
+// PRODUCT: the account of meals while travelling (6256 missions), PCG list art. 1121-1: no @kledg/law function; Kledg's category sets it
 const MEALS_ACCOUNT = EXPENSE_CATEGORIES.MEALS.account as string
 import { matchCategoryRule, type CategoryRule } from '@/lib/expense-reports/category-rules'
 import { VEHICLE_LABELS, type VehicleType } from '@/lib/expense-reports/mileage-scale'
@@ -32,31 +32,47 @@ import { ExpenseTotals } from './expense-totals'
 import { mealLineTreatment } from '@/lib/expense-reports/exploitant-meals'
 import type { MealRuleView } from '@/lib/expense-reports/meal-rule.service'
 import { MealTreatmentNote } from './meal-split-note'
-import { lowValueGift, mileageAllowance, simplifiedInvoiceMentions, vatRates } from '@kledg/law'
+import * as Cgian4_6_b from '@kledg/law/Cgian4_6_b'
+import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
+import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { UNIT, cents, date, decimal, integer, money, textInForce, type Decimal } from '@kledg/law/valeurs'
 import { formatEuros, lawToday } from '@/lib/utils/law-format'
+import { bpCut } from '@/lib/law/numbers'
 
-/** The normal VAT rate of mainland France on `day` (vatRates of @kledg/law), empty when no rule is held: the user picks one. */
+/** The normal VAT rate of mainland France on `day` (CGI art. 278; CIBS art. L213-151 from 2027), in basis points, empty when no rule is held: the user picks one. */
 function normalRateOn(day: string): string {
-  const rates = vatRates({ asOf: day || lawToday(), territory: 'mainland' })
-  return rates.applicable ? String(rates.normalBp) : ''
+  const asOf = date(day || lawToday())
+  const bp = (d: Decimal) => String(bpCut(d))
+  const r = Ordonnance_2025_1247_49.niveauxDeTaux({ dateAppreciationIn: asOf, territoireIn: Ordonnance_2025_1247_49.TerritoireDesTaux.Metropole(UNIT) })
+  return r.code.tag === 'AucunCode' ? '' : bp(r.normal)
 }
+
+/** The lightened mentions of an invoice of no amount (CGI ann. II art. 242 nonies A, II): its ceiling. */
+const mentionsAllegees = (asOf: ReturnType<typeof date>) =>
+  Cgian2_242_nonies_a.mentionsAllegees({ dateAppreciationIn: asOf, montantHorsTaxeIn: money(0), facture289I5In: false, emetteurEnFranchiseIn: false, livraison258A258BIn: false, livraisonExoneree262Ter298SexiesIn: false, operation289_0Ii1In: false })
 
 /** The ceiling of a ticket that is enough to recover VAT (CGI ann. II art. 242 nonies A, II), today. */
 function ticketCeiling(): string {
-  const rule = simplifiedInvoiceMentions({ asOf: lawToday(), amountExclVatCents: 0 })
-  return rule.applicable ? `${formatEuros(rule.ceilingCents)} HT` : 'le plafond de la loi'
+  const asOf = date(lawToday())
+  if (!textInForce(Cgian2_242_nonies_a, asOf)) return 'le plafond de la loi'
+  return `${formatEuros(cents(mentionsAllegees(asOf).seuil))} HT`
 }
 
-/** The ceiling of a gift whose VAT is recoverable on `day` (lowValueGift, CGI ann. IV art. 28-00 A). */
+/** The ceiling of a gift whose VAT is recoverable on `day` (Cgian4_28_00_a, CGI ann. IV art. 28-00 A). */
 function giftCeiling(day: string): string {
-  const rule = lowValueGift({ asOf: day || lawToday(), valueInclVatCents: 0 })
-  return rule.applicable ? `${formatEuros(rule.ceilingCents)} TTC` : 'le plafond de la loi'
+  const asOf = date(day || lawToday())
+  if (!textInForce(Cgian4_28_00_a, asOf)) return 'le plafond de la loi'
+  return `${formatEuros(cents(Cgian4_28_00_a.cadeauTresFaibleValeur({ dateAppreciationIn: asOf, valeurToutesTaxesComprisesIn: money(0) }).plafond))} TTC`
 }
 
-/** The increase of the mileage scale for an electric vehicle in the year of `day`, in whole percent (mileageAllowance, CGI ann. IV art. 6 B). */
+/** The increase of the mileage scale for an electric vehicle in the year of `day`, in whole percent (Cgian4_6_b.fraisKilometriques, CGI ann. IV art. 6 B, the scale in force on 31 December of the next year). */
 function electricIncrease(day: string): string | null {
-  const rule = mileageAllowance({ year: Number((day || lawToday()).slice(0, 4)), vehicle: 'car', fiscalPower: 4, distanceKm: 1000, electric: true })
-  return rule.applicable && rule.scaleCents > 0 ? `${Math.round((rule.electricIncreaseCents * 100) / rule.scaleCents)}\u00a0%` : null
+  const asOf = `${Number((day || lawToday()).slice(0, 4)) + 1}-12-31`
+  if (!textInForce(Cgian4_6_b, asOf)) return null
+  const rule = Cgian4_6_b.fraisKilometriques({ dateAppreciationIn: date(asOf), categorieIn: Cgian4_6_b.Categorie.Automobile(UNIT), puissanceIn: integer(4), distanceIn: decimal(1000), electriqueIn: true })
+  const scale = cents(rule.montantBareme)
+  return scale > 0 ? `${Math.round((cents(rule.majoration) * 100) / scale)}\u00a0%` : null
 }
 
 const lineSchema = z.object({

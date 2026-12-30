@@ -414,7 +414,7 @@ describe('inputs, sources and plain words', () => {
   })
 
   it('quotes the figures of décret n° 2024-688 and of the LFSS 2026 from @kledg/law, by year', () => {
-    // CSS D621-1: 8,5 % up to 3 ceilings (selfEmployedHealthContribution); L136-3 and D136-5: abatement of 26 % (selfEmployedCsgBase)
+    // CSS D621-1: 8,5 % up to 3 ceilings (Securite_sociale_d621_1.cotisationMaladie, Securite_sociale_d621_2.tauxReduitMaladie); L136-3 and D136-5: abatement of 26 % (Securite_sociale_d136_5.bornesAbattement, Securite_sociale_l136_3.assietteContribution)
     expect(selfEmployedFigures(2026)).toEqual({ healthRateBp: 850, thresholdCeilings: 3, abatementBp: 2_600 })
     // The single base starts with the periods of 2025: no abatement before
     expect(selfEmployedFigures(2024)).toBeNull()

@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
 
-import { checkIdentifiers, frenchVatNumberOf, isValidSiren, isValidSiret, isValidVatNumber, normalizeVatNumber, sireneFormMessages } from '../identifiers'
+import { checkIdentifiers, frenchVatNumberOf, isEstablishmentOf, isValidSiren, isValidSiret, isValidVatNumber, normalizeVatNumber, sireneFormMessages } from '../identifiers'
 import { CreateTiersBodySchema } from '../manage-tiers.service'
 import { accountCodeError, auxiliaryNumberError, DEFAULT_COLLECTIVE, normalizeAuxiliaryNumber } from '../rules'
 
@@ -106,9 +106,16 @@ describe('tiers payment terms', () => {
   })
 })
 
-describe('lengths the messages quote (C. com. R123-221, sireneNumberLengths of @kledg/law)', () => {
+describe('lengths the messages quote (C. com. R123-221, Ccom_r123_221.parametresNumero of @kledg/law)', () => {
   it('quotes nine and fourteen digits since 2023, eleven to fourteen for a SIRET before', () => {
     expect(sireneFormMessages('2026-01-01')).toEqual({ siren: 'Le SIREN compte exactement 9 chiffres.', siret: 'Le SIRET compte exactement 14 chiffres.' })
     expect(sireneFormMessages('2022-06-01').siret).toBe('Le SIRET compte de 11 à 14 chiffres.')
+  })
+
+  it('reads a SIRET as an establishment of a SIREN with C. com. art. R123-221 (numeroDeLEtablissement)', () => {
+    expect(isEstablishmentOf('732829320', '73282932000074')).toBe(true)
+    expect(isEstablishmentOf('012345678', '01234567800012')).toBe(true)
+    expect(isEstablishmentOf('303265045', '73282932000074')).toBe(false)
+    expect(isEstablishmentOf('732829320', '7328293200007A')).toBe(false)
   })
 })

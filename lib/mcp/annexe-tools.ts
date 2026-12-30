@@ -24,28 +24,59 @@ import { getAccountingRegister } from '@/lib/annexe/methods/manage-accounting-me
 import type { FormRow } from '@/lib/annexe/movements'
 import type { Block } from '@/lib/approval/documents/model'
 import { fromCents } from '@/lib/utils/money'
-import { annexRequirements } from '@kledg/law'
+import * as Pcg_811_6 from '@kledg/law/Pcg_811_6'
+import type * as Pcg_811_7 from '@kledg/law/Pcg_811_7'
+import { pcgCitation } from '@/lib/accounting/pcg-labels'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
 
-/** The articles of a size category's annex, as annexRequirements of @kledg/law cites them ("PCG art. 811-8"). */
+/** The mentions after the balance sheet of PCG art. 811-7, as the tool description names them. */
+const MENTIONS: Record<Pcg_811_7.Mention['tag'], string> = {
+  ReferenceAuReglement: 'regulationReference',
+  EngagementsFinanciersGarantiesSuretes: 'offBalanceSheetCommitments',
+  EngagementsDeRetraite: 'pensionCommitments',
+  EngagementsEntitesLiees: 'relatedEntityCommitments',
+  AvancesEtCreditsAuxDirigeants: 'directorAdvances',
+  ActionsPropres: 'ownShares',
+}
+
+/** The texts cited for each annex of `Pcg_811_6.annexeSelonLEntite`. */
+const ANNEX_SOURCES: Record<Pcg_811_6.Annexe['tag'], { label: string }[]> = {
+  SansAnnexe: [{ label: 'Code de commerce, art. L123-16-1' }, pcgCitation('811-7', 93)],
+  ListeDuRegimeSimplifie: [{ label: 'Code de commerce, art. L123-25' }, pcgCitation('811-8', 93)],
+  ListeDeLaPetiteEntreprise: [{ label: 'Code de commerce, art. L123-16' }, pcgCitation('811-9', 93)],
+  AnnexeComplete: [pcgCitation('811-6', 92)],
+}
+
+/**
+ * The annex of a size category (`Pcg_811_6.annexeSelonLEntite`): optional
+ * for a micro company, else the list of art. 811-8 (régime réel simplifié),
+ * of art. 811-9 (small company), or all of chapter III, with the texts
+ * cited for it.
+ */
+function annexOf(category: 'micro' | 'small' | 'medium', simplifiedRegime: boolean, securitiesHolding = false): { optional: boolean; mentions: string[]; sources: { label: string }[] } {
+  const r = Pcg_811_6.annexeSelonLEntite({ dispenseeDAnnexeIn: category === 'micro' && !securitiesHolding, sansAnnexeIn: true, regimeReelSimplifieIn: simplifiedRegime, petiteEntrepriseIn: category === 'micro' || category === 'small' })
+  return { optional: r.annexeFacultative, mentions: r.mentionsALaSuiteDuBilan.map((m) => MENTIONS[m.tag]), sources: ANNEX_SOURCES[r.annexe.tag] }
+}
+
+/** The articles of a size category's annex, as cited ("PCG art. 811-8"). */
 function annexArticles(category: 'micro' | 'small' | 'medium', simplifiedRegime: boolean): string {
-  return annexRequirements({ category, simplifiedRegime })
+  return annexOf(category, simplifiedRegime)
     .sources.filter((s) => s.label.startsWith('PCG'))
     .map((s) => s.label.replace('PCG, art.', 'PCG art.'))
     .join(', ')
 }
 
-/** What the annex of a micro company is, from annexRequirements of @kledg/law: optional or due (a company managing securities), and what it states after the balance sheet. */
+/** What the annex of a micro company is (Pcg_811_6.annexeSelonLEntite of @kledg/law): optional or due (a company managing securities), and what it states after the balance sheet. */
 function microAnnex(securitiesHolding: boolean): string {
-  const annex = annexRequirements({ category: 'micro', simplifiedRegime: false, securitiesHolding })
-  const after = annex.mentionsAfterBalanceSheet.length > 0 ? `, the mentions after the balance sheet: ${annex.mentionsAfterBalanceSheet.join(', ')}` : ''
+  const annex = annexOf('micro', false, securitiesHolding)
+  const after = annex.mentions.length > 0 ? `, the mentions after the balance sheet: ${annex.mentions.join(', ')}` : ''
   return `${annex.optional ? 'annexe optional' : 'annexe due'}${after} (${annex.sources.map((s) => s.label).join(', ')})`
 }
 
-/** get_annexe: which annex each size category carries, from annexRequirements of @kledg/law. */
+/** get_annexe: which annex each size category carries (PCG art. 811-6 to 811-9). */
 function annexeSummary(): string {
-  const all = annexRequirements({ category: 'medium', simplifiedRegime: false })
+  const all = annexOf('medium', false)
   return `Annexe des comptes annuels of a fiscal year (${all.sources.map((s) => s.label).join(', ')}), driven by the size category of the approval (confirmed, else proposed): micro-entreprise (${microAnnex(false)}; managing participations and securities: ${microAnnex(true)}), small company under the régime simplifié (${annexArticles('small', true)}), small company (${annexArticles('small', false)}) or medium and large (${annexArticles('medium', false)}). Returns each note (rules and methods, changes of method or estimate and corrections of errors, fixed assets, depreciation, provisions and impairments, revaluation, subsidiaries and participations, receivables and debts by maturity, equity, own shares, accruals, exceptional result, tax credits, related parties, officers, commitments off the balance sheet, headcount, events after the closing) with its PCG source and its tables, what the user must still answer (missing), warnings, the register of accounting methods and the changes of the year. Figures come from the validated entries.`
 }
 

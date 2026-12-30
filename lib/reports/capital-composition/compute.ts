@@ -21,27 +21,39 @@
  *   record).
  */
 
-import { readNearestMillesime } from '@/lib/forms/millesime'
-import { form2059FCapital, isSubsidiary } from '@kledg/law'
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
+import * as F2050_2059_f from '@kledg/law/F2050_2059_f'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
+import { decimal, integer, date, textInForce } from '@kledg/law/valeurs'
+import * as Ccom_l233_1 from '@kledg/law/Ccom_l233_1'
+import { bpRate } from '@/lib/law/numbers'
+
 import { centsToDecimal, formatCentsFr } from '@/lib/utils/money'
 
 /**
  * Who forms 2033-F and 2059-F list (10 % of the capital at least, held
- * directly) and their totals of associates and shares, as @kledg/law reads
- * the form of `millesime` (`form2059FCapital`; the 2033-F has the same
+ * directly) and their totals of associates and shares, as the 2059-F
+ * module of `millesime` reads them (`compositionDuCapital`; the 2033-F has the same
  * rule). When that millésime is not held, the nearest one held is read and
  * returned, so the page can say so; null when none is.
  */
 function capitalForm(millesime: number, holdings: { kind: 'PHYSICAL' | 'LEGAL'; shares: number; hundredths: number }[]) {
-  const input = (m: number) => ({
-    millesime: m,
-    legalHolders: holdings.filter((h) => h.kind === 'LEGAL').length,
-    legalShares: holdings.filter((h) => h.kind === 'LEGAL').reduce((t, h) => t + h.shares, 0),
-    naturalHolders: holdings.filter((h) => h.kind === 'PHYSICAL').length,
-    naturalShares: holdings.filter((h) => h.kind === 'PHYSICAL').reduce((t, h) => t + h.shares, 0),
-    holdingsHundredths: holdings.map((h) => h.hundredths),
+  const held = nearestHeldMillesime(millesime, (m) => holdsMillesime(F2050_2059_f, m))
+  if (!held) return null
+  const legal = holdings.filter((h) => h.kind === 'LEGAL')
+  const natural = holdings.filter((h) => h.kind === 'PHYSICAL')
+  const r = F2050_2059_f.compositionDuCapital({
+    millesimeIn: millesimeIn(F2050_2059_f, held.millesime, '2059-F-SD'),
+    ligneP1In: integer(legal.length),
+    ligneP3In: integer(legal.reduce((t, h) => t + h.shares, 0)),
+    ligneP2In: integer(natural.length),
+    ligneP4In: integer(natural.reduce((t, h) => t + h.shares, 0)),
+    detentionsIn: holdings.map((h) => {
+      if (!Number.isSafeInteger(h.hundredths) || h.hundredths < 0) throw new RangeError(`a holding must be a whole number of hundredths of a percent, got ${h.hundredths}`)
+      return decimal(`${h.hundredths}/10000`)
+    }),
   })
-  return readNearestMillesime(millesime, (m) => form2059FCapital(input(m)))
+  return { ...held, totalHolders: Number(r.ligneP5), totalShares: Number(r.ligneP6), listed: [...r.aLister] }
 }
 
 const SHARE_WORDS: Record<string, { singular: string; plural: string }> = {
@@ -126,13 +138,12 @@ export function sharePercentHundredths(shares: number, total: number): number {
  * filed with (the year the liasse of the fiscal year is filed). `asOf`: the
  * day the composition is read on (the closing of the fiscal year), for the
  * holder of more than half of the capital (C. com. L233-1, @kledg/law
- * `isSubsidiary`); the last day of the year before the millésime when left out.
+ * `Ccom_l233_1.filiale`); the last day of the year before the millésime when left out.
  */
 export function buildCapitalComposition(company: CapitalCompanyInput, holders: ShareholderInput[], millesime: number, asOf: string = `${millesime - 1}-12-31`): CapitalComposition {
   const moreThanHalf = (hundredths: number) => {
-    const law = isSubsidiary({ asOf, capitalBasisPoints: hundredths })
-    if (!law.applicable) throw new Error(`No version of C. com. art. L233-1 held on ${asOf}`)
-    return law.subsidiary
+    if (!textInForce(Ccom_l233_1, asOf)) throw new Error(`No version of C. com. art. L233-1 held on ${asOf}`)
+    return Ccom_l233_1.filiale({ dateAppreciationIn: date(asOf), fractionDuCapitalIn: bpRate(hundredths, 'capitalBasisPoints') }).filiale
   }
   const total = company.totalShares && company.totalShares > 0 ? company.totalShares : null
   const nominal = company.nominalCents && company.nominalCents > 0 ? company.nominalCents : null

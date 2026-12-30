@@ -1,15 +1,17 @@
 /**
  * The amounts of the declaration of fees (DAS2) per beneficiary (rules.ts),
  * pure. Sources: CGI art. 240, 1 and 1 bis, art. 241;
- * BOI-BIC-DECLA-30-70-20 § 140 (threshold, @kledg/law feesReturnThreshold:
+ * BOI-BIC-DECLA-30-70-20 § 140 (threshold, @kledg/law Cgi_240.seuilDoctrinal:
  * 2 400 € from the payments of 2024, 1 200 € before), § 160 (sums paid in
  * the calendar year), § 170 (gross amount), § 300 and § 310 (allowances
  * and reimbursements shown apart). Fictitious data.
  */
 
 import { describe, expect, it } from 'vitest'
-import { das2AmountToDeclare, das2BeneficiaryListed, feesReturnThreshold } from '@kledg/law'
-import { feeColumns, feesAccounts, feesAllowanceAccounts, FEE_NATURES, onlineFormLimit } from '../law-missing'
+import * as Cgi_240 from '@kledg/law/Cgi_240'
+import * as Das2_etat from '@kledg/law/Das2_etat'
+import { cents, integer, money } from '@kledg/law/valeurs'
+import { das2Form, feeColumns, feesAccounts, feesAllowanceAccounts, FEE_NATURES, onlineFormLimit } from '../law-missing'
 import { feesPaid, natureOf, type FeesEntry, type FeesLine } from '../rules'
 
 const accounts = feesAccounts('2026-12-31')
@@ -44,7 +46,7 @@ describe('law-missing of the DAS2', () => {
     expect(onlineFormLimit().beneficiaries).toBe(50)
   })
 
-  it('lays the columns out as the form of the year of payment, from @kledg/law das2Columns', () => {
+  it('lays the columns out as the form of the year of payment, from colonnesDeLEtat of the Das2 module', () => {
     const form = feeColumns(2026)
     expect(form.heldMillesime).toBe(2026)
     expect(form.columns.map((c) => c.nature)).toEqual([...FEE_NATURES])
@@ -65,17 +67,23 @@ describe('law-missing of the DAS2', () => {
     expect(feeColumns(2027).heldMillesime).toBe(2026)
   })
 
-  it('lists a beneficiary above 2 400 € on the form, and declares the sums VAT included (das2BeneficiaryListed, das2AmountToDeclare)', () => {
-    expect(das2BeneficiaryListed({ millesime: 2026, yearCents: 240_000 })).toMatchObject({ available: true, thresholdCents: 240_000, listed: false })
-    expect(das2BeneficiaryListed({ millesime: 2026, yearCents: 240_001 })).toMatchObject({ listed: true })
+  it('lists a beneficiary above 2 400 € on the form, and declares the sums VAT included (sommesAIndiquer, montantADeclarer)', () => {
+    const listed = (yearCents: number) => Das2_etat.sommesAIndiquer({ millesimeIn: integer(2026), sommesDeLAnneeIn: money(yearCents) })
+    expect([cents(listed(240_000).seuil), listed(240_000).aIndiquer]).toEqual([240_000, false])
+    expect(listed(240_001).aIndiquer).toBe(true)
     // Above 2^31 cents
-    expect(das2AmountToDeclare({ millesime: 2026, taxIncludedCents: 3_000_000_000 })).toMatchObject({ available: true, amountCents: 3_000_000_000 })
+    expect(cents(Das2_etat.montantADeclarer({ millesimeIn: integer(2026), sommesToutesTaxesComprisesIn: money(3_000_000_000), retenueALaSourceIn: money(0) }).montant)).toBe(3_000_000_000)
+    expect(das2Form(2024)).toBeNull()
   })
 
   it('reads the threshold from @kledg/law: more than 2 400 € from 2024, 1 200 € before', () => {
-    expect(feesReturnThreshold({ paymentYear: 2026, paidCents: 240_000 })).toMatchObject({ applicable: true, thresholdCents: 240_000, toDeclare: false })
-    expect(feesReturnThreshold({ paymentYear: 2026, paidCents: 240_001 })).toMatchObject({ toDeclare: true })
-    expect(feesReturnThreshold({ paymentYear: 2023, paidCents: 130_000 })).toMatchObject({ thresholdCents: 120_000, toDeclare: true })
+    const threshold = (year: number, paidCents: number) => {
+      const r = Cgi_240.seuilDoctrinal({ anneeDeVersementIn: integer(year), sommesVerseesIn: money(paidCents) })
+      return { thresholdCents: cents(r.seuil), toDeclare: r.aDeclarer }
+    }
+    expect(threshold(2026, 240_000)).toEqual({ thresholdCents: 240_000, toDeclare: false })
+    expect(threshold(2026, 240_001)).toMatchObject({ toDeclare: true })
+    expect(threshold(2023, 130_000)).toEqual({ thresholdCents: 120_000, toDeclare: true })
   })
 })
 

@@ -5,11 +5,11 @@
  * performed on or before it belongs to the closed year.
  * - Purchase: the debt is taken into the year when it arose on or before
  *   the closing and is known by the day the accounts are drawn up
- *   (liabilityToRecognise of @kledg/law, C. com. L123-20, al. 3): charge
+ *   (Ccom_l123_20.passifARetenir of @kledg/law, C. com. L123-20, al. 3): charge
  *   accounts of the invoice and its VAT (44586) against 4081, factures non
  *   parvenues; a credit note goes to 4098, avoirs non encore reçus.
  * - Sale: income realised at the closing day (law-missing.ts,
- *   incomeRealisedAtClosing, C. com. L123-21): 4181, factures à établir,
+ *   incomeRealisedAtClosing, C. com. L123-21, Ccom_l123_21.beneficesRealises): 4181, factures à établir,
  *   against the revenue accounts and the VAT (44587); a credit note goes to
  *   4198, avoirs à établir.
  * One entry per side, on the last day of the year, found again by its
@@ -22,10 +22,27 @@
  * currency.
  */
 
-import { liabilityToRecognise, type LawSource } from '@kledg/law'
+import * as Ccom_l123_20 from '@kledg/law/Ccom_l123_20'
+import * as Ccom_l123_21 from '@kledg/law/Ccom_l123_21'
+import { date, textInForce } from '@kledg/law/valeurs'
 import { listedAccount, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
 import type { ClosingLine } from './foreign-currency'
-import { incomeRealisedAtClosing } from './law-missing'
+import { textSourceIn, type TextSource } from '@/lib/law/text-source'
+
+/**
+ * "Seuls les bénéfices réalisés à la date de clôture d'un exercice peuvent
+ * être inscrits dans les comptes annuels." (C. com. L123-21, al. 1,
+ * `Ccom_l123_21.beneficesRealises`). A sale delivered (goods) or performed
+ * (services) on or before the closing day is realised at that day: its
+ * income belongs to the year even when the invoice is issued after it
+ * (produit à recevoir, account 4181). The second alinéa (partially performed
+ * operations) is not applied: a simple company records the income when the
+ * delivery is done.
+ */
+export function incomeRealisedAtClosing(input: { closingDate: string; deliveredOn: string }): { recognise: boolean; sources: TextSource[] } {
+  const r = Ccom_l123_21.beneficesRealises({ dateAppreciationIn: date(input.closingDate), realisationIn: date(input.deliveredOn), partiellementExecuteeIn: false, accepteeParLeCocontractantIn: false, realisationCertaineIn: false, beneficeGlobalEvaluableIn: false })
+  return { recognise: r.peutEtreInscrit, sources: textSourceIn('C. com., art. L123-21', Ccom_l123_21, input.closingDate) }
+}
 
 export type AccrualSide = 'purchase' | 'sale'
 
@@ -71,7 +88,7 @@ export interface AccrualsPlan {
   skipped: AccrualSkip[]
   /** Lines of the entry of each side (empty when nothing to book). */
   lines: Record<AccrualSide, ClosingLine[]>
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export const ACCRUAL_REFERENCE_PREFIX = { purchase: 'FNP-', sale: 'FAE-' } as const
@@ -117,7 +134,7 @@ export function planAccruals(
 ): AccrualsPlan {
   const items: AccrualItem[] = []
   const skipped: AccrualSkip[] = []
-  const sources = new Map<string, LawSource>()
+  const sources = new Map<string, TextSource>()
   // Amount per account of each side, signed as the entry books it (debit positive)
   const totals: Record<AccrualSide, Map<string, { label: string; cents: number }>> = { purchase: new Map(), sale: new Map() }
   const add = (side: AccrualSide, account: ChartAccountRef, cents: number) => {
@@ -137,9 +154,12 @@ export function planAccruals(
     if (invoice.deliveryDate > year.endDate) continue
     const side = sideOf(invoice)
     if (side === 'purchase') {
-      const rule = liabilityToRecognise({ closingDate: year.endDate, arisenOn: invoice.deliveryDate, knownOn: invoice.knownOn, accountsDrawnUpOn })
-      if (!rule.applicable || !rule.recognise) continue
-      for (const s of rule.sources) sources.set(s.label, s)
+      const inForce = textInForce(Ccom_l123_20, year.endDate)
+      if (!inForce) continue
+      const rule = Ccom_l123_20.passifARetenir({ dateAppreciationIn: date(year.endDate), naissanceDuPassifIn: date(invoice.deliveryDate), connaissanceDuPassifIn: date(invoice.knownOn), etablissementDesComptesIn: date(accountsDrawnUpOn) })
+      if (!rule.aRetenir) continue
+      const source = { label: 'Code de commerce, art. L123-20', url: inForce.text?.url ?? '' }
+      sources.set(source.label, source)
     } else {
       const rule = incomeRealisedAtClosing({ closingDate: year.endDate, deliveredOn: invoice.deliveryDate })
       if (!rule.recognise) continue

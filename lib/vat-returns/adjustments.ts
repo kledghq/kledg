@@ -14,7 +14,7 @@
  *   28 + 29 + Z5 to line AB, paid by the head of the group;
  * - the bases of the lines of operations the books cannot tell.
  * Notices 3310-NOT-CA3-SD n° 50449#29 and 3517-S-NOT-SD n° 51306#18; the
- * totals are computed by `ca3Totals` and `ca12Totals` of @kledg/law
+ * totals are computed by the scopes of the forms (`decompteTva` of Ca3_2026_cadre_b, the cadres of Ca12_2026_*)
  * (compute.ts).
  *
  * A null amount is not answered: its line stays to fill by hand. Amounts

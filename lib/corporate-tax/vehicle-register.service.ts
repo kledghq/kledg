@@ -32,13 +32,14 @@
  * A sole proprietor (legal form EI) is exempt from both taxes (CIBS art.
  * L. 421-127 and L. 421-139): read from the company, not typed.
  *
- * Sources: CIBS art. L. 421-164 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051214908,
- * art. D. 421-49-1 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000052036847,
- * art. A. 421-45 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049803994.
+ * Sources: CIBS art. L. 421-164 LEGIARTI000051214908,
+ * art. D. 421-49-1 LEGIARTI000052036847,
+ * art. A. 421-45 LEGIARTI000049803994.
  */
 
 import { z } from 'zod'
-import { cibsTaxRoundedToEuro } from '@kledg/law'
+import * as Cibs_l171_3 from '@kledg/law/Cibs_l171_3'
+import { cents as centsOf, date, money, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { calendarDay, centsField, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
@@ -191,12 +192,12 @@ const day = (value: Date) => calendarDayOf(value) as string
 /**
  * The sum to declare for one tax of a calendar year, in whole euros: the
  * total of the tax over the vehicles, rounded as CIBS art. L171-3 says
- * (@kledg/law cibsTaxRoundedToEuro, read on 31 December of the year).
+ * (@kledg/law Cibs_l171_3.arrondiMontantAcquitte, read on 31 December of the year).
  */
 function declaredEuros(cents: number, year: number): number {
-  const law = cibsTaxRoundedToEuro({ asOf: `${year}-12-31`, amountCents: cents })
-  if (!law.applicable) throw new RangeError(`No rounding rule of CIBS art. L171-3 for ${year}`)
-  return law.amountCents / 100
+  const asOf = `${year}-12-31`
+  if (!textInForce(Cibs_l171_3, asOf)) throw new RangeError(`No rounding rule of CIBS art. L171-3 for ${year}`)
+  return centsOf(Cibs_l171_3.arrondiMontantAcquitte({ dateAppreciationIn: date(asOf), montantIn: money(cents, 'amountCents') }).montantArrondi) / 100
 }
 
 const SELECT = {

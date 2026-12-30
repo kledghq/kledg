@@ -2,7 +2,7 @@
  * The 2494-SD of a quarter as a PDF worksheet
  * (lib/invoices/export-form-2494.service.tsx): page 1 (recapitulation, due
  * date), page 3 (salaries of CGI art. 182 A) and page 4 (CGI art. 182 A bis
- * and 182 B), columns as numbered on the form (form2494 of @kledg/law), the
+ * and 182 B), columns as numbered on the form (Ras2494_2026_declaration.declaration of @kledg/law), the
  * lines by beneficiary and what to check. A worksheet, never the official
  * return: the company files and pays it.
  */

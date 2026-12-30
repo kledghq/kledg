@@ -15,7 +15,8 @@ import { answersFor, categoriesForSide, CATEGORY_GROUPS, findCategory, searchTex
 import { buildPostingLines, defaultAnswerOf, isExploitantMeal, resolvePosting, type Answers } from '@/lib/simple/posting'
 import { MealSplitNote } from '@/components/features/expense-reports/meal-split-note'
 import type { ExpenseToReview } from '@/lib/simple/expenses-to-review.service'
-import { vatDueRule } from '@kledg/law'
+import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, UNIT } from '@kledg/law/valeurs'
 
 export interface CategoryChoice {
   categoryId: string
@@ -75,10 +76,11 @@ function CategoryDialogBody({ expense, onOpenChange, onConfirm, onReceipt, initi
         }).mealSplit ?? null)
       : null
   // A service of a supplier established outside France: its self-assessed VAT is due when the service is performed
-  // (vatDueRule of @kledg/law: CGI art. 269, 2, b bis; CIBS art. L214-7 from 2027), so the day of the service is asked.
+  // (@kledg/law Ordonnance_2025_1247_49.exigibilite: CGI art. 269, 2, b bis; CIBS art. L214-7 from 2027, due on the fait générateur), so the day of the service is asked.
   // Without a rule held for the day of the payment, the day is still asked.
-  const selfAssessedRule = vatDueRule({ asOf: expense.date.slice(0, 10), operation: 'reverse_charged_services' })
-  const selfAssessed = resolution?.status === 'ready' && resolution.posting.vatRule === 'self-assessed' && resolution.kind !== 'other' && (!selfAssessedRule.applicable || selfAssessedRule.dueOn === 'supply')
+  const due = Ordonnance_2025_1247_49.exigibilite({ dateAppreciationIn: date(expense.date.slice(0, 10)), operationIn: Ordonnance_2025_1247_49.OperationExigibilite.PrestationDueParLePreneur(UNIT), optionDebitsIn: false })
+  const dueOnSupply = due.code.tag === 'AucunCode' || due.moment.tag === 'FaitGenerateur'
+  const selfAssessed = resolution?.status === 'ready' && resolution.posting.vatRule === 'self-assessed' && resolution.kind !== 'other' && dueOnSupply
   const mealUnknown = expense.mealRule === 'unknown' && resolution?.status === 'ready' && isExploitantMeal(resolution.answers)
 
   return (

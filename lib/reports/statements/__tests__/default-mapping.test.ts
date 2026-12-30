@@ -19,12 +19,7 @@ import { allocateAccounts, type AccountTotals } from '../allocation'
 import { buildBalanceSheet } from '../balance-sheet'
 import { buildIncomeStatement } from '../income-statement'
 import { defaultBalanceSheetRules, defaultIncomeStatementRules } from '../default-rules'
-import {
-  abridgedBalanceSheetPlacement,
-  abridgedIncomeStatementPlacement,
-  balanceSheetPlacement,
-  incomeStatementPlacement,
-} from '@kledg/law'
+import { DEPRECIATION_COLUMN, placements } from '../law-placement'
 import { COMPLETE_BALANCE_SHEET_CONFIG_2026 } from '../../balance-sheet/config/default-pcg-config-complete-2026'
 import { SIMPLIFIED_BALANCE_SHEET_CONFIG_2026 } from '../../balance-sheet/config/default-pcg-config-simplified-2026'
 import { COMPLETE_INCOME_STATEMENT_CONFIG_2026 } from '../../income-statement/config/default-pcg-config-complete-2026'
@@ -351,14 +346,14 @@ describe.each(VARIANTS)('the default layouts follow the IR4 tables of @kledg/law
     const problems: string[] = []
     for (const code of BALANCE_SHEET_CODES) {
       for (const side of ['debit', 'credit'] as const) {
-        const r = variant === 'complete' ? balanceSheetPlacement(code, asOf, side) : abridgedBalanceSheetPlacement(code, asOf, side)
-        if (!r.applicable || r.placements.length === 0) continue
+        const r = placements('balance-sheet', variant, code, asOf, side)
+        if (!r || r.length === 0) continue
         const result = allocateAccounts(rules, [account(code, side === 'debit' ? 100 : 0, side === 'credit' ? 100 : 0)], 'balance-sheet', { variant, asOf })
         const a = result.allocations[0]
         const entry = entries[rules.findIndex((x) => x.id === a.lineId)]
         const postes: readonly string[] = entry.law?.postes ?? []
-        const ok = r.placements.some((p) => postes.includes(p.line) && (p.column === 'depreciation') === (a.slot === 'amortissement'))
-        if (!ok) problems.push(`${code} ${side}: ${entry.lineLabel} instead of ${r.placements.map((p) => p.line).join(' | ')}`)
+        const ok = r.some((p) => postes.includes(p.line) && (p.column === DEPRECIATION_COLUMN) === (a.slot === 'amortissement'))
+        if (!ok) problems.push(`${code} ${side}: ${entry.lineLabel} instead of ${r.map((p) => p.line).join(' | ')}`)
       }
     }
     expect(problems).toEqual([])
@@ -369,12 +364,12 @@ describe.each(VARIANTS)('the default layouts follow the IR4 tables of @kledg/law
     const entries = flatEntries(variant === 'complete' ? COMPLETE_INCOME_STATEMENT_CONFIG_2026 : SIMPLIFIED_INCOME_STATEMENT_CONFIG_2026)
     const problems: string[] = []
     for (const code of INCOME_STATEMENT_CODES) {
-      const r = variant === 'complete' ? incomeStatementPlacement(code, asOf) : abridgedIncomeStatementPlacement(code, asOf)
-      if (!r.applicable || r.placements.length === 0) continue
+      const r = placements('income-statement', variant, code, asOf, 'debit')
+      if (!r || r.length === 0) continue
       const a = allocateAccounts(rules, [account(code, 100)], 'income-statement').allocations[0]
       const entry = entries[rules.findIndex((x) => x.id === a.lineId)]
       const postes: readonly string[] = entry.law?.postes ?? []
-      if (!r.placements.some((p) => postes.includes(p.line))) problems.push(`${code}: ${entry.lineLabel} instead of ${r.placements.map((p) => p.line).join(' | ')}`)
+      if (!r.some((p) => postes.includes(p.line))) problems.push(`${code}: ${entry.lineLabel} instead of ${r.map((p) => p.line).join(' | ')}`)
     }
     expect(problems).toEqual([])
   })

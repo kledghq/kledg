@@ -2,9 +2,9 @@
  * The beneficial owners of a company as plain values (CMF L561-2-2,
  * R561-1; docs/registres.md): the natural persons who hold, directly or
  * indirectly, more than the threshold of the capital or of the votes
- * (beneficialOwnerThreshold of @kledg/law, strictly above 25 %), or control the company by other means (C.
+ * (Monetaire_et_financier_r561_1.parDetention of @kledg/law, strictly above 25 %), or control the company by other means (C.
  * com. L233-3, I, 3° and 4°); when there is none, its legal
- * representatives (R561-1, al. 2, beneficialOwnerFallback). Pure and
+ * representatives (R561-1, al. 2, Monetaire_et_financier_r561_1.representantsLegaux). Pure and
  * client-safe.
  *
  * Kledg reads:
@@ -18,11 +18,13 @@
  *   that is a legal person.
  * The history is every change of the persons or of the extent of their
  * control: each one is a modification to declare within the delay of
- * beneficialOwnerUpdateDeadline (R561-55).
+ * Monetaire_et_financier_r561_55.inscriptionModificative (R561-55).
  */
 
-import { beneficialOwnerThreshold, control } from '@kledg/law'
-import { inForce } from '@/lib/utils/law-format'
+import * as Ccom_l233_16 from '@kledg/law/Ccom_l233_16'
+import * as Monetaire_et_financier_r561_1 from '@kledg/law/Monetaire_et_financier_r561_1'
+import { date, Decimal, textInForce } from '@kledg/law/valeurs'
+import { bpRate } from '@/lib/law/numbers'
 import { addIsoDays } from '@/lib/utils/date'
 import { holdingsAt, totalShares, type LedgerMovement } from './share-ledger'
 
@@ -84,7 +86,7 @@ export interface OwnerCriterion {
   text: string
   /**
    * Votes only: the person controls the company within C. com. L233-16 II
-   * (control of @kledg/law): more than half the votes (1°). The presumption
+   * (Ccom_l233_16.controle of @kledg/law): more than half the votes (1°). The presumption
    * of 2° needs two successive years and is not read. Absent on the other
    * criteria.
    */
@@ -112,13 +114,26 @@ export interface BoInput {
   holders: readonly BoHolder[]
   controls: readonly BoControl[]
   representatives: readonly BoRepresentative[]
-  /** Day of the threshold read (beneficialOwnerThreshold): the rule of today, applied to the whole history. */
+  /** Day of the threshold read (Monetaire_et_financier_r561_1.parDetention): the rule of today, applied to the whole history. */
   lawAsOf: string
 }
 
-/** Whether a share of the capital or of the votes (fractions) passes the threshold of CMF R561-1 (beneficialOwnerThreshold of @kledg/law). */
+/** A share between 0 and 1 as a Catala decimal, to the millionth. */
+function fraction(n: number, name: string): Decimal {
+  if (!Number.isFinite(n) || n < 0 || n > 1) throw new RangeError(`${name} must be a fraction between 0 and 1, got ${n}`)
+  return new Decimal(BigInt(Math.round(n * 1_000_000)), BigInt(1_000_000))
+}
+
+/** Whether a share of the capital or of the votes (fractions) passes the threshold of CMF R561-1 (Monetaire_et_financier_r561_1.parDetention of @kledg/law). */
 function aboveThreshold(asOf: string, share: { capitalShare?: number; votingShare?: number }): boolean {
-  return inForce(beneficialOwnerThreshold({ asOf, ...share }), 'Seuil des bénéficiaires effectifs (CMF, art. R561-1)').beneficialOwner
+  const r = Monetaire_et_financier_r561_1.parDetention({
+    dateAppreciationIn: date(asOf),
+    partDuCapitalIn: fraction(share.capitalShare ?? 0, 'capitalShare'),
+    partDesDroitsDeVoteIn: fraction(share.votingShare ?? 0, 'votingShare'),
+    controleParToutAutreMoyenIn: false,
+  })
+  if (!r.applicable) throw new Error(`Seuil des bénéficiaires effectifs (CMF, art. R561-1): aucune règle de @kledg/law au ${asOf}`)
+  return r.beneficiaireEffectif
 }
 
 const pct = (bp: number) => `${(bp / 100).toFixed(2).replace('.', ',').replace(/,00$/, '')} %`
@@ -178,8 +193,10 @@ export function ownersAt(input: BoInput, day: string): OwnersAt {
       const others = [...byKey.values()].filter((o) => o !== e).map((o) => o.votesBp ?? (total > 0 ? Math.round((o.directShares / total + o.indirect) * 10_000) : Math.round(o.indirect * 10_000)))
       const legalHolders = [...holdings].filter(([id, h]) => h.shares > 0 && holderById.get(id)?.kind === 'legal').map(([, h]) => (total > 0 ? Math.round((h.shares * 10_000) / total) : 0))
       const largestOther = Math.max(0, ...others, ...legalHolders)
-      const law = control({ asOf: day, votingRightsBasisPoints: votesBp, largestOtherHolderBasisPoints: largestOther, heldTwoSuccessiveYears: false })
-      const controls = law.applicable && law.majorityOfVotingRights ? ('majority' as const) : undefined
+      const law = textInForce(Ccom_l233_16, day)
+        ? Ccom_l233_16.controle({ dateAppreciationIn: date(day), fractionDesDroitsDeVoteIn: bpRate(votesBp, 'votesBp'), fractionDuPremierAutreAssocieIn: bpRate(largestOther, 'largestOtherHolderBp'), detenueDeuxExercicesSuccessifsIn: false, majoriteDesOrganesDesigneeIn: false, influenceDominanteIn: false, controleConjointIn: false })
+        : null
+      const controls = law?.majoriteDesDroitsDeVote ? ('majority' as const) : undefined
       criteria.push({
         kind: 'votes',
         bp: votesBp,

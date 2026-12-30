@@ -1,8 +1,8 @@
 /**
  * The headcount of the pay of a year (CSS art. L130-1, I: the average of the year before, R130-1) and the thresholds
- * it crosses, with the five consecutive years of L130-1, II, from the real results of headcountThresholds and
- * employerThresholds of @kledg/law; and the averages of the years from the contracts (annualHeadcount and
- * monthlyHeadcountShare through lib/annexe/headcount.ts).
+ * it crosses, with the five consecutive years of L130-1, II, from the real results of headcountThresholds (lib/payroll/headcount.ts) and
+ * Securite_sociale_l130_1.franchissementSeuil of @kledg/law; and the averages of the years from the contracts (Securite_sociale_r130_1.effectifAnnuel and
+ * Securite_sociale_r130_1.partDuSalarie through lib/annexe/headcount.ts).
  */
 
 import { describe, expect, it } from 'vitest'
@@ -19,7 +19,8 @@ describe('employerHeadcountOf (CSS art. L130-1)', () => {
     // Eleven reached five consecutive years before: the measures under the five-year rule apply
     expect(byMeasure(h, 'mobility_payment')).toMatchObject({ threshold: 11, fiveYearRule: true, reachedThisYear: true, applies: true })
     expect(byMeasure(h, 'training_contribution')).toMatchObject({ threshold: 11, applies: true })
-    expect(byMeasure(h, 'fnal_full_rate')).toMatchObject({ threshold: 50, reachedThisYear: false, applies: false })
+    // CCH art. L813-5 counts the headcount of the year: the five years of CSS art. L130-1, II do not apply to the FNAL
+    expect(byMeasure(h, 'fnal_full_rate')).toMatchObject({ threshold: 50, fiveYearRule: false, reachedThisYear: false, applies: false })
     expect(h.sources.map((s) => s.label)).toContain('CGCT, art. L2333-64')
   })
 

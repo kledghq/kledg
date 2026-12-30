@@ -3,26 +3,27 @@
  * (0.26.0), each with a LAW-MISSING note. Pure and client-safe.
  *
  * What comes from @kledg/law is not restated: the 12,8 % withholding and
- * its exemption (dividendWithholding, withholdingExemptionDeadline), the
- * prélèvements sociaux (investmentIncomeSocialLevies), the retenue à la
+ * its exemption (Cgi_1671_c.versement, Cgi_117_quater.prelevementRevenusDistribues, Cgi_242_quater.demandeDeDispense), the
+ * prélèvements sociaux (Securite_sociale_l136_7.contributionALaSource, Cgi_1671_c.versement, Cgi_1678_quater.versement), the retenue à la
  * source of non-residents (nonResidentWithholdingRate), the 2777-SD and its
  * due date (form2777Lines, form2777DueDate), the IFU and its deadline
  * (ifuObligation, ifuBoxes), the
  * nine months of C. com. L232-13 (dividendPaymentDeadline) and the accounts
- * (pcgAccount, dividendsPayableAccounts, bankBalances).
+ * (Pcg_1131_1.compteDivisionnaire, Pcg_1214_45.dividendesAPayer, Pcg_1215_51.soldesBancaires).
  */
 
-import { pcgAccount } from '@kledg/law'
+import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import { listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 
-/** A line of the 2777-SD Kledg prints: the code @kledg/law gives (form2777Lines), or `conventional` for a line of cadre 7 at a conventional rate, which has no code on the form. */
+/** A line of the 2777-SD Kledg prints: the code @kledg/law gives (Rcm2777_2026_declaration.declaration), or `conventional` for a line of cadre 7 at a conventional rate, which has no code on the form. */
 export type Form2777LineCode = 'EA' | 'AB' | 'QG' | 'QI' | 'QH' | 'AAC' | 'AAI' | 'HE' | 'HF' | 'HK' | 'HA' | 'conventional'
 
 /**
  * The wording of the lines of the 2777-SD that Kledg prints next to the
- * amounts @kledg/law computes (form2777Lines gives the codes and the
+ * amounts @kledg/law computes (Rcm2777_2026_declaration.declaration gives the codes and the
  * amounts, not the wording).
  */
-// LAW-MISSING: wording of the lines of the 2777-SD (millésime 2026), form2777Lines gives the codes and amounts only: provisional, the wording of the form
+// LABELS: wording of the lines of the 2777-SD (millésime 2026), form2777Lines gives the codes and amounts only: provisional, the wording of the form
 export function form2777LineLabels(): Record<Form2777LineCode, string> {
   return {
     EA: 'Revenus distribués soumis au prélèvement de l’article 117 quater du CGI (12,8 %)',
@@ -40,15 +41,15 @@ export function form2777LineLabels(): Record<Form2777LineCode, string> {
   }
 }
 
-/** A zone of the IFU (2561) @kledg/law computes (ifuBoxes). */
+/** A zone of the IFU (2561) @kledg/law computes (Ifu2561_2026_feuillet.feuillet). */
 export type IfuZone = 'AY' | 'AZ' | 'AR' | 'AD' | 'DQ' | 'BX' | 'BN' | 'BP'
 
 /**
  * The wording of the zones of the IFU (2561) and the boxes of the 2042
- * they prefill: ifuBoxes of @kledg/law gives the amount of each zone, the
+ * they prefill: Ifu2561_2026_feuillet.feuillet of @kledg/law gives the amount of each zone, the
  * boxes only in its documentation.
  */
-// LAW-MISSING: wording of the zones of the IFU 2561 (millésime 2026) and the 2042 boxes they feed (ifuBoxes gives the amounts only): provisional, AY 2DC, AZ 2TS, AR 2TR, AD 2CK, DQ 2BH, BX 2DG; BN and BP (non-residents) feed no box of the 2042
+// LABELS: wording of the zones of the IFU 2561 (millésime 2026) and the 2042 boxes they feed (ifuBoxes gives the amounts only): provisional, AY 2DC, AZ 2TS, AR 2TR, AD 2CK, DQ 2BH, BX 2DG; BN and BP (non-residents) feed no box of the 2042
 export function ifuZoneLabels(): Record<IfuZone, { box: string | null; label: string }> {
   return {
     AY: { box: '2DC', label: 'Revenus distribués éligibles à l’abattement de 40 %' },
@@ -69,7 +70,7 @@ export function ifuZoneLabels(): Record<IfuZone, { box: string | null; label: st
  * applies the reduced rate or the exemption of the treaty (BOI-INT-DG-20-20-20-20). Kledg cannot fill the beneficiary's part: it
  * tracks that the company holds them (treatyFormsHeld).
  */
-// LAW-MISSING: the forms 5000 and 5001 a treaty rate on dividends requires (BOFiP BOI-INT-DG-20-20-20-20, no rule in @kledg/law): provisional, the reduced rate only once the company says it holds them
+// DOCTRINE: the forms 5000 and 5001 a treaty rate on dividends requires (BOFiP BOI-INT-DG-20-20-20-20, no rule in @kledg/law): provisional, the reduced rate only once the company says it holds them
 export const TREATY_FORMS = { forms: '5000 et 5001', source: 'BOI-INT-DG-20-20-20-20' } as const
 
 /**
@@ -77,10 +78,10 @@ export const TREATY_FORMS = { forms: '5000 et 5001', source: 'BOI-INT-DG-20-20-2
  * is paid: 4422 "Prélèvements forfaitaires non libératoires" for the
  * prélèvement of art. 117 quater, 4423 "Retenues et prélèvements sur les
  * distributions" for the prélèvements sociaux and the retenue à la source
- * (PCG list of art. 1121-1, labels from pcgAccount). No article of the PCG
+ * (PCG list of art. 1121-1, labels from Pcg_1131_1.compteDivisionnaire). No article of the PCG
  * functioning says which subdivision of 442 each one goes to.
  */
-// LAW-MISSING: the account of each withholding on a distribution under 442, and of the rounding of the 2777 to the euro (PCG art. 1121-1, no posting scheme in @kledg/law): provisional 4422 for the PFNL, 4423 for the prélèvements sociaux and the retenue à la source, 658 / 758 for the rounding
+// PRODUCT: the account of each withholding on a distribution under 442, and of the rounding of the 2777 to the euro (PCG art. 1121-1, no posting scheme in @kledg/law): provisional 4422 for the PFNL, 4423 for the prélèvements sociaux and the retenue à la source, 658 / 758 for the rounding
 export function withholdingAccounts(asOf: string): {
   incomeTax: { number: string; label: string }
   socialLevies: { number: string; label: string }
@@ -89,8 +90,8 @@ export function withholdingAccounts(asOf: string): {
   roundingIncome: { number: string; label: string }
 } {
   const label = (number: string) => {
-    const account = pcgAccount(number, asOf)
-    return account.applicable && account.label ? account.label : number
+    const account = compteDivisionnaire(subdivisionIn(number, asOf))
+    return (account.applicable && account.dansLaListe && listLabel(number)) || number
   }
   const pfnl = '4422'
   const distributions = '4423'

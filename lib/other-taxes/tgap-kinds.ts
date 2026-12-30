@@ -1,11 +1,11 @@
 /**
  * Constants of the TGAP the client also needs (no server import): the
- * components of @kledg/law `tgapLiability`, the operations of `tgap`, the
- * component each operation belongs to (`tgapOperationComponents`), and their
- * French labels.
+ * components of the TGAP, its operations, the component each operation
+ * belongs to (tgapOperationComponentsOf, tgap-law.ts), and their French
+ * labels.
  */
 
-import { tgapOperationComponents, type TgapComponent, type TgapOperation } from '@kledg/law'
+import { tgapOperationComponentsOf, type TgapComponent, type TgapOperation } from './tgap-law'
 
 export const TGAP_COMPONENTS = ['waste-reception', 'waste-transfer', 'radioactive-metallic-waste', 'emissions', 'lubricants', 'washing-products', 'extraction-materials'] as const satisfies readonly TgapComponent[]
 
@@ -64,14 +64,14 @@ export const TGAP_COMPONENT_LABELS: Record<TgapComponent, string> = {
 /**
  * The operations the company records under a component in `year`: those the
  * tariff table puts in it on 1 January or on 31 December
- * (`tgapOperationComponents`; C. douanes art. 266 sexies, then CGI art.
+ * (`tgapOperationComponentsOf`; C. douanes art. 266 sexies, then CGI art.
  * 299). None for a year the law holds no table for (before 2018).
  */
 export function tgapOperationsOf(component: TgapComponent, year: number): TgapOperation[] {
   return TGAP_OPERATIONS.filter((operation) =>
     [`${year}-01-01`, `${year}-12-31`].some((asOf) => {
-      const of = tgapOperationComponents({ asOf, operation })
-      return of.applicable && of.components.includes(component)
+      const of = tgapOperationComponentsOf(asOf, operation)
+      return of !== null && of.components.includes(component)
     }),
   )
 }

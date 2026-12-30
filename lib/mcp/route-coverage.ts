@@ -12,8 +12,10 @@
  * Reasons are French (they are copied into docs/mcp.md).
  */
 
-import { accountingRecordsRetention } from '@kledg/law'
-import { inForce, lawToday } from '@/lib/utils/law-format'
+import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
+import { date, int } from '@kledg/law/valeurs'
+import { heldScope } from '@/lib/law/held'
+import { lawToday } from '@/lib/utils/law-format'
 
 export type RouteCoverage =
   /** MCP tools doing what the handler does (several when the route combines steps). */
@@ -21,8 +23,9 @@ export type RouteCoverage =
   /** Why the handler stays out of the MCP server. */
   | { excluded: ExclusionReason }
 
-/** Years the books are kept (Code de commerce art. L123-22, accountingRecordsRetention of @kledg/law). */
-const RETENTION_YEARS = inForce(accountingRecordsRetention({ asOf: lawToday() }), 'C. com. L123-22').years
+/** Years the books are kept (Code de commerce art. L123-22, Ccom_l123_22.conservation of @kledg/law). */
+const RETENTION_TODAY = lawToday()
+const RETENTION_YEARS = heldScope(Ccom_l123_22, 'la conservation des documents comptables (C. com. L123-22)', RETENTION_TODAY, () => int(Ccom_l123_22.conservation({ dateAppreciationIn: date(RETENTION_TODAY) }).dureeAnnees))
 
 /** Why a route stays out of the MCP server. */
 export const EXCLUSIONS = {

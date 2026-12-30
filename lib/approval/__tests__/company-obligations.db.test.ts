@@ -6,7 +6,7 @@
  * holds 80 % of another company (its share register in Kledg):
  * - the approval pack reads the turnover and the balance sheet total of the
  *   books, the control link from the register, and requires an auditor
- *   (auditorRequired of @kledg/law: two of the three thresholds of D221-5);
+ *   (Ccom_l227_9_1.designation, Ccom_l821_43.designationGroupe, Ccom_l823_2_2.designationGroupe of @kledg/law: two of the three thresholds of D221-5);
  * - the company checks show it on the dashboard (auditor-required);
  * - the calendar lists the six documents de gestion prévisionnelle of 2026
  *   (provisionalDocuments: 18 M€ of turnover in R232-2), the first two by

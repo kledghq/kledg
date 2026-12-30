@@ -1,7 +1,7 @@
 /**
  * A non-resident associé in the distribution form of the dividends page
  * (dividends-page.tsx): the rate of CGI art. 187 shown from @kledg/law
- * (nonResidentWithholdingRate), 75 % once the user ticks a payment in a
+ * (Cgi_187.tauxDeLaRetenue), 75 % once the user ticks a payment in a
  * non-cooperative State (CGI art. 187, 2; Kledg holds no list of them), the
  * treaty rate left to the user, « sauf convention ».
  */

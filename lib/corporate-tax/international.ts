@@ -28,13 +28,40 @@
  */
 
 import { z } from 'zod'
-import { controlledForeignCompany, overseasInvestmentCredit, overseasInvestmentDeclaration, transferPricingDocumentation, transferPricingDocumentationFine, transferPricingReturn, type OverseasInvestmentScheme } from '@kledg/law'
+import * as Cgi_1735_ter from '@kledg/law/Cgi_1735_ter'
+import * as Cgi_209_b from '@kledg/law/Cgi_209_b'
+import * as Cgi_223_quinquies_b from '@kledg/law/Cgi_223_quinquies_b'
+import * as Cgi_242_sexies from '@kledg/law/Cgi_242_sexies'
+import * as Cgi_244_quater_w from '@kledg/law/Cgi_244_quater_w'
+import * as Cgian2_102_z from '@kledg/law/Cgian2_102_z'
+import * as Lpf_l13_aa from '@kledg/law/Lpf_l13_aa'
+import * as Lpf_l13_ab from '@kledg/law/Lpf_l13_ab'
+import { cents, date, decimal, isoDate, money, textInForce, UNIT } from '@kledg/law/valeurs'
 import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
 import { MAX_AMOUNT_CENTS } from '@/lib/utils/money'
 import type { Adjustment } from './compute'
 import { liasseLinesOf } from './liasse-lines'
+import { bpRound } from '@/lib/law/numbers'
 
-export const OVERSEAS_SCHEMES = ['199 undecies A', '199 undecies B', '199 undecies C', '217 undecies', '217 duodecies', '244 quater W', '244 quater X', '244 quater Y', 'other'] as const satisfies readonly OverseasInvestmentScheme[]
+export const OVERSEAS_SCHEMES = ['199 undecies A', '199 undecies B', '199 undecies C', '217 undecies', '217 duodecies', '244 quater W', '244 quater X', '244 quater Y', 'other'] as const
+/** The scheme of an overseas productive investment (the cases of Cgi_242_sexies.Regime). */
+export type OverseasInvestmentScheme = (typeof OVERSEAS_SCHEMES)[number]
+
+const SCHEMES: Record<OverseasInvestmentScheme, () => Cgi_242_sexies.Regime> = {
+  '199 undecies A': () => Cgi_242_sexies.Regime.Article199UndeciesA(UNIT),
+  '199 undecies B': () => Cgi_242_sexies.Regime.Article199UndeciesB(UNIT),
+  '199 undecies C': () => Cgi_242_sexies.Regime.Article199UndeciesC(UNIT),
+  '217 undecies': () => Cgi_242_sexies.Regime.Article217Undecies(UNIT),
+  '217 duodecies': () => Cgi_242_sexies.Regime.Article217Duodecies(UNIT),
+  '244 quater W': () => Cgi_242_sexies.Regime.Article244QuaterW(UNIT),
+  '244 quater X': () => Cgi_242_sexies.Regime.Article244QuaterX(UNIT),
+  '244 quater Y': () => Cgi_242_sexies.Regime.Article244QuaterY(UNIT),
+  other: () => Cgi_242_sexies.Regime.AutreRegime(UNIT),
+}
+
+/** The forms the articles name (CGI art. 223 quinquies B: 2257-SD; art. 242 sexies: 2083-SD). */
+const TRANSFER_PRICING_FORM = '2257-SD'
+const OVERSEAS_FORM = '2083-SD'
 
 /** Cents, integers within the amounts Kledg stores (client-safe: lib/api/zod-fields pulls the server errors). */
 const centsField = (options: { min?: number; negative?: string } = {}) =>
@@ -148,27 +175,77 @@ const links = (f: InternationalFacts) => ({
   groupHasLargeEntity: f.groupHasLargeEntity ?? false,
 })
 
-/** The rule of CGI art. 209 B for a foreign enterprise or entity typed (`controlledForeignCompany`). */
+/** A percentage between 0 and 100 as a Catala fraction. */
+const percentShare = (n: number | undefined, name: string) => {
+  const v = n ?? 0
+  if (!Number.isFinite(v) || v < 0 || v > 100) throw new RangeError(`${name} must be a percentage between 0 and 100, got ${v}`)
+  return decimal(Math.round(v * 10_000) / 1_000_000)
+}
+
+/** The rule of CGI art. 209 B for a foreign enterprise or entity typed (`Cgi_209_b.beneficesEtrangers`), and the return of CGI ann. II art. 102 Z; null before the text. */
 function controlledForeignOf(e: ForeignEntity) {
-  return controlledForeignCompany({
-    asOf: e.closingOn,
-    form: e.form,
-    ...(e.form === 'entity' && e.holdingPercent !== undefined ? { holdingPercent: e.holdingPercent } : {}),
-    heldByLinkedFrenchCompanies: e.heldByLinkedFrenchCompanies ?? false,
-    notTaxed: e.notTaxed ?? false,
-    localTaxCents: e.localTaxCents,
-    frenchTaxCents: e.frenchTaxCents,
-    inEu: e.inEu ?? false,
-    artificial: e.artificial ?? false,
-    mainPurposeProof: e.mainPurposeProof ?? false,
-    effectiveActivity: e.effectiveActivity ?? false,
-    profitCents: e.profitCents,
+  if (textInForce(Cgi_209_b, e.closingOn) === null) return null
+  const asOf = date(e.closingOn)
+  const holding = e.form === 'entity' ? e.holdingPercent : undefined
+  const r = Cgi_209_b.beneficesEtrangers({
+    dateAppreciationIn: asOf,
+    formeIn: e.form === 'branch' ? Cgi_209_b.Forme.EntrepriseExploitee(UNIT) : Cgi_209_b.Forme.EntiteJuridique(UNIT),
+    tauxDeDetentionIn: percentShare(holding, 'holdingPercent'),
+    detenueParDesEntreprisesFrancaisesLieesIn: e.heldByLinkedFrenchCompanies ?? false,
+    proportionDetenueIn: percentShare(holding, 'sharePercent'),
+    nonImposableIn: e.notTaxed ?? false,
+    impotLocalIn: money(e.localTaxCents, 'localTaxCents'),
+    impotEnFranceIn: money(e.frenchTaxCents, 'frenchTaxCents'),
+    etablieDansLUnionEuropeenneIn: e.inEu ?? false,
+    montageArtificielIn: e.artificial ?? false,
+    preuveObjetPrincipalIn: e.mainPurposeProof ?? false,
+    activiteIndustrielleOuCommercialeEffectiveIn: e.effectiveActivity ?? false,
+    beneficeIn: money(e.profitCents, 'profitCents'),
+    impotLocalComparableIn: true,
+    retenuesDeSourceTierceIn: money(0),
   })
+  const inI = r.controle && r.regimePrivilegie
+  const safeHarbour: 'eu' | 'purpose' | null = !inI ? null : r.excluParLeIi ? 'eu' : r.excluParLeIii ? 'purpose' : null
+  const s = Cgian2_102_z.declarationSelonArticle209B({ dateAppreciationIn: asOf, beneficesEtrangersIn: r })
+  return {
+    privilegedRegime: r.regimePrivilegie,
+    safeHarbour,
+    taxable: r.imposable,
+    taxableIncomeCents: cents(r.revenuImposable),
+    deemedReceivedOn: isoDate(r.dateAcquisition),
+    localTaxCreditCents: cents(r.impotLocalImputable),
+    withholdingCreditCents: cents(r.retenuesImputables),
+    statement: s.declarationComplete ? ('full' as const) : s.declarationReduite ? ('reduced' as const) : null,
+  }
+}
+
+type SizeFacts = { turnoverCents: number; grossAssetsCents: number; holdsLargeEntity: boolean; heldByLargeEntity: boolean; taxGroupMember: boolean; groupHasLargeEntity: boolean }
+
+/** The 2257-SD of CGI art. 223 quinquies B for the exercice closed on `closing` (`Cgi_223_quinquies_b.declaration`); null before the text. */
+function transferPricingReturnOf(closing: string, size: SizeFacts) {
+  if (textInForce(Cgi_223_quinquies_b, closing) === null) return null
+  const r = Cgi_223_quinquies_b.declaration({
+    dateAppreciationIn: date(closing),
+    chiffreAffairesHtIn: money(size.turnoverCents),
+    actifBrutIn: money(size.grossAssetsCents),
+    detientUneEntiteViseeIn: size.holdsLargeEntity,
+    detenueParUneEntiteViseeIn: size.heldByLargeEntity,
+    membreDUnGroupeFiscalIn: size.taxGroupMember,
+    groupeAvecUneEntiteViseeIn: size.groupHasLargeEntity,
+  })
+  return { due: r.declarationDue, dueDate: isoDate(r.dateLimite), filedByParent: r.souscriteParLaSocieteMere, transactionThresholdCents: cents(r.seuilDesOperations), form: TRANSFER_PRICING_FORM }
+}
+
+/** The 2083-SD of CGI art. 242 sexies for an investment (`Cgi_242_sexies.declaration`); null before the text. */
+function overseasDeclarationOf(closing: string, inv: { scheme: OverseasInvestmentScheme; leased?: boolean }) {
+  if (textInForce(Cgi_242_sexies, closing) === null) return null
+  const r = Cgi_242_sexies.declaration({ dateAppreciationIn: date(closing), regimeIn: SCHEMES[inv.scheme](), donneEnLocationIn: inv.leased ?? false })
+  return { due: r.declarationDue, lesseeIdentity: r.identiteDuLocataire, dueDate: isoDate(r.dateLimite), form: OVERSEAS_FORM }
 }
 
 /**
  * The share of the profits of each foreign enterprise or entity taxable in
- * France under CGI art. 209 B (`controlledForeignCompany`, taxableIncomeCents),
+ * France under CGI art. 209 B (`Cgi_209_b.beneficesEtrangers`, revenuImposable),
  * added back to the tax result on the line `liasseAdjustmentLine` gives the
  * profits of art. 209 B: L7 of the 2058-A-SD (« Résultats bénéficiaires visés
  * à l'article 209 B du CGI », part of K7) and, the 2033-B-SD naming none,
@@ -181,7 +258,7 @@ export function controlledForeignAdjustments(facts: InternationalFacts, closing:
   const out: Adjustment[] = []
   for (const e of facts.foreignEntities ?? []) {
     const cfc = controlledForeignOf(e)
-    if (!cfc.applicable || !cfc.taxable || cfc.taxableIncomeCents <= 0) continue
+    if (!cfc || !cfc.taxable || cfc.taxableIncomeCents <= 0) continue
     const slug = `${e.name}-${e.closingOn}`.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30)
     out.push({
       id: `cfc-${slug}`,
@@ -197,14 +274,33 @@ export function controlledForeignAdjustments(facts: InternationalFacts, closing:
   return out
 }
 
+/** The documentation of LPF art. L13 AA for the exercice opened on `start`, and the file of L13 AB (non-cooperative States); null before the text. */
+function transferPricingDocumentationOf(start: string, size: SizeFacts, nonCooperativeStateTransactions: boolean, formalNoticeOn: string | undefined) {
+  if (textInForce(Lpf_l13_aa, start) === null) return null
+  const asOf = date(start)
+  const r = Lpf_l13_aa.documentation({
+    dateAppreciationIn: asOf,
+    chiffreAffairesHtIn: money(size.turnoverCents),
+    actifBrutIn: money(size.grossAssetsCents),
+    detientUneEntiteViseeIn: size.holdsLargeEntity,
+    detenueParUneEntiteViseeIn: size.heldByLargeEntity,
+    membreDUnGroupeFiscalIn: size.taxGroupMember,
+    groupeAvecUneEntiteViseeIn: size.groupHasLargeEntity,
+    transactionsAvecDesEntreprisesAssocieesIn: true,
+    dateMiseEnDemeureIn: date(formalNoticeOn ?? start),
+  })
+  const c = Lpf_l13_ab.documentationSelonL13AA({ dateAppreciationIn: asOf, documentationIn: r, transactionsAvecUnEtatNonCooperatifIn: nonCooperativeStateTransactions })
+  return { due: r.documentationDue, thresholdCents: cents(r.seuil), nonCooperativeStateFileDue: c.documentationComplementaireDue, formalNoticeDeadline: formalNoticeOn === undefined ? null : isoDate(r.dateLimiteMiseEnDemeure) }
+}
+
 /** What the international facts call for, for the IS page: nothing when no condition is met. */
 export function internationalChecks(facts: InternationalFacts, ctx: InternationalContext): InternationalCheck[] {
   const checks: InternationalCheck[] = []
   const size = { turnoverCents: Math.max(ctx.turnoverCents, 0), grossAssetsCents: Math.max(ctx.grossAssetsCents, 0), ...links(facts) }
   const sizeItems = [`Chiffre d’affaires de l’exercice\u00a0: ${formatEuros(size.turnoverCents)}. Actif brut lu dans les comptes (classes 2 à 5 avant amortissements et dépréciations)\u00a0: ${formatEuros(size.grossAssetsCents)}.`]
 
-  const ret = transferPricingReturn({ asOf: ctx.closingDate, ...size })
-  if (!ret.applicable) {
+  const ret = transferPricingReturnOf(ctx.closingDate, size)
+  if (!ret) {
     checks.push({ id: 'transfer-pricing-return', severity: 'warning', title: 'Déclaration de prix de transfert (2257-SD)', detail: `Kledg ne connaît pas la règle de l’article 223 quinquies B du CGI pour un exercice clos le ${formatLawDay(ctx.closingDate)}\u00a0: vérifiez si la déclaration est due.` })
   } else if (ret.due) {
     checks.push({
@@ -217,20 +313,20 @@ export function internationalChecks(facts: InternationalFacts, ctx: Internationa
   }
 
   if (facts.foreignRelatedTransactions) {
-    const doc = transferPricingDocumentation({ asOf: ctx.startDate, ...size, foreignRelatedTransactions: true, nonCooperativeStateTransactions: facts.nonCooperativeStateTransactions ?? false, ...(facts.formalNoticeOn ? { formalNoticeOn: facts.formalNoticeOn } : {}) })
-    if (!doc.applicable) {
+    const doc = transferPricingDocumentationOf(ctx.startDate, size, facts.nonCooperativeStateTransactions ?? false, facts.formalNoticeOn || undefined)
+    if (!doc) {
       checks.push({ id: 'transfer-pricing-documentation', severity: 'warning', title: 'Documentation des prix de transfert', detail: `Kledg ne connaît pas la règle de l’article L13 AA du LPF pour un exercice ouvert le ${formatLawDay(ctx.startDate)}\u00a0: vérifiez si la documentation est due.` })
     } else if (doc.due || doc.nonCooperativeStateFileDue) {
-      const fine = transferPricingDocumentationFine({ asOf: ctx.closingDate, transactionsCents: facts.relatedTransactionsCents ?? 0 })
+      const fine = textInForce(Cgi_1735_ter, ctx.closingDate) === null ? null : Cgi_1735_ter.amende({ dateAppreciationIn: date(ctx.closingDate), transactionsConcerneesIn: money(facts.relatedTransactionsCents ?? 0), rectificationsIn: money(0) })
       const items = [...sizeItems]
       if (doc.due) items.push(`Seuil de chiffre d’affaires ou d’actif brut de la documentation\u00a0: ${formatEuros(doc.thresholdCents)} (LPF, art. L13 AA).`)
       if (doc.nonCooperativeStateFileDue) items.push('Transactions avec une entreprise liée d’un État ou territoire non coopératif\u00a0: une documentation complémentaire est due, avec les états financiers de l’entreprise bénéficiaire (LPF, art. L13 AB).')
       if (doc.formalNoticeDeadline) items.push(`Mise en demeure reçue\u00a0: la documentation est à produire au plus tard le ${formatLawDay(doc.formalNoticeDeadline)} (trente jours).`)
-      if (fine.applicable) {
+      if (fine) {
         items.push(
           facts.relatedTransactionsCents
-            ? `Défaut de production après mise en demeure\u00a0: amende de ${formatEuros(fine.minimumCents)} au moins et de ${formatEuros(fine.maximumCents)} au plus sur les transactions saisies, ou 5\u00a0% des rehaussements s’ils sont plus élevés, par exercice contrôlé (CGI, art. 1735 ter).`
-            : `Défaut de production après mise en demeure\u00a0: amende d’au moins ${formatEuros(fine.minimumCents)} par exercice contrôlé (CGI, art. 1735 ter). Saisissez le montant des transactions avec les entreprises liées pour en voir le plafond.`,
+            ? `Défaut de production après mise en demeure\u00a0: amende de ${formatEuros(cents(fine.amendeMinimale))} au moins et de ${formatEuros(cents(fine.amendeMaximale))} au plus sur les transactions saisies, ou 5\u00a0% des rehaussements s’ils sont plus élevés, par exercice contrôlé (CGI, art. 1735 ter).`
+            : `Défaut de production après mise en demeure\u00a0: amende d’au moins ${formatEuros(cents(fine.amendeMinimale))} par exercice contrôlé (CGI, art. 1735 ter). Saisissez le montant des transactions avec les entreprises liées pour en voir le plafond.`,
         )
       }
       checks.push({
@@ -245,7 +341,7 @@ export function internationalChecks(facts: InternationalFacts, ctx: Internationa
 
   for (const e of facts.foreignEntities ?? []) {
     const cfc = controlledForeignOf(e)
-    if (!cfc.applicable) {
+    if (!cfc) {
       checks.push({ id: 'controlled-foreign', severity: 'warning', title: `Entité à l’étranger\u00a0: ${e.name}`, detail: `Kledg ne connaît pas la règle de l’article 209 B du CGI pour un exercice clos le ${formatLawDay(e.closingOn)}\u00a0: vérifiez si ses bénéfices sont imposables en France.` })
       continue
     }
@@ -272,8 +368,16 @@ export function internationalChecks(facts: InternationalFacts, ctx: Internationa
   }
 
   for (const inv of facts.overseasInvestments ?? []) {
-    const decl = overseasInvestmentDeclaration({ asOf: ctx.closingDate, scheme: inv.scheme, leased: inv.leased ?? false })
-    if (!decl.applicable) {
+    if (inv.scheme === '244 quater W' && inv.creditBaseCents && !inServiceIn(inv, ctx.startDate, ctx.closingDate)) {
+      checks.push({
+        id: 'overseas-investment',
+        severity: 'warning',
+        title: `Crédit d’impôt outre-mer d’un autre exercice\u00a0: ${inv.label}`,
+        detail: `L’investissement est mis en service le ${formatLawDay(inv.inServiceOn ?? ctx.closingDate)}, hors de l’exercice\u00a0: le crédit de l’article 244 quater W du CGI est accordé au titre de l’année de la mise en service et s’impute sur l’impôt sur les sociétés de l’exercice au cours duquel elle intervient (CGI, art. 199 ter U et 220 Z quater). Kledg ne le compte pas sur cet exercice.`,
+      })
+    }
+    const decl = overseasDeclarationOf(ctx.closingDate, inv)
+    if (!decl) {
       checks.push({ id: 'overseas-investment', severity: 'warning', title: `Investissement outre-mer\u00a0: ${inv.label}`, detail: `Kledg ne connaît pas la règle de l’article 242 sexies du CGI pour un exercice clos le ${formatLawDay(ctx.closingDate)}\u00a0: vérifiez si la déclaration est due.` })
       continue
     }
@@ -288,7 +392,7 @@ export function internationalChecks(facts: InternationalFacts, ctx: Internationa
   return checks
 }
 
-/** The credit of an overseas productive investment of CGI art. 244 quater W (`overseasInvestmentCredit`), for the IS. */
+/** The credit of an overseas productive investment of CGI art. 244 quater W (`Cgi_244_quater_w.creditImpotOutreMer`), for the IS. */
 export interface OverseasCredit {
   label: string
   baseCents: number
@@ -296,21 +400,36 @@ export interface OverseasCredit {
   creditCents: number
 }
 
+/** Whether an investment of CGI art. 244 quater W is put into service in the exercice [startDate, closingDate] (the closing day when no day is typed). */
+const inServiceIn = (inv: OverseasInvestment, startDate: string, closingDate: string): boolean => {
+  const day = inv.inServiceOn ?? closingDate
+  return day >= startDate && day <= closingDate
+}
+
 /**
  * The credits for productive investments overseas of the exercice (CGI art.
- * 244 quater W, `overseasInvestmentCredit` at the day each one is put into
+ * 244 quater W, `Cgi_244_quater_w.creditImpotOutreMer` at the day each one is put into
  * service, else the closing): the investments typed under that scheme with
- * a base. A refundable credit (2069-RCI-SD line OutreMerSecteurProductif,
- * 2572-SD II-C). Null rate when @kledg/law holds no text for the day: the
- * investment is left out, and the check of its declaration says so.
+ * a base, put into service in the exercice. The credit is granted for the
+ * year it is put into service (244 quater W, IV, 1) and set off on the IS of
+ * that exercice (art. 199 ter U through art. 220 Z quater): an investment put
+ * into service in another exercice is left out here, and a check says so.
+ * A refundable credit (2069-RCI-SD line OutreMerSecteurProductif, 2572-SD
+ * II-C). Null rate when @kledg/law holds no text for the day: the investment
+ * is left out, and the check of its declaration says so.
  */
-export function overseasCredits(facts: InternationalFacts, closingDate: string): OverseasCredit[] {
+export function overseasCredits(facts: InternationalFacts, startDate: string, closingDate: string): OverseasCredit[] {
   const out: OverseasCredit[] = []
   for (const inv of facts.overseasInvestments ?? []) {
     if (inv.scheme !== '244 quater W' || !inv.creditBaseCents) continue
-    const rule = overseasInvestmentCredit({ asOf: inv.inServiceOn ?? closingDate, baseCents: inv.creditBaseCents, subjectToCorporateTax: true, inGuyaneOrMayotte: inv.inGuyaneOrMayotte ?? false })
-    if (!rule.applicable || rule.creditCents <= 0) continue
-    out.push({ label: inv.label, baseCents: inv.creditBaseCents, ratePercent: Math.round(rule.rate * 10_000) / 100, creditCents: rule.creditCents })
+    if (!inServiceIn(inv, startDate, closingDate)) continue
+    const asOf = inv.inServiceOn ?? closingDate
+    if (textInForce(Cgi_244_quater_w, asOf) === null) continue
+    if (inv.creditBaseCents < 0) throw new RangeError(`baseCents must not be negative, got ${inv.creditBaseCents}`)
+    const rule = Cgi_244_quater_w.creditImpotOutreMer({ dateAppreciationIn: date(asOf), assietteIn: money(inv.creditBaseCents), soumiseALImpotSurLesSocietesIn: true, realiseEnGuyaneOuAMayotteIn: inv.inGuyaneOrMayotte ?? false, excluDeLaMajorationIn: false, navireDePecheATauxReduitIn: false })
+    const creditCents = cents(rule.credit)
+    if (creditCents <= 0) continue
+    out.push({ label: inv.label, baseCents: inv.creditBaseCents, ratePercent: bpRound(rule.taux) / 100, creditCents })
   }
   return out
 }
@@ -331,8 +450,8 @@ export interface InternationalDeadline {
 export function internationalDeadlines(facts: InternationalFacts, ctx: InternationalContext): InternationalDeadline[] {
   const out: InternationalDeadline[] = []
   const size = { turnoverCents: Math.max(ctx.turnoverCents, 0), grossAssetsCents: Math.max(ctx.grossAssetsCents, 0), ...links(facts) }
-  const ret = transferPricingReturn({ asOf: ctx.closingDate, ...size })
-  if (ret.applicable && ret.due && !ret.filedByParent) {
+  const ret = transferPricingReturnOf(ctx.closingDate, size)
+  if (ret && ret.due && !ret.filedByParent) {
     out.push({
       key: ctx.closingDate,
       ruleId: 'prix-transfert-2257',
@@ -343,12 +462,12 @@ export function internationalDeadlines(facts: InternationalFacts, ctx: Internati
     })
   }
   const investments = (facts.overseasInvestments ?? []).filter((inv) => {
-    const d = overseasInvestmentDeclaration({ asOf: ctx.closingDate, scheme: inv.scheme, leased: inv.leased ?? false })
-    return d.applicable && d.due
+    const d = overseasDeclarationOf(ctx.closingDate, inv)
+    return d !== null && d.due
   })
   if (investments.length > 0) {
-    const d = overseasInvestmentDeclaration({ asOf: ctx.closingDate, scheme: investments[0].scheme, leased: investments[0].leased ?? false })
-    if (d.applicable) {
+    const d = overseasDeclarationOf(ctx.closingDate, investments[0])
+    if (d) {
       out.push({
         key: ctx.closingDate,
         ruleId: 'investissement-outre-mer',

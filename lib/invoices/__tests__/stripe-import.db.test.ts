@@ -526,6 +526,11 @@ describe.skipIf(!available)('Stripe invoices import (PostgreSQL, mocked Stripe A
       refundedCents: 1_000,
       ledgerVatCents: -1_000,
     })
+
+    // The return of 2026-T1 filed on 2026-04-20, after the credit note of 2026-04-08: that return takes it (Reg. 282/2011 art. 61, 1)
+    await prisma.declarationStatus.create({ data: { companyId: books.companyId, deadlineId: 'tva-oss:2026-T1', filedOn: new Date(Date.UTC(2026, 3, 20)) } })
+    expect(await loadOssReturn(books.companyId, { quarter: '2026-T1' })).toMatchObject({ rows: [{ country: 'AT', baseCents: 5_000, vatCents: 1_000 }], corrections: [], ledgerVatCents: 2_000, elsewhereVatCents: 1_000 })
+    expect(await loadOssReturn(books.companyId, { quarter: '2026-T2' })).toMatchObject({ rows: [], corrections: [], amountDueCents: 0, ledgerVatCents: -1_000, elsewhereVatCents: -1_000 })
   })
 
   it('imports the invoices all the same when the key cannot read credit notes', async () => {

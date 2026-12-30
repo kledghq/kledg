@@ -16,7 +16,11 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { severanceCsgBase, severanceIncomeTaxExemption, severancePayBase, socialSecurityCeiling } from '@kledg/law'
+import * as Cgi_80_duodecies from '@kledg/law/Cgi_80_duodecies'
+import * as Securite_sociale_l136_1_1 from '@kledg/law/Securite_sociale_l136_1_1'
+import * as Securite_sociale_l242_1 from '@kledg/law/Securite_sociale_l242_1'
+import { UNIT, cents, date, money } from '@kledg/law/valeurs'
+import { socialSecurityCeiling } from '../social-security-ceiling'
 import { computePayslip, EMPTY_YEAR_TO_DATE, NO_ELEMENTS, type PayslipInput, type YearToDate } from '../compute-payslip'
 import { payrollEntryLines } from '../payroll-entry'
 
@@ -200,14 +204,16 @@ describe('computePayslip, président of a SASU (mandat social, CSS art. L311-3, 
     const elements = { ...NO_ELEMENTS, terminationIndemnityCents: 10_000_000, terminationKind: 'officer_forced_departure' as const }
     const previousPay = { last12MonthsCents: 0, months: 0, last3MonthsCents: 0, leavePeriodCents: 0, previousYearCents: 3_000_000 }
     const forced = computePayslip({ month: '2026-03', contract: ending, employer: SOLO, elements, previousPay })
-    const held = <T extends { applicable: boolean }>(rule: T): Extract<T, { applicable: true }> => {
-      if (!rule.applicable) throw new Error('rule not held')
-      return rule as Extract<T, { applicable: true }>
-    }
-    const pass = held(socialSecurityCeiling({ asOf: '2026-03-31' })).yearlyCents
-    const tax = held(severanceIncomeTaxExemption({ asOf: '2026-03-31', kind: 'forced_officer_departure', indemnityCents: 10_000_000, annualGrossPayCents: 3_000_000, legalOrConventionalCents: 0, yearlyCeilingCents: pass }))
-    const base = held(severancePayBase({ asOf: '2026-03-31', severanceCents: 0, officerTerminationCents: 10_000_000, nonTaxableCents: tax.nonTaxableCents, yearlyCeilingCents: pass }))
-    const csg = held(severanceCsgBase({ asOf: '2026-03-31', severanceCents: 0, legalOrConventionalCents: 0, nonTaxableCents: 0, officerTerminationCents: 10_000_000, officerNonTaxableCents: tax.nonTaxableCents, yearlyCeilingCents: pass }))
+    const day = date('2026-03-31')
+    const ceiling = socialSecurityCeiling('2026-03-31')
+    if (!ceiling) throw new Error('PASS not held')
+    const pass = ceiling.yearlyCents
+    const r = Cgi_80_duodecies.partNonImposable({ dateAppreciationIn: day, natureIn: Cgi_80_duodecies.NatureIndemnite.CessationForceeDesFonctions(UNIT), indemniteIn: money(10_000_000), remunerationAnnuelleBruteIn: money(3_000_000), montantConventionnelOuLegalIn: money(0), plafondAnnuelIn: money(pass), droitAPensionIn: false })
+    const tax = { nonTaxableCents: cents(r.partNonImposable) }
+    const b = Securite_sociale_l242_1.indemnitesRupture({ dateAppreciationIn: day, indemnitesRuptureIn: money(0), indemnitesCessationFonctionsIn: money(10_000_000), partNonImposableIn: money(tax.nonTaxableCents), plafondAnnuelIn: money(pass) })
+    const base = { excludedCents: cents(b.partExclue), subjectCents: cents(b.partAssujettie) }
+    const c = Securite_sociale_l136_1_1.indemnitesRupture({ dateAppreciationIn: day, indemnitesRuptureIn: money(0), montantLegalOuConventionnelIn: money(0), partNonImposableRuptureIn: money(0), indemnitesCessationFonctionsIn: money(10_000_000), partNonImposableCessationIn: money(tax.nonTaxableCents), plafondAnnuelIn: money(pass) })
+    const csg = { subjectCents: cents(c.partAssujettie), excludedCents: cents(c.partExclue) }
     // Forced departure: not taxable within 3 PASS; excluded from contributions within 2 PASS
     expect(tax.nonTaxableCents).toBe(10_000_000)
     expect(base.excludedCents).toBe(2 * pass)

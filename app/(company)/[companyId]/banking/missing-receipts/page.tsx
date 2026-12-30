@@ -20,7 +20,8 @@ import { useCompanyAccess } from '@/components/features/companies/company-access
 import { responseError } from '@/hooks/use-cursor-list'
 import { centsToDecimal } from '@/lib/utils/money'
 import { plural } from '@/lib/utils/plural'
-import { accountingRecordsRetention } from '@kledg/law'
+import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
+import { date, int, textInForce } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 import type { MissingReceipts, MissingReceipt } from '@/lib/banking/missing-receipts.service'
 import type { AiPromptTarget } from '@/lib/ai-assist/prompts'
@@ -41,8 +42,9 @@ const ALL_ACCOUNTS = '__all__'
 
 /** The page description, with the retention period of a supporting document (C. com. L123-22, al. 2, through @kledg/law). */
 function receiptsDescription(): string {
-  const retention = accountingRecordsRetention({ asOf: lawToday() })
-  const keep = retention.applicable ? `, à conserver ${retention.years} ans (${retention.sources[0].label})` : ''
+  const today = lawToday()
+  const retention = textInForce(Ccom_l123_22, today) ? { years: int(Ccom_l123_22.conservation({ dateAppreciationIn: date(today) }).dureeAnnees) } : null
+  const keep = retention ? `, à conserver ${retention.years} ans (Code de commerce, art. L123-22, al. 2)` : ''
   return `Les opérations bancaires sans pièce justificative. Chaque écriture s'appuie sur une pièce${keep} : déposez-la ci-dessous, ou dans votre banque puis synchronisez.`
 }
 const THRESHOLD_KEY = 'kledg:missingReceipts:threshold'

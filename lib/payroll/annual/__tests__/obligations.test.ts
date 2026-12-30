@@ -100,7 +100,7 @@ describe('annual payroll obligations, an employer of 300 for years', () => {
   })
 })
 
-describe('thresholds of @kledg/law (yearlyObligationThreshold)', () => {
+describe('thresholds of @kledg/law (seuilEffectif of each article)', () => {
   it('applies the higher CSA rates only above 2 000 employees, not at 2 000 (C. trav. art. L6242-1, « excède »)', () => {
     const at = of(annualPayrollObligations(input({ headcounts: flat(2_000) })), 'csa')
     const above = of(annualPayrollObligations(input({ headcounts: flat(2_001) })), 'csa')
@@ -129,6 +129,13 @@ describe('five consecutive years of CSS L130-1, II', () => {
     const headcounts = { ...flat(10), 2025: payroll(30), 2026: payroll(30) }
     expect(of(annualPayrollObligations(input({ headcounts })), 'oeth')).toMatchObject({ applies: false, amountCents: null })
     expect(of(annualPayrollObligations(input({ headcounts })), 'oeth').reason).toContain('pas depuis cinq années civiles consécutives')
+  })
+
+  it('dates the DSN of an average headcount with decimals by its whole part', () => {
+    const r = annualPayrollObligations(input({ headcounts: flat(25.5) }))
+    expect(of(r, 'oeth').applies).toBe(true)
+    // Under 50 employees: the 15th of the month after the period (CSS art. R243-6, II).
+    expect(r.deadlines.find((d) => d.ruleId === 'paie-oeth')?.legalDate).toBe('2027-05-15')
   })
 
   it('cannot tell when the earlier headcounts are unknown', () => {

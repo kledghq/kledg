@@ -144,3 +144,121 @@ describe('legacy secret reader', () => {
     expect(users.sort()).toEqual(['lib/crypto/reencrypt.ts', 'lib/integrations/encryption.ts'])
   })
 })
+
+/**
+ * Kledg calls the law through the compiled Catala modules of @kledg/law
+ * (`@kledg/law/<Module>`, named for the text, and the conversions of
+ * `@kledg/law/valeurs`), never through the package root or the old
+ * hand-written domain entries (`@kledg/law/tva`, `@kledg/law/paie`...). The
+ * labels of the list of accounts, which the compiled PCG modules do not hold,
+ * come from the data of `@kledg/law/plan-comptable`. Tests included.
+ */
+describe('calls to @kledg/law', () => {
+  function allFiles(dir: string): string[] {
+    if (!existsSync(dir)) return []
+    const out: string[] = []
+    for (const name of readdirSync(dir)) {
+      if (name === 'node_modules' || name.startsWith('.')) continue
+      const full = path.join(dir, name)
+      if (statSync(full).isDirectory()) out.push(...allFiles(full))
+      else if (/\.(ts|tsx|mts|cts|js|mjs|cjs)$/.test(name) && !name.endsWith('.d.ts')) out.push(full)
+    }
+    return out
+  }
+
+  /** Every reference to @kledg/law in a source: static imports and re-exports (with their names), dynamic imports, require and vi.mock. */
+  function lawReferences(source: string): { specifier: string; names: string[] | null }[] {
+    const out: { specifier: string; names: string[] | null }[] = []
+    for (const m of source.matchAll(/(?:^|\n)\s*(?:import|export)\s+(?:type\s+)?([^'";]*?)\s*from\s*['"](@kledg\/law(?:\/[^'"]*)?)['"]/g)) {
+      const named = /^\{([\s\S]*)\}$/.exec(m[1].trim())
+      out.push({ specifier: m[2], names: named ? named[1].split(',').map((n) => n.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0]).filter(Boolean) : null })
+    }
+    for (const m of source.matchAll(/(?:import|require|vi\.mock|vi\.doMock)\s*\(\s*['"](@kledg\/law(?:\/[^'"]*)?)['"]/g)) out.push({ specifier: m[1], names: null })
+    for (const m of source.matchAll(/(?:^|\n)\s*import\s*['"](@kledg\/law(?:\/[^'"]*)?)['"]/g)) out.push({ specifier: m[1], names: null })
+    return out
+  }
+
+  /** Why a reference is not allowed; null when it is. */
+  function refused(ref: { specifier: string; names: string[] | null }): string | null {
+    const sub = ref.specifier.slice('@kledg/law'.length)
+    if (sub === '') return 'the package root'
+    if (sub === '/valeurs' || sub === '/plan-comptable' || /^\/[A-Z][A-Za-z0-9_]*$/.test(sub)) return null
+    return 'an old domain entry'
+  }
+
+  const files = ['app', 'components', 'hooks', 'lib', 'scripts', 'prisma', 'e2e', 'tests'].flatMap((dir) => allFiles(path.join(ROOT, dir)))
+    .concat(readdirSync(ROOT).filter((n) => /\.(ts|mts|mjs|js)$/.test(n)).map((n) => path.join(ROOT, n)))
+    .filter((file) => file !== __filename) // this file's examples below name the refused entries
+
+  it('imports only the compiled modules, valeurs and plan-comptable', () => {
+    const offenders = files.flatMap((file) => {
+      const source = readFileSync(file, 'utf8')
+      if (!source.includes('@kledg/law')) return []
+      return lawReferences(source).flatMap((ref) => {
+        const why = refused(ref)
+        return why ? [`${rel(file)}: ${ref.specifier}${ref.names ? ` { ${ref.names.join(', ')} }` : ''} (${why})`] : []
+      })
+    })
+    expect(offenders).toEqual([])
+  })
+
+  it('refuses the root and the old domain entries', () => {
+    const source = [
+      "import { corporateTax } from '@kledg/law'",
+      "import * as law from '@kledg/law'",
+      "import type { LawSource } from '@kledg/law/commun'",
+      "import { vatDueRule } from '@kledg/law/tva'",
+      "import { pcgAccount, PCG_CLASSES } from '@kledg/law/comptabilite'",
+      "const { apprenticeshipTax } = await import('@kledg/law/paie')",
+      "vi.mock('@kledg/law')",
+      "import { impotSurLesSocietes } from '@kledg/law/Cgi_219'",
+      "import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'",
+      "import { cents, date } from '@kledg/law/valeurs'",
+      "import { PCG_ACCOUNT_LIST, PCG_2019_ACCOUNT_LIST } from '@kledg/law/plan-comptable'",
+      "const Cgi269 = await import('@kledg/law/Cgi_269')",
+    ]
+    expect(source.map((line) => lawReferences(line).map(refused)[0])).toEqual([
+      'the package root',
+      'the package root',
+      'an old domain entry',
+      'an old domain entry',
+      'an old domain entry',
+      'an old domain entry',
+      'the package root',
+      null,
+      null,
+      null,
+      null,
+      null,
+    ])
+  })
+})
+
+/**
+ * One way to call and cite the law (lib/law/): each compiled module is
+ * imported whole under its own name (`import * as Cgi_219 from
+ * '@kledg/law/Cgi_219'`), and a text @kledg/law holds is cited through its
+ * module (lib/law/text-source.ts), so its link follows the version in force.
+ * The Légifrance links of the texts the package does not hold are written
+ * in lib/law/unheld-texts.ts only. The law-missing.ts files, whose rules
+ * are moving to @kledg/law, are left as they are until they go.
+ */
+describe('law usage', () => {
+  const lawMissing = (file: string) => /(^|\/)law-missing\.ts$/.test(rel(file))
+
+  it('imports each compiled module whole, under the name of the module', () => {
+    const offenders = FILES.filter((file) => !lawMissing(file)).flatMap((file) => {
+      const source = sources.get(file)!
+      if (!source.includes('@kledg/law/')) return []
+      return [...source.matchAll(/(?:^|\n)\s*import\s+(type\s+)?([^'";]*?)\s*from\s*['"]@kledg\/law\/([A-Z][A-Za-z0-9_]*)['"]/g)]
+        .filter((m) => m[2].trim() !== `* as ${m[3]}`)
+        .map((m) => `${rel(file)}: ${m[0].trim()}`)
+    })
+    expect(offenders).toEqual([])
+  })
+
+  it('writes Légifrance links in lib/law/unheld-texts.ts only', () => {
+    const offenders = FILES.filter((file) => !lawMissing(file) && rel(file) !== 'lib/law/unheld-texts.ts' && sources.get(file)!.includes('legifrance.gouv.fr')).map(rel)
+    expect(offenders).toEqual([])
+  })
+})

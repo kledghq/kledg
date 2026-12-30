@@ -13,7 +13,9 @@
  */
 
 import { z } from 'zod'
-import { otherTaxAccounts } from '@kledg/law'
+import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
+import { UNIT } from '@kledg/law/valeurs'
+import { listed } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
 import { computeDeadlines } from '@/lib/deadlines/engine'
 import { loadDeadlineContext, type CompanyContext } from '@/lib/deadlines/load-deadlines.service'
@@ -23,10 +25,10 @@ import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { formatCentsFr, parseCents } from '@/lib/utils/money'
 import { cvaeObligation, type CvaeObligation } from './cvae-obligation'
-import { cfeBaseShare, cfeMinimum, cfeSchedule, cfeYearSituation, expectedCfeCharge, type CfeAvis, type CfeSchedule, type CfeYearSituation, type ExpectedCfeCharge } from './cfe'
+import { cfeBaseShare, cfeMinimum, cfeReferenceYear, cfeSchedule, cfeYearSituation, expectedCfeCharge, type CfeAvis, type CfeSchedule, type CfeYearSituation, type ExpectedCfeCharge } from './cfe'
 import { checkCfe, type CfeExpectation } from './cfe-check'
 import { establishmentsOn, type CfeDeclarationEvent } from './establishments'
-import { cfePaymentDeadlines, cfeReferenceYear, BOI_CFE_MINIMUM, BOI_CVAE_DECLA, CGI_ANN4_199_0, NOTICE_1330, type CfePaymentDeadlines } from './law-missing'
+import { cfePaymentDeadlines, BOI_CFE_MINIMUM, BOI_CVAE_DECLA, CGI_ANN4_199_0, NOTICE_1330, type CfePaymentDeadlines } from './law-missing'
 import { loadCfePremises } from './load-cfe-facts.service'
 import { OCCUPANCY_LABELS, type Occupancy } from '@/lib/premises/law-missing'
 import {
@@ -47,6 +49,7 @@ import {
 } from './cvae'
 import { annualize, annualizedByDays, cvaePeriodOf, cvaeTurnoverFullYear, type CvaePeriod } from './period'
 import { LOCAL_TAX_SOURCES, type LocalTaxSource } from './sources'
+import { citeAll } from '@/lib/law/text-source'
 import { sumValueAdded, valueAddedFromBooks, type ValueAddedFromBooks } from './value-added'
 
 export const LocalTaxesQuerySchema = z.object({
@@ -216,9 +219,10 @@ async function draftState(companyId: string, reference: string): Promise<DraftSt
 }
 
 // PCG art. 1214-44 and the list of accounts: the CET (CFE and CVAE) is charged to 63511, credited to 447.
-const CET_ACCOUNTS = otherTaxAccounts('cet')
-// The taxe additionnelle à la CVAE, which prepare-cvae-entry.service.ts books on 63513 (otherTaxAccounts('otherLocalTax'))
-const LOCAL_TAX_CHARGE = otherTaxAccounts('otherLocalTax').charge
+const CET = Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.ContributionEconomiqueTerritoriale(UNIT) })
+const CET_ACCOUNTS = { charge: listed(CET.compteDeCharge), credit: listed(CET.compteCredite) }
+// The taxe additionnelle à la CVAE, which prepare-cvae-entry.service.ts books on 63513 (Pcg_1214_44.autresImpots, AutresImpotsLocaux)
+const LOCAL_TAX_CHARGE = listed(Pcg_1214_44.autresImpots({ impotIn: Pcg_1214_44.AutreImpot.AutresImpotsLocaux(UNIT) }).compteDeCharge)
 /** A line that names the CVAE or its relevé, and not the liquidation of the year before (1329-DEF). */
 const NAMES_CVAE = /cvae|1329-?ac|valeur ajout/i
 const NAMES_LIQUIDATION = /1329-?def|liquidation|solde/i
@@ -528,12 +532,12 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
     },
     plafonnement,
     deadlines: tracked,
-    sources: [
+    sources: citeAll(`${year}-12-31`, [
       S.cgi1447, S.cgi1467, S.cgi1477, S.cgi1478, S.cgi1647D, S.cgi1679quinquies, S.cgi1647Bsexies,
       S.cgi1586ter, S.cgi1586quater, S.cgi1586quinquies, S.cgi1586sexies, S.cgi1586septies, S.cgi1586septies2023, S.cgi1586octies, S.cgi1679septies, S.cgi1600, S.lf2025,
       S.bofipCvaeRates, S.bofipCvaeDecla, S.bofipAdditionalTax, S.bofipCfeDecla, S.bofipCfeMinimum, S.bofipCfePayment, S.bofipPlafonnement,
       S.form1447C, S.form1330, S.form1329AC, S.form1329DEF, S.cetPage,
       CGI_ANN4_199_0, BOI_CFE_MINIMUM, BOI_CVAE_DECLA, NOTICE_1330,
-    ],
+    ]),
   }
 }

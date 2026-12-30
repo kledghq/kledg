@@ -75,11 +75,13 @@ describe('contribution exceptionnelle of large companies', () => {
 
   it('schedules the advance payment of 98 % with the last acompte and the balance with the IS balance', () => {
     expect(exceptionalContributionSchedule('2025-12-31', k(41_200_000))).toMatchObject({ estimatedCents: k(41_200_000), estimateFrom: 'worksheet', advancePaymentCents: k(40_376_000), balanceDue: '2026-05-15', paidFrom: 'due', balanceCents: k(824_000), refundCents: 0, shortfallCents: 0 })
-    // Lines B07 and B08 of the relevé 2571-SD of the last acompte (isInstalment2571): 98 % of the contribution estimated, box 35 of page 1
+    // Lines B07 and B08 of the relevé 2571-SD of the last acompte (releveDAcompte and ligneB09 of the 2571 modules): 98 % of the contribution estimated, box 35 of page 1
+    // The figures of the text (Loi_2025_127_48.versementAnticipe) and the surcharge of CGI art. 1731 (Cgi_1731.majoration)
+    expect(exceptionalContributionSchedule('2025-12-31', k(41_200_000))?.figures).toEqual({ advancePercent: 98, shortfallPercent: 20, shortfallThresholdCents: k(1_200_000), surchargePercent: 5 })
     expect(exceptionalContributionSchedule('2025-12-31', k(41_200_000))?.releve2571).toMatchObject({ b07Cents: k(41_200_000), b08Cents: k(40_376_000), box35Cents: k(40_376_000) })
     // Above 2^31 cents, rounded to the euro: 41 200 000,50 € gives B07 41 200 001 € and B08 40 376 001 €
     expect(exceptionalReleveLines('2026-12-31', 4_120_000_050)).toMatchObject({ millesime: 2026, requestedMillesime: 2026, b07Cents: 4_120_000_100, b08Cents: 4_037_600_100, b09Cents: null, shippingTurnoverConditionMet: null })
-    // B09 of a shipping company under the tonnage tax (isInstalment2571): above 1 milliard € the condition is met
+    // B09 of a shipping company under the tonnage tax (releveDAcompte and ligneB09 of the 2571 modules): above 1 milliard € the condition is met
     expect(exceptionalReleveLines('2026-12-31', 4_120_000_050, 150_000_000_049)).toMatchObject({ b09Cents: 150_000_000_000, shippingTurnoverConditionMet: true })
     expect(exceptionalReleveLines('2026-12-31', 4_120_000_050, 90_000_000_000)).toMatchObject({ b09Cents: 90_000_000_000, shippingTurnoverConditionMet: false })
   })
@@ -103,6 +105,9 @@ describe('contribution exceptionnelle of large companies', () => {
     expect(liable?.severity).toBe('warning')
     expect(liable?.items?.join(' ')).toContain('41,2 %')
     expect(liable?.items?.join(' ')).toMatch(/Relevé d’acompte 2571-SD du dernier acompte de l’exercice.*ligne B07 .*ligne B08 .*\(case 35 de la page 1\), ligne B09 vide/)
+    // The shortfall with the figures of the text: 98 %, 20 % and 1,2 M€, the surcharge of 5 % (Loi_2025_127_48, Cgi_1731)
+    const short = corporateTaxChecks({ ...base, exceptional: { result, schedule: exceptionalContributionSchedule('2025-12-31', result.contributionCents, { estimate: { estimatedCents: k(30_000_000) }, paidCents: k(29_400_000) }) } }).find((c) => c.id === 'exceptional-contribution')
+    expect(short?.items?.join(' ')).toMatch(/inférieur de .* à 98\u00a0% de la contribution due\u00a0: l’écart dépasse 20\u00a0% et 1\D200\D000.*la majoration de 5\u00a0% s’appliquent/)
     const unknown = corporateTaxChecks({ ...base, exceptional: { result: { ...result, liable: false, previousKnown: false, contributionCents: 0 }, schedule: null } }).find((c) => c.id === 'exceptional-contribution')
     expect(unknown?.severity).toBe('info')
     expect(corporateTaxChecks({ ...base, exceptional: { result: { ...result, liable: false, contributionCents: 0 }, schedule: null } }).some((c) => c.id === 'exceptional-contribution')).toBe(false)

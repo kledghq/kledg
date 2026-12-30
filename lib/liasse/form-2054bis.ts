@@ -17,14 +17,16 @@
  * provision it was imputed on, line 3 is line 1 less line 2.
  *
  * Whole euros: each typed amount is rounded, the computed columns come from
- * the rounded ones, by form2054BisRevaluation and form2054BisImputedDeficits
- * of @kledg/law. The form prints no box
+ * the rounded ones, by `ecartsDeReevaluation` and
+ * `deficitsImputesSurLaProvisionSpeciale` of the 2054 bis module. The form prints no box
  * code. Source: form n° 2054 bis-SD 2026 (liasse 2050, cerfa n° 15949*08).
  */
 
 import { REVALUATION_ROWS, answered, centsAt, rowAnswered, type LiasseAnswers } from './answers'
-import { form2054BisImputedDeficits, form2054BisRevaluation } from '@kledg/law'
-import { cell, check, eurosAmount, lawForm, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
+import * as F2050_2054_bis from '@kledg/law/F2050_2054_bis'
+import { millesimeIn } from '@/lib/law/millesime'
+import { money } from '@kledg/law/valeurs'
+import { cell, check, eurosAmount, lawEuros, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 
 const GRID = 'revaluation2054bis' as const
 const DEFICITS = 'imputedDeficits2054bis' as const
@@ -50,8 +52,21 @@ export function buildForm2054Bis(answers: LiasseAnswers, millesime: number): Lia
       previousCumulativeCents: cents('previousCumulative'),
     }
   })
-  // Columns 5 and 6 and line 10: form2054BisRevaluation of @kledg/law
-  const law = lawForm(form2054BisRevaluation({ millesime, rows: typedRows }), '2054 bis-SD')
+  // Columns 5 and 6 and line 10: `ecartsDeReevaluation` of the 2054 bis module
+  const year = millesimeIn(F2050_2054_bis, millesime, '2054 bis-SD')
+  const column = (key: keyof (typeof typedRows)[number]) => typedRows.map((t) => money(t[key], key))
+  const r = F2050_2054_bis.ecartsDeReevaluation({
+    millesimeIn: year,
+    augmentationsDuBrutIn: column('grossIncreaseCents'),
+    augmentationsDesAmortissementsIn: column('depreciationIncreaseCents'),
+    supplementsDAmortissementIn: column('extraDepreciationCents'),
+    fractionsResiduellesIn: column('residualFractionCents'),
+    cumulsPrecedentsIn: column('previousCumulativeCents'),
+  })
+  const law = {
+    rows: r.cumulsFin.map((cumulative, i) => ({ cumulative: lawEuros(cumulative), specialProvision: lawEuros(r.provisionsSpeciales[i]) })),
+    totals: [r.totalColonne1, r.totalColonne2, r.totalColonne3, r.totalColonne4, r.totalColonne5, r.totalColonne6].map(lawEuros),
+  }
   const lines = REVALUATION_ROWS.map((r, i) => {
     const t = typedRows[i]
     const computed = law.rows[i]
@@ -70,17 +85,15 @@ export function buildForm2054Bis(answers: LiasseAnswers, millesime: number): Lia
   })
   const line1 = wholeEuros(centsAt(answers, DEFICITS, 'cadreB', 'openingFraction'), liasseDay(millesime))
   const sumOf = (key: 'extraDepreciationCents' | 'residualFractionCents') => typedRows.reduce((s, t) => s + t[key], 0)
-  const cadreBLaw = lawForm(
-    form2054BisImputedDeficits({
-      millesime,
-      openingFractionCents: centsAt(answers, DEFICITS, 'cadreB', 'openingFraction'),
-      column3TotalCents: sumOf('extraDepreciationCents'),
-      column4TotalCents: sumOf('residualFractionCents'),
-      imputedDeficitCents: centsAt(answers, DEFICITS, 'cadreB', 'imputedDeficit'),
-      provisionAtImputationCents: centsAt(answers, DEFICITS, 'cadreB', 'provisionAtImputation'),
-    }),
-    '2054 bis-SD',
-  )
+  const imputed = F2050_2054_bis.deficitsImputesSurLaProvisionSpeciale({
+    millesimeIn: year,
+    ligne1In: money(centsAt(answers, DEFICITS, 'cadreB', 'openingFraction'), 'openingFractionCents'),
+    totalColonne3In: money(sumOf('extraDepreciationCents'), 'column3TotalCents'),
+    totalColonne4In: money(sumOf('residualFractionCents'), 'column4TotalCents'),
+    deficitImputeIn: money(centsAt(answers, DEFICITS, 'cadreB', 'imputedDeficit'), 'imputedDeficitCents'),
+    provisionALImputationIn: money(centsAt(answers, DEFICITS, 'cadreB', 'provisionAtImputation'), 'provisionAtImputationCents'),
+  })
+  const cadreBLaw = { line2: lawEuros(imputed.ligne2), line3: lawEuros(imputed.ligne3) }
   const line2 = cadreBLaw.line2
   const cadreB = [
     cell(null, "1. Fraction incluse dans la provision spéciale au début de l'exercice", eurosAmount(line1), 'answer'),

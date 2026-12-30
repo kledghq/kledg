@@ -9,7 +9,10 @@
  * differ instead of leaving the company out silently.
  */
 
-import { participationKind, participationThresholds as lawParticipationThresholds, subsidiaryThreshold, type ParticipationKind as LawParticipationKind } from '@kledg/law'
+import * as Ccom_l233_1 from '@kledg/law/Ccom_l233_1'
+import * as Ccom_l233_2 from '@kledg/law/Ccom_l233_2'
+import { date, decimal, textInForce } from '@kledg/law/valeurs'
+import { bpOf, bpRate } from '@/lib/law/numbers'
 
 export interface YearSpan {
   id: string
@@ -56,29 +59,29 @@ export function shareOfCents(cents: number, bp: number): number {
 
 export type ParticipationKind = 'filiale' | 'participation' | 'autre'
 
-const KIND_OF_LAW: Record<LawParticipationKind, ParticipationKind> = { subsidiary: 'filiale', participation: 'participation', none: 'autre' }
-
 /**
  * What a holding of `bp` of another company's capital is on `asOf` (the
  * closing day of the period read): a filiale above half (Code de commerce
  * art. L233-1), a participation from 10 % to 50 % (art. L233-2), from
- * @kledg/law `participationKind`. The 2059-G-SD and 2033-G-SD forms list
+ * @kledg/law `Ccom_l233_1.filiale` and `Ccom_l233_2.participation`. The 2059-G-SD and 2033-G-SD forms list
  * them in those two groups. Null when the law holds no rule on that day.
  */
 export function participationKindOf(bp: number, asOf: string): ParticipationKind | null {
-  const law = participationKind({ asOf, capitalBasisPoints: bp })
-  return law.applicable ? KIND_OF_LAW[law.kind] : null
+  if (!textInForce(Ccom_l233_1, asOf) || !textInForce(Ccom_l233_2, asOf)) return null
+  const fraction = bpRate(bp, 'capitalBasisPoints')
+  if (Ccom_l233_1.filiale({ dateAppreciationIn: date(asOf), fractionDuCapitalIn: fraction }).filiale) return 'filiale'
+  return Ccom_l233_2.participation({ dateAppreciationIn: date(asOf), fractionDuCapitalIn: fraction }).participation ? 'participation' : 'autre'
 }
 
 /**
  * The bounds of `participationKindOf` on `asOf`, read from @kledg/law: a
  * participation from `participationFromBp`, a filiale above
- * `subsidiaryAboveBp` (`subsidiaryThreshold`). Null when the law holds no
+ * `subsidiaryAboveBp` (`Ccom_l233_1.filiale`, `Ccom_l233_2.participation`). Null when the law holds no
  * rule on that day.
  */
 export function participationThresholds(asOf: string): { participationFromBp: number; subsidiaryAboveBp: number } | null {
-  const subsidiary = subsidiaryThreshold({ asOf })
-  const participation = lawParticipationThresholds({ asOf })
-  if (!subsidiary.applicable || !participation.applicable) return null
-  return { participationFromBp: Math.round(participation.capitalFromPercent * 100), subsidiaryAboveBp: Math.round(subsidiary.capitalAbovePercent * 100) }
+  if (!textInForce(Ccom_l233_1, asOf) || !textInForce(Ccom_l233_2, asOf)) return null
+  const subsidiary = Ccom_l233_1.filiale({ dateAppreciationIn: date(asOf), fractionDuCapitalIn: decimal(0) })
+  const participation = Ccom_l233_2.participation({ dateAppreciationIn: date(asOf), fractionDuCapitalIn: decimal(0) })
+  return { participationFromBp: bpOf(participation.seuilBas), subsidiaryAboveBp: bpOf(subsidiary.seuil) }
 }

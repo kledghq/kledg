@@ -1,6 +1,6 @@
 /**
  * Standing checks of a company: no bank account known (C. com. L123-24);
- * an associé current account (455, currentAccountAccounts of @kledg/law)
+ * an associé current account (455, Pcg_1214_45.comptesCourants of @kledg/law)
  * in debit, presumed distributed (CGI 111 a) and, for a président natural
  * person, a forbidden loan (C. com. L227-12). Fictitious data.
  */

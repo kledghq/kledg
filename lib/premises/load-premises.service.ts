@@ -8,7 +8,6 @@
  */
 
 import { Prisma } from '@prisma/client'
-import type { LawSource } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -21,6 +20,7 @@ import { CGI_ANN4_121_DC, DECLOYER_FILING, OCCUPANCY_LABELS, decloyerFields, ren
 import { generateBalanceSheet } from '@/lib/reports/balance-sheet/generate-balance-sheet.service'
 import { decloyerStatus, realEstateYear, rentOf, type DecloyerStatus, type PremisesFacts, type RealEstateCompany, type RealEstateDeadline, type RealEstatePenalty, type RealEstateYear } from './rules'
 import { PROPERTY_RIGHTS, areaByUseOf, realEstateOf, type AreaByUse, type RealEstate } from './schemas'
+import type { TextSource } from '@/lib/law/text-source'
 
 const day = (value: Date) => calendarDayOf(value) as string
 export const MAX_PREMISES = 200
@@ -94,7 +94,7 @@ export interface PremisesView {
   occupancies: Array<{ occupancy: Occupancy; label: string }>
   fields: string[]
   warnings: string[]
-  sources: LawSource[]
+  sources: TextSource[]
   /** The real-estate taxes of the year (lib/premises/rules.ts realEstateYear). */
   realEstate: RealEstateYear
   rights: Array<(typeof PROPERTY_RIGHTS)[number]>
@@ -241,7 +241,7 @@ async function realEstateCompanyOf(companyId: string, year: number, today: strin
  * closing entries left out): Kledg's estimate of the retail turnover of the
  * TASCOM when the user enters none.
  */
-// LAW-MISSING: which accounts make the retail turnover of the TASCOM (loi n° 72-657 art. 3: "chiffre d'affaires annuel hors taxe ... des ventes au détail"; no account in @kledg/law): provisional 707, ventes de marchandises (PCG art. 947-70)
+// PRODUCT: which accounts make the retail turnover of the TASCOM (loi n° 72-657 art. 3: "chiffre d'affaires annuel hors taxe ... des ventes au détail"; no account in @kledg/law): provisional 707, ventes de marchandises (PCG art. 947-70)
 async function loadSalesOfGoods(companyId: string, year: number): Promise<number> {
   const [row] = await prisma.$queryRaw<Array<{ amount: Prisma.Decimal | null }>>`
     SELECT sum(l."credit" - l."debit") AS amount

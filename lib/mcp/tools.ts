@@ -83,8 +83,11 @@ import { registerCompanyLookupTools } from '@/lib/mcp/company-lookup-tools'
 import { registerFeedbackTools } from '@/lib/mcp/feedback-tools'
 import { READ_ONLY, describeTool, kledgPageUrl, writeAnnotations } from '@/lib/mcp/tool-meta'
 import { viewMeta, withView } from '@/lib/mcp/views'
-import { accountingRecordsRetention, maxPaymentDueDate, paymentTerm } from '@kledg/law'
-import { inForce, lawToday } from '@/lib/utils/law-format'
+import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
+import * as Ccom_l441_10 from '@kledg/law/Ccom_l441_10'
+import { date, int, isoDate as isoDay } from '@kledg/law/valeurs'
+import { heldScope } from '@/lib/law/held'
+import { lawToday } from '@/lib/utils/law-format'
 import {
   balanceSheetView,
   bankTransactionsList,
@@ -168,19 +171,25 @@ function endOfMonth(day: string): string {
 
 /**
  * The terms of Code de commerce art. L441-10 the aged balance describes, as
- * paymentTerm and maxPaymentDueDate of @kledg/law count them today.
+ * Ccom_l441_10.delaiDeReglement and delaiMaximalPaiement of @kledg/law count them today.
  */
 function paymentTermsText(asOf: string): string {
-  const term = inForce(paymentTerm({ asOf, receivedOrPerformedOn: asOf }), 'C. com. L441-10')
-  const cap = inForce(maxPaymentDueDate({ asOf }), 'C. com. L441-10')
-  const byDefault = daysBetween(asOf, term.defaultDueDate)
-  const sixty = daysBetween(asOf, cap.sixtyDays)
-  const endOfMonthDays = daysBetween(endOfMonth(asOf), cap.endOfMonthThenFortyFiveDays)
+  const day = date(asOf)
+  const { term, cap } = heldScope(Ccom_l441_10, 'les délais de paiement (C. com. L441-10)', asOf, () => ({
+    term: Ccom_l441_10.delaiDeReglement({ dateAppreciationIn: day, dateReceptionOuExecutionIn: day, delaiConvenuIn: false, echeanceConvenueIn: day, facturePeriodiqueIn: false, finDeMoisStipuleeIn: false }),
+    cap: Ccom_l441_10.delaiMaximalPaiement({ dateAppreciationIn: day, facturePeriodiqueIn: false }),
+  }))
+  const byDefault = daysBetween(asOf, isoDay(term.echeanceSuppletive))
+  const sixty = daysBetween(asOf, isoDay(cap.soixanteJours))
+  const endOfMonthDays = daysBetween(endOfMonth(asOf), isoDay(cap.finDeMoisPuisQuaranteCinqJours))
   return `${byDefault} days by default; Code de commerce art. L441-10 sets ${sixty} days or ${endOfMonthDays} days end of month as the general rule`
 }
 
-/** Years accounting documents are kept (Code de commerce art. L123-22, accountingRecordsRetention). */
-const retentionYears = () => inForce(accountingRecordsRetention({ asOf: lawToday() }), 'C. com. L123-22').years
+/** Years accounting documents are kept (Code de commerce art. L123-22, Ccom_l123_22.conservation). */
+const retentionYears = () => {
+  const today = lawToday()
+  return heldScope(Ccom_l123_22, 'la conservation des documents comptables (C. com. L123-22)', today, () => int(Ccom_l123_22.conservation({ dateAppreciationIn: date(today) }).dureeAnnees))
+}
 
 export function registerKledgTools(server: McpServer, access: McpAccess) {
   const { user, canWrite } = access

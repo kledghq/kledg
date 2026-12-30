@@ -146,18 +146,21 @@ describe('movements', () => {
     expect(fixedAssetImpairmentCents(3_000_000, 3_500_000)).toBe(0)
   })
 
-  it('writes a doubtful receivable down on its amount excluding tax (CGI art. 272, 1)', () => {
+  it('writes a doubtful receivable down on its amount excluding tax (Cgi_39.perteProbableCreance, CGI art. 39 and 272, 1)', () => {
     // 1 200 € including 20 % VAT: base 1 000 €, 50 % probable loss: 500 €
-    const base = receivableBaseExclTaxCents(120_000, 2_000)
+    const base = receivableBaseExclTaxCents('2026-12-31', 120_000, 2_000)
     expect(base).toBe(100_000)
-    expect(shareCents(base, 5_000)).toBe(50_000)
+    expect(shareCents(base ?? 0, 5_000)).toBe(50_000)
     // 5,5 %: 1 055 € gives 1 000 €
-    expect(receivableBaseExclTaxCents(105_500, 550)).toBe(100_000)
+    expect(receivableBaseExclTaxCents('2026-12-31', 105_500, 550)).toBe(100_000)
     // No VAT (exempt sale)
-    expect(receivableBaseExclTaxCents(99_999, 0)).toBe(99_999)
-    // Rounded to the cent: 100 € at 20 % is 83,33 €
-    expect(receivableBaseExclTaxCents(10_000, 2_000)).toBe(8_333)
-    expect(() => receivableBaseExclTaxCents(10_000, -1)).toThrow(RangeError)
+    expect(receivableBaseExclTaxCents('2026-12-31', 99_999, 0)).toBe(99_999)
+    // Rounded to the cent: 100 € at 20 % is 83,33 €; CIBS art. L214-14 from 2027 alike
+    expect(receivableBaseExclTaxCents('2026-12-31', 10_000, 2_000)).toBe(8_333)
+    expect(receivableBaseExclTaxCents('2027-12-31', 10_000, 2_000)).toBe(8_333)
+    expect(() => receivableBaseExclTaxCents('2026-12-31', 10_000, -1)).toThrow(RangeError)
+    // Before the versions of CGI art. 39 held (2014)
+    expect(receivableBaseExclTaxCents('2013-12-31', 10_000, 2_000)).toBeNull()
   })
 })
 

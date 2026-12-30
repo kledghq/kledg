@@ -192,7 +192,7 @@ describe('FixedAssetFormDialog', () => {
   it('ends the linear plan on the full base when the first month is a prorata', async () => {
     const { user } = renderForm()
     // In service on 16 July: PCG art. 214-12 starts depreciation on that day,
-    // so 2024 carries 169 of its 366 days (554,10 euros, as depreciationForYear
+    // so 2024 carries 169 of its 366 days (554,10 euros, as Pcg_214_12.dotationDeLExercice
     // of @kledg/law gives it) and the plan ends on 15 July 2025, as the plan
     // of the books (lib/fixed-assets/depreciation-plan.ts) the preview uses.
     await fillLinearAsset(user, { value: '1200', start: '2024-07-16', years: '1' })

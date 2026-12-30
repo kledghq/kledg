@@ -26,7 +26,8 @@
  */
 
 import { z } from 'zod'
-import { ca12BoxCodes, ca3BoxCodes, vatCreditAfterRefundRequest, type VatReturnLines } from '@kledg/law'
+import * as Cgian2_242_0_e from '@kledg/law/Cgian2_242_0_e'
+import { cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { calendarDay, centsField } from '@/lib/api/zod-fields'
@@ -38,7 +39,7 @@ import { parseDeadlineSettings } from '@/lib/deadlines/settings'
 import { lockOpenYearsThrough, type AutoLockResult } from '@/lib/accounting/period-lock/auto-lock.service'
 import { PERIOD_KEY_PATTERN, periodOfKey, type VatPeriod } from './periods'
 import { refundUnderMinimum, type VatReturnComputation } from './compute'
-import { VAT_FORMS_MILLESIME } from './forms'
+import { VAT_RETURN_LINES, type VatReturnLines } from './forms'
 import { refundMinimumWarning } from './checks'
 
 const periodField = z.string({ error: 'La période est requise' }).regex(PERIOD_KEY_PATTERN, 'Période invalide : aaaa-mm, aaaa-Tn ou aaaa.')
@@ -131,15 +132,13 @@ export async function recordVatFiling(companyId: string, input: VatFilingInput, 
 
 /**
  * Where the return of `form` puts the refund request, for the millésime of
- * the forms (ca3BoxCodes and ca12BoxCodes of @kledg/law, `refund`): CA3 line
+ * the forms (`ouSeDeclarent` of the CA3 cadre B and the CA12 cadre VI, forms.ts): CA3 line
  * 26 on form 3519, CA12 line 50 in cadre VII; the credit it may not exceed
  * (CA3 25, CA12 35), the line that carries the rest (CA3 27, CA12 51) and
  * the unit of the amounts (the euro).
  */
 function refundLinesOf(form: VatPeriod['form']): VatReturnLines['refund'] {
-  const law = form === 'CA3' ? ca3BoxCodes(VAT_FORMS_MILLESIME) : ca12BoxCodes(VAT_FORMS_MILLESIME)
-  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire ${form} (millésime ${law.millesime}).`)
-  return law.refund
+  return VAT_RETURN_LINES[form].refund
 }
 
 /**
@@ -159,10 +158,10 @@ function refundRule(period: Pick<VatPeriod, 'form' | 'end'>, refundCents: number
   }
   const creditEuros = computation ? computation.result.refundableEuros : 0
   const creditLine = `ligne ${lines.statementLine}`
-  // The part requested is capped at the credit, the rest carried (CGI ann. II art. 242-0 E, @kledg/law): Kledg refuses a request above it
-  const law = vatCreditAfterRefundRequest({ asOf: period.end, creditCents: creditEuros * 100, refundRequestedCents: refundCents })
-  if (!law.applicable) throw new ValidationError('Kledg ne connaît pas la règle du remboursement des crédits de TVA à cette date (CGI, annexe II, art. 242-0 E).')
-  if (refundCents > law.refundCents) {
+  // The part requested is capped at the credit, the rest carried (CGI ann. II art. 242-0 E, Cgian2_242_0_e.creditApresDemande): Kledg refuses a request above it
+  if (!textInForce(Cgian2_242_0_e, period.end)) throw new ValidationError('Kledg ne connaît pas la règle du remboursement des crédits de TVA à cette date (CGI, annexe II, art. 242-0 E).')
+  const law = Cgian2_242_0_e.creditApresDemande({ dateAppreciationIn: date(period.end), creditIn: money(creditEuros * 100), remboursementDemandeIn: money(refundCents) })
+  if (refundCents > cents(law.remboursementRetenu)) {
     throw new ValidationError(
       creditEuros > 0
         ? `Le remboursement demandé (${formatCentsFr(refundCents)}) dépasse le crédit de TVA de la période (${creditLine} : ${formatCentsFr(creditEuros * 100)}). Le crédit non remboursé se reporte ligne ${lines.carriedLine}.`

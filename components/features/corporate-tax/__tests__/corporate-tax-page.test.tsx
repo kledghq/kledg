@@ -149,7 +149,7 @@ describe('corporate tax page', () => {
     expect(screen.getByRole('link', { name: /PDF/ })).toHaveAttribute('href', '/api/companies/c1/corporate-tax/export?fiscalYearId=fy26&format=pdf')
   })
 
-  it('points the opening deficits to the total box of the last deficits table (@kledg/law deficitTableBoxes)', async () => {
+  it('points the opening deficits to the total box of the last deficits table (casesDesDeficits of the 2033-D and 2058-B modules)', async () => {
     view = { ...VIEW, computation: { ...VIEW.computation!, deficits: { ...VIEW.computation!.deficits, known: false } } }
     renderAs('accountant')
     expect(await screen.findByText(/tableau 2033-D-SD, case 870/)).toBeInTheDocument()
@@ -192,7 +192,7 @@ describe('corporate tax page', () => {
     renderAs('accountant')
     expect(await screen.findByText('Intérêts des comptes courants d’associés')).toBeInTheDocument()
     expect(screen.getByText(/Renseignez les sommes moyennes/)).toBeInTheDocument()
-    // The limit rate of 2026 comes from @kledg/law (partnerInterestLimitRate): nothing to type
+    // The limit rate of 2026 comes from the avis on usury of @kledg/law (partnerInterestLimitRate): nothing to type
     expect(screen.getByText(/Taux limite de l’exercice : 4,48 %/)).toBeInTheDocument()
     expect(screen.getByText(/2026, T3 4,63 % \(6 mois\)/)).toBeInTheDocument()
     expect(screen.queryByLabelText(/Taux limite de l’exercice/)).toBeNull()

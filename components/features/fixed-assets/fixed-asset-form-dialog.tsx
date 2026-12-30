@@ -46,36 +46,52 @@ import {
 import { AccountCombobox } from '@/components/features/accounting/account-combobox'
 import { formatAmount, formatPercent } from '@/components/shared'
 import { buildDepreciationPlan, legalDecliningCoefficient } from '@/lib/fixed-assets/depreciation-plan'
-import { assetEntryValue, decliningBalance, decliningDepreciationAllowed, type AcquisitionMode } from '@kledg/law'
+import * as Pcg_213_3 from '@kledg/law/Pcg_213_3'
+import * as Cgi_39_a from '@kledg/law/Cgi_39_a'
+import * as Cgian2_22 from '@kledg/law/Cgian2_22'
+import * as Loi_2008_1443_29 from '@kledg/law/Loi_2008_1443_29'
+import { date, decimal, decimalOf, money, textInForce, UNIT } from '@kledg/law/valeurs'
+import { pcgCitation } from '@/lib/accounting/pcg-labels'
 import { isIsoDate, todayUtc, toIsoDateUtc } from '@/lib/utils/date'
 
 /** A coefficient of the declining method in French (1,25), or a dash when the text gives none. */
 const fr = (coefficient: number | null) => (coefficient === null ? '-' : coefficient.toLocaleString('fr-FR', { minimumFractionDigits: 2 }))
 
-const ENTRY_BASIS_LABELS: Record<string, string> = {
-  acquisitionCost: 'au coût d’acquisition',
-  productionCost: 'au coût de production',
-  marketValue: 'à la valeur vénale',
-  contributionTreatyValues: 'aux valeurs du traité d’apport',
-  carryingAmountOfAssetGiven: 'à la valeur comptable du bien remis',
+const ENTRY_BASIS_LABELS: Record<Pcg_213_3.BaseDEntree['tag'], string> = {
+  CoutDAcquisition: 'au coût d’acquisition',
+  CoutDeProduction: 'au coût de production',
+  ValeurVenaleDeLActif: 'à la valeur vénale',
+  ValeursDuTraite: 'aux valeurs du traité d’apport',
+  ValeurComptableDeLActifDonne: 'à la valeur comptable du bien remis',
 }
 
-/** "Évaluée au coût d'acquisition (PCG, art. 213-1)." from `assetEntryValue` of @kledg/law. */
-/** The general case of an exchange (art. 213-3): commercial substance and a market value measured reliably. */
-const GENERAL_EXCHANGE = { commercialSubstance: true, marketValueReliable: true, marketValueCents: 0, carryingAmountGivenCents: 0 }
+type AcquisitionMode = 'purchase' | 'production' | 'gift' | 'exchange' | 'contribution'
+const ENTRY_MODES = {
+  purchase: Pcg_213_3.Mode.AcquisATitreOnereux,
+  production: Pcg_213_3.Mode.ProduitParLEntite,
+  gift: Pcg_213_3.Mode.AcquisATitreGratuit,
+  exchange: Pcg_213_3.Mode.AcquisParEchange,
+  contribution: Pcg_213_3.Mode.ApportEnNatureALaSociete,
+} as const
 
+/** The entry value of a mode (`Pcg_213_3.valeurDEntreeSelonLeMode`), an exchange in its general case: commercial substance and a market value measured reliably. */
+const entryValueOf = (mode: AcquisitionMode, isolatedAssets: boolean) =>
+  Pcg_213_3.valeurDEntreeSelonLeMode({ modeIn: ENTRY_MODES[mode](UNIT), actifsIsolesIn: isolatedAssets, constammentRenouveleeIn: false, substanceCommercialeIn: true, valeurVenaleFiableIn: true, valeurVenaleIn: money(0), valeurComptableDeLActifCedeIn: money(0) })
+
+/** "Évaluée au coût d'acquisition (PCG, art. 213-1)." from Pcg_213_3.valeurDEntreeSelonLeMode of @kledg/law; an exchange also cites the article of its mode (213-1 or 213-2). */
 function entryValueHint(mode: AcquisitionMode, feminine: boolean): string {
-  const rule = assetEntryValue({ mode, exchange: GENERAL_EXCHANGE })
-  const articles = rule.sources.map((source) => source.label).join(', ')
-  let hint = `${feminine ? 'Évaluée' : 'Évalué'} ${ENTRY_BASIS_LABELS[rule.basis] ?? rule.basis}`
-  if (mode === 'contribution') {
-    const isolated = assetEntryValue({ mode, isolatedAssets: true, exchange: GENERAL_EXCHANGE })
-    if (isolated.basis !== rule.basis) hint += '\u00a0; un actif isolé apporté est évalué comme un échange'
+  const r = entryValueOf(mode, false)
+  const articles = (r.article.tag === 'Article213_1' ? ['213-1'] : r.article.tag === 'Article213_2' ? ['213-2'] : [mode === 'contribution' ? '213-2' : '213-1', '213-3'])
+    .map((article) => pcgCitation(article, 16).label)
+    .join(', ')
+  let hint = `${feminine ? 'Évaluée' : 'Évalué'} ${ENTRY_BASIS_LABELS[r.base.tag]}`
+  if (mode === 'contribution' && entryValueOf('contribution', true).article.tag !== r.article.tag) {
+    hint += '\u00a0; un actif isolé apporté est évalué comme un échange'
   }
   return `${hint} (${articles}).`
 }
 
-/** Entry modes of an asset (PCG art. 213-1 to 213-3 through `assetEntryValue`; values of lib/fixed-assets/inputs.ts, compared in the tests). */
+/** Entry modes of an asset (PCG art. 213-1 to 213-3 through `entryValueHint`; values of lib/fixed-assets/inputs.ts, compared in the tests). */
 export const ACQUISITION_TYPE_OPTIONS = [
   { value: 'purchase', label: 'Acquisition à titre onéreux', hint: entryValueHint('purchase', true) },
   { value: 'production', label: 'Production par la société', hint: entryValueHint('production', true) },
@@ -223,7 +239,7 @@ interface FixedAssetFormDialogProps {
  * The monthly plan of the books (buildDepreciationPlan of
  * lib/fixed-assets/depreciation-plan.ts, the same computation as the server:
  * PCG art. 214-12 prorata temporis in days for the linear method, the
- * declining rate of @kledg/law `decliningBalance` for the declining one), so
+ * declining rate of CGI art. 39 A, 1 for the declining one), so
  * the preview shows what will be booked.
  */
 function bookPlan(input: {
@@ -290,7 +306,7 @@ interface DecliningYearScheduleItem {
  * without the company's fiscal years), from the monthly plan of the books:
  * the rate of the year is its allowance over the net book value at its
  * start; a year whose allowance is not the declining rate (of
- * `decliningBalance`, or the coefficient typed) on that value is the switch
+ * art. 39 A, 1, or the coefficient typed) on that value is the switch
  * to linear.
  */
 function calculateDecliningYearlySchedule(
@@ -341,19 +357,23 @@ function calculateDecliningYearlySchedule(
   return schedule
 }
 
-/** Durations grouped by the coefficient CGI art. 39 A, 1 gives them (`decliningBalance`), and the shortest duration that has one. */
+/** Durations grouped by the coefficient CGI art. 39 A, 1 gives them (Loi_2008_1443_29.biensConcernes, raised for the assets of that loi), and the shortest duration that has one. */
 function decliningBands(asOf: string): { bands: Array<{ from: number; to: number | null; coefficient: number }>; minimum: number | null; source: string | null } {
   const bands: Array<{ from: number; to: number | null; coefficient: number }> = []
   let minimum: number | null = null
   let source: string | null = null
+  if (!textInForce(Cgi_39_a, asOf)) return { bands, minimum, source }
   for (let years = 1; years <= 40; years++) {
-    const rule = decliningBalance({ asOf, usefulLifeYears: years })
-    if (!rule.applicable || !rule.coefficientExists) continue
-    source ??= rule.sources.map((s) => s.label).join(', ')
+    const rule = Loi_2008_1443_29.biensConcernes({ dateAppreciationIn: date(asOf), dateAcquisitionIn: date(asOf), dureeNormaleIn: decimal(years) })
+    if (!rule.coefficientPrevu) continue
+    const coefficient = decimalOf(rule.coefficient)
+    // The raised coefficients: those of the loi, or of the version of art. 39 A of 2008-12-04
+    const raised = rule.bienConcerne || textInForce(Cgi_39_a, asOf)?.version === 'Cgi39a2008_12_04'
+    source ??= raised ? 'CGI, art. 39 A, 1, Loi n° 2008-1443 du 30 décembre 2008, art. 29, II' : 'CGI, art. 39 A, 1'
     minimum ??= years
     const last = bands[bands.length - 1]
-    if (last && last.coefficient === rule.coefficient) last.to = years
-    else bands.push({ from: years, to: years, coefficient: rule.coefficient })
+    if (last && last.coefficient === coefficient) last.to = years
+    else bands.push({ from: years, to: years, coefficient })
   }
   // The last band runs on past the durations probed
   if (bands.length > 0) bands[bands.length - 1].to = null
@@ -856,10 +876,10 @@ export function FixedAssetFormDialog({
                 </div>
                 <p id="acquiredUsed-hint" className="text-muted-foreground text-xs">
                   {(() => {
-                    const rule = decliningDepreciationAllowed({ asOf: coefficientDay, listedCategory: true, usedWhenAcquired: true, normalDurationYears: Math.max(1, Number(watch('depreciationDuration')) || 1) })
-                    if (!rule.applicable) return "Kledg ne connaît pas la règle des biens admis au dégressif à cette date (CGI, annexe II, art. 22)."
-                    const source = rule.sources.map((s) => s.label).join(', ')
-                    return rule.excludedAsUsed
+                    if (!textInForce(Cgian2_22, coefficientDay)) return "Kledg ne connaît pas la règle des biens admis au dégressif à cette date (CGI, annexe II, art. 22)."
+                    const rule = Cgian2_22.amortissementDegressifOuvert({ dateAppreciationIn: date(coefficientDay), categorieEnumereeIn: true, bienUsageALAcquisitionIn: true, dureeNormaleIn: decimal(Math.max(1, Number(watch('depreciationDuration')) || 1)) })
+                    const source = 'CGI, annexe II, art. 22'
+                    return rule.excluBienUsage
                       ? `Le dégressif est réservé aux biens d'équipement neufs de la liste de l'article (${source})\u00a0: un bien d'occasion s'amortit en linéaire.`
                       : `Un bien d'occasion reste admis au dégressif à cette date (${source}).`
                   })()}
@@ -1425,7 +1445,7 @@ const DEFAULT_BUSINESS_FACTS: BusinessRegistrationFacts = { communeOver5000: tru
 
 /**
  * The facts of the registration duties of a fonds commercial or a droit au
- * bail bought (businessPurchaseDuty of @kledg/law): the commune (CGI art.
+ * bail bought (Cgi_722_bis.tauxReduit, Cgi_719.droitDeMutation, Cgi_1595.taxeAdditionnelle of @kledg/law): the commune (CGI art.
  * 1584, else 1595 bis) and the zone of art. 722 bis with its conditions.
  */
 function BusinessRegistrationFields({ value, onChange }: { value: BusinessRegistrationFacts | null; onChange: (v: BusinessRegistrationFacts) => void }) {

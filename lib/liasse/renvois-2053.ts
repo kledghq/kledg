@@ -1,14 +1,37 @@
 /**
  * The renvois of the 2053-SD (régime réel normal): their labels, as the
  * form prints them (the law gives the boxes and their accounts, not the
- * labels), and the conditional ones of form2053RenvoiAccounts of
- * @kledg/law, every millésime held, whose part the user types (grid
+ * labels), and the conditional ones of `comptesDesRenvois` of the 2053
+ * modules, every millésime held, whose part the user types (grid
  * conditional2053 of answers.ts). Pure and client-safe.
  */
 
-import { form2053RenvoiAccounts, type Form2053RenvoiAccounts } from '@kledg/law'
+import * as F2050_2053 from '@kledg/law/F2050_2053'
+import { heldMillesimes, millesimeIn } from '@/lib/law/millesime'
 
-// LAW-MISSING: labels of the renvois of the 2053-SD (formBoxLabels covers the body boxes of the 2050-SD to 2053-SD, not the renvois), liasse 2050 cerfa n° 15949*08
+/** A renvoi of the 2053-SD with its accounts (`comptesDesRenvois`, `renvoisDuCompte`). */
+export interface Form2053RenvoiAccounts {
+  /** Its box ('HP', 'A2'). */
+  box: string
+  /** The accounts of the list of PCG art. 1121-1 whose balance goes to the box (with their subdivisions); none when no account bears its label. */
+  accounts: string[]
+  /** Only part of the balance goes there, by a fact the number does not tell. */
+  conditional: boolean
+}
+
+/** A renvoi as the scopes give it, read for Kledg. */
+export const renvoiAccountsOf = (r: { caseDuRenvoi: { tag: string }; comptes: readonly bigint[]; sousCondition: boolean }): Form2053RenvoiAccounts => ({
+  box: r.caseDuRenvoi.tag.startsWith('Ligne') ? r.caseDuRenvoi.tag.slice(5) : r.caseDuRenvoi.tag,
+  accounts: r.comptes.map(String),
+  conditional: r.sousCondition,
+})
+
+/** The renvois of the 2053-SD of a millésime and their accounts, in the order of the form (`comptesDesRenvois` of the 2053 module). */
+export function renvois2053Accounts(millesime: number): Form2053RenvoiAccounts[] {
+  return F2050_2053.comptesDesRenvois({ millesimeIn: millesimeIn(F2050_2053, millesime, '2053-SD') }).renvois.map(renvoiAccountsOf)
+}
+
+// LABELS: labels of the renvois of the 2053-SD (formBoxLabels covers the body boxes of the 2050-SD to 2053-SD, not the renvois), liasse 2050 cerfa n° 15949*08
 /** The labels of the renvois of the 2053-SD, millésime 2026 (the form prints them, the law gives the boxes and their accounts). */
 const LABELS: Readonly<Record<string, string>> = {
   HO: 'Dont produits nets partiels sur opérations à long terme',
@@ -48,9 +71,8 @@ export function renvoi2053Label(box: string, millesime: number): string {
 /** The conditional renvois with accounts of every millésime held, the latest first (one per box, its label of the latest millésime). */
 export const CONDITIONAL_2053_RENVOIS: ReadonlyArray<Form2053RenvoiAccounts & { label: string }> = (() => {
   const byBox = new Map<string, Form2053RenvoiAccounts & { label: string }>()
-  for (let millesime = 2100; millesime >= 2000; millesime--) {
-    const law = form2053RenvoiAccounts({ millesime })
-    if (law.available) for (const r of law.renvois) if (r.conditional && r.accounts.length > 0 && !byBox.has(r.box)) byBox.set(r.box, { ...r, label: renvoi2053Label(r.box, millesime) })
+  for (const millesime of heldMillesimes(F2050_2053).sort((a, b) => b - a)) {
+    for (const r of renvois2053Accounts(millesime)) if (r.conditional && r.accounts.length > 0 && !byBox.has(r.box)) byBox.set(r.box, { ...r, label: renvoi2053Label(r.box, millesime) })
   }
   return [...byBox.values()]
 })()

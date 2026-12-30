@@ -21,9 +21,9 @@ import {
   REVOLUT_API_PLANS_URL,
   REVOLUT_API_SETTINGS_URL,
 } from '@/lib/banking/links'
-import { bankBalances } from '@kledg/law'
+import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
 /** The bank account of the PCG (art. 1215-51), through @kledg/law. */
-const BANK_ACCOUNT = bankBalances([]).account.number
+const BANK_ACCOUNT = String(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)
 
 interface RevolutSetup {
   integrationId: string

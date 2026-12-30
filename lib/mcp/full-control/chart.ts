@@ -30,7 +30,8 @@ import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { accountIdsByCode, isoDate, journalIdByCode, ownedFiscalYear } from './resolve'
 import { decodeBase64File } from './files'
 import { companyLock, rowTargets } from './fingerprint'
-import { periodClosingDeadline } from '@kledg/law'
+import { pcgCitation } from '@/lib/accounting/pcg-labels'
+import { decodeFecBytes } from '@/lib/import/fec/parser'
 
 async function chartFiscalYear(companyId: string, fiscalYearId?: string) {
   if (fiscalYearId) return ownedFiscalYear(companyId, fiscalYearId)
@@ -158,10 +159,8 @@ const manageJournalsTool = fullControlTool({
   audit: ({ action, journalCode }) => ({ action, journalCode: journalCode ?? null }),
 })
 
-/** The article of the closing of periods, from @kledg/law (PCG art. 1031-4). */
-const PERIOD_CLOSING = periodClosingDeadline({ nextPeriodEnd: '2000-01-31', closedOn: '2000-01-31' })
-  .sources.map((source) => source.label)
-  .join(', ')
+/** The article of the closing of periods (PCG art. 1031-4, the article of `Pcg_1031_4.delaiDeCloture`). */
+const PERIOD_CLOSING = pcgCitation('1031-4', 129).label
 
 const manageFiscalYearsTool = fullControlTool({
   name: 'manage_fiscal_years',
@@ -244,14 +243,8 @@ const importAccountingFileTool = fullControlTool({
     await enforceRateLimit('import', ctx.access.user.id)
     const bytes = decodeBase64File(contentBase64, MAX_MCP_IMPORT_BYTES)
     if (type !== 'fec') return { type, fileName, size: bytes.length }
-    // LAW-MISSING: encodings a FEC may use, LPF art. A47 A-1 (no FEC encoding function in @kledg/law 0.7.0)
-    // UTF-8 (with or without BOM), else ISO 8859-15 like the importer (LPF art. A47 A-1).
-    let content: string
-    try {
-      content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)
-    } catch {
-      content = new TextDecoder('latin1').decode(bytes)
-    }
+    // The character sets the text admits, as the importer reads them (LPF art. A47 A-1, XII 1°, Lpf_a47_a_1.codageDesCaracteres)
+    const content = decodeFecBytes(bytes).text
     return { type, fileName, size: bytes.length, ...forAssistant(await previewImportFiscalYears(companyId, { content, mapping: mapping as never })) as object }
   },
   async execute({ companyId, type, fileName, contentBase64, mapping, accountMapping, journalMapping, cleanEntryNumbers }, ctx) {

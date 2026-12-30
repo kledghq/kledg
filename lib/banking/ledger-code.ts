@@ -1,22 +1,26 @@
-import { bankBalances, isBankAccount, pcgAccount } from '@kledg/law'
+import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
+import * as Pcg_1215_51 from '@kledg/law/Pcg_1215_51'
+import { optional } from '@kledg/law/valeurs'
+import { subdivisionIn } from '@/lib/accounting/pcg-labels'
 
 /** 512 Banques, the account whose subdivisions hold the bank accounts (PCG art. 1215-51). */
-export const BANK_ACCOUNT_ROOT = bankBalances([]).account.number
+export const BANK_ACCOUNT_ROOT = String(Pcg_1215_51.soldesBancaires({ soldesIn: [] }).compte)
 
-/** Whether an account is a subdivision of 512 opened for a bank account (5121, 512000...; not 512 itself), PCG art. 1215-51 (@kledg/law isBankAccount). */
-export const isBankLedgerAccount = (code: string): boolean => /^\d+$/.test(code) && isBankAccount(code).bankAccount
+/** Whether an account is a subdivision of 512 opened for a bank account (5121, 512000...; not 512 itself), PCG art. 1215-51 (@kledg/law Pcg_1215_51.compteBancaire, read with the first digits of the number). */
+export const isBankLedgerAccount = (code: string): boolean =>
+  /^\d+$/.test(code) && Pcg_1215_51.compteBancaire({ debutsDuNumeroIn: Array.from({ length: code.length - 1 }, (_, i) => BigInt(code.slice(0, code.length - 1 - i))) }).subdivisionDe512
 
 /** First day of the list of accounts of PCG art. 1121-1 that Kledg reads (the list is dated; ANC 2022-06). */
 const PCG_LIST_DAY = '2025-01-01'
 
 /**
  * Subdivision of 512 for accounts in a foreign currency: "Comptes en devises"
- * in the list of PCG art. 1121-1 (5124), read from @kledg/law.
+ * in the list of PCG art. 1121-1 (5124), checked by @kledg/law (Pcg_1131_1.compteDivisionnaire).
  */
 const FOREIGN_CURRENCY_ACCOUNT = (() => {
-  const account = pcgAccount('5124', PCG_LIST_DAY)
-  if (!account.applicable || !account.inList || account.parent?.number !== BANK_ACCOUNT_ROOT) throw new Error('PCG art. 1121-1 has no 5124 under 512')
-  return account.number
+  const account = Pcg_1131_1.compteDivisionnaire(subdivisionIn('5124', PCG_LIST_DAY))
+  if (!account.applicable || !account.dansLaListe || String(optional(account.compteSubdivise)) !== BANK_ACCOUNT_ROOT) throw new Error('PCG art. 1121-1 has no 5124 under 512')
+  return '5124'
 })()
 
 /**
