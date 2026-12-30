@@ -47,7 +47,8 @@ async function referenceFigures(companyId: string, headcount: number | null, tod
   const end = day(fy.endDate)
   const revenue = rows.filter((r) => isTurnoverAccount(r.code, end)).reduce((s, r) => s + r.creditCents - r.debitCents, 0)
   const months = fiscalYearMonths(day(fy.startDate), end)
-  // Chiffre d'affaires annuel: brought to twelve months (décret 2008-1354, art. 3: "chiffre d'affaires annuel")
+  // Chiffre d'affaires annuel: brought to twelve months (décret 2008-1354, art. 2: the data "sont calculées sur une base annuelle")
+  // LAW-MISSING: décret 2008-1354 art. 2 (annual basis of the data of the last fiscal year) is not in Catala; Decret_2008_1354_3.categorieDEntreprise takes the annual figure as input
   const revenueCents = Math.round((revenue * 12) / months)
   const sheet = await generateBalanceSheet(companyId, fy.id, 'complete')
   const totalAssetsCents = toCents(sheet.actifTotal) ?? 0
