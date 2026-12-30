@@ -57,3 +57,12 @@ export function held<T extends { applicable: boolean }>(rule: T | (() => T), wha
   if (!answer.applicable) throw new LawNotHeldError(what, asOf)
   return answer as Extract<T, { applicable: true }>
 }
+
+/** The first day `module` holds a version for: the earliest `from` of its `versions`; null when none has one. */
+export function firstVersionDay(module: Versioned<string>): string | null {
+  const days = Object.values(module.versions)
+    .map((v) => v?.from)
+    .filter((d): d is string => d !== undefined)
+    .sort()
+  return days[0] ?? null
+}

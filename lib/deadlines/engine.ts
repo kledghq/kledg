@@ -245,8 +245,8 @@ function wholeEuros(cents: number): string {
   return formatCentsFr(cents).replace(/,00 €$/, ' €')
 }
 
-/** A tax of the previous exercice above any exemption threshold: asks @kledg/law for the months and shares of the acomptes only. */
-const INSTALMENT_SCHEDULE_PROBE_CENTS = 100_000_000_000
+/** A tax of the previous exercice above any exemption threshold (a product probe, not a legal value): asks @kledg/law for the months and shares of the acomptes only. */
+const SCHEDULE_PROBE_TAX_DUE = 100_000_000_000
 
 /** Whole euros with no-break spaces, as the notes print them: "15 000 €". */
 const nbspEuros = (cents: number) => wholeEuros(cents).replace(/ /g, '\u00a0')
@@ -1270,7 +1270,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
       // CGI ann. II art. 242 septies A, 2 (setBy above).
       const transitional = transitionalOption(transitionalExerciceEnd(company))
       const scheduled = Cgi_287.texteApplicableRegimeSimplifie({ dateAppreciationIn: date(periodStart), finExerciceTransitoireIn: transitional }).texte.tag !== 'AucunTexte'
-      const schedule = scheduled ? Cgi_287.acomptesRegimeSimplifie({ dateAppreciationIn: date(periodStart), finExerciceTransitoireIn: transitional, taxeDueExercicePrecedentIn: money(INSTALMENT_SCHEDULE_PROBE_CENTS) }) : null
+      const schedule = scheduled ? Cgi_287.acomptesRegimeSimplifie({ dateAppreciationIn: date(periodStart), finExerciceTransitoireIn: transitional, taxeDueExercicePrecedentIn: money(SCHEDULE_PROBE_TAX_DUE) }) : null
       const lawInstalment = schedule ? schedule.acomptes.find((i) => Number(i.moisAcompte) === m) : undefined
       const scheduleThreshold = schedule ? optional(schedule.seuilDispense) : null
       const instalmentMonth = calendarExercice ? lawInstalment !== undefined : m === 7 || m === 12 || ((m === 4 || m === 10) && setBy !== undefined)

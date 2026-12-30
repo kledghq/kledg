@@ -9,13 +9,14 @@ imports); it is set by hand in `kledg-rules.json` (not suited, no rule); or it
 is local. A parity test checks a local copy and does not count: client code
 calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).
 The goal is no local module. A module that imports `@kledg/law` may still hold local
-constants: they are listed under it, and counted below.
+constants: they are listed under it, and counted below unless `kledg-rules.json`
+classifies them (product, technical, labels, no-text: their status follows them).
 
-**205 of 207 rule modules covered (99 %).** 58 constants named like legal values remain in modules that call `@kledg/law`.
+**201 of 203 rule modules covered (99 %).** 0 constants named like legal values remain in modules that call `@kledg/law` (30 more classified as kept).
 
 | Status | Modules |
 |---|---|
-| Calls @kledg/law | 127 |
+| Calls @kledg/law | 123 |
 | Not suited | 12 |
 | No rule | 66 |
 | Local, parity-tested (should call @kledg/law) | 2 |
@@ -27,7 +28,7 @@ constants: they are listed under it, and counted below.
 
 ## Calls @kledg/law
 
-- `lib/accounting/pcg-labels.ts`: `PARIS_DAY`
+- `lib/accounting/pcg-labels.ts`: `PARIS_DAY` (technical: date formatter of the Paris day)
 - `lib/annexe/build-annexe.ts`
 - `lib/annexe/fixed-asset-report.ts`
 - `lib/annexe/headcount.ts`
@@ -38,51 +39,50 @@ constants: they are listed under it, and counted below.
 - `lib/approval/legal-regime.ts`
 - `lib/approval/pack.ts`
 - `lib/approval/participations-disclosure.ts`
-- `lib/approval/size.ts`: `FIRST_THRESHOLDS_DAY`
+- `lib/approval/size.ts`
 - `lib/approval/stakes.ts`
 - `lib/approval/votes.ts`
 - `lib/banking/bank-vat.ts`
 - `lib/companies/regime-turnover.ts`
-- `lib/companies/siren-lookup.ts`: `ISO_DAY`
+- `lib/companies/siren-lookup.ts`: `ISO_DAY` (technical: format check of a yyyy-mm-dd day)
 - `lib/corporate-tax/acomptes.ts`
-- `lib/corporate-tax/adjustments.ts`: `LIST_DAY`
+- `lib/corporate-tax/adjustments.ts`: `LIST_DAY` (technical: day the list of accounts of PCG art. 1121-1 is read on to name the accounts; the fiscal years before it read the list of art. 932-1)
 - `lib/corporate-tax/compute.ts`
 - `lib/corporate-tax/form-2572.ts`
 - `lib/corporate-tax/forms.ts`
 - `lib/corporate-tax/international.ts`
 - `lib/corporate-tax/non-professional-assets.ts`
-- `lib/corporate-tax/partner-interest-rate.ts`: `BOFIP_LIMIT_RATE`
+- `lib/corporate-tax/partner-interest-rate.ts`: `BOFIP_LIMIT_RATE` (labels: citation of the BOFiP doctrine on the monthly weighting)
 - `lib/corporate-tax/partner-interest.ts`
 - `lib/corporate-tax/related-loans.ts`
-- `lib/corporate-tax/rules.ts`: `INSTALMENT_THRESHOLDS`
+- `lib/corporate-tax/rules.ts`: `INSTALMENT_THRESHOLDS` (labels: wording of an error message)
 - `lib/corporate-tax/vehicle-depreciation.ts`
-- `lib/deadlines/engine.ts`: `INSTALMENT_SCHEDULE_PROBE_CENTS`
-- `lib/deadlines/rules.ts`: `CVAE_DECLARATION_CENTS`, `CVAE_INSTALMENT_CENTS`, `CFE_INSTALMENT_CENTS`, `SUMMARY_DAY`, `CA3_VAT_THRESHOLD_CENTS`, `IS_DAYS_DECEMBER`, `IS_DAYS_MARCH`, `SHARE_TRANSFER`, `SHARE_TRANSFER_PARTS`, `WITHHOLDING_DAY`, `COEFFICIENT_SOURCES`, `ROLL_DAYS`
-- `lib/declarations/electronic-means.ts`: `RATE_PROBE_CENTS`
+- `lib/deadlines/engine.ts`
+- `lib/deadlines/rules.ts`: `SUMMARY_DAY` (product: the day the summaries are written (today)), `WITHHOLDING_DAY` (product: fixed sample day of the withholding summaries), `COEFFICIENT_SOURCES` (technical: citation of CGI ann. II art. 206 on a fixed day)
 - `lib/dividends/law.ts`
-- `lib/dividends/load-dividends.service.ts`: `MAX_SHAREHOLDERS`
+- `lib/dividends/load-dividends.service.ts`: `MAX_SHAREHOLDERS` (product: bound of the query)
 - `lib/dividends/rules.ts`
 - `lib/e-invoicing/validate.ts`
 - `lib/expense-reports/amounts.ts`
-- `lib/expense-reports/categories.ts`: `PCG_LIST_DAY`
+- `lib/expense-reports/categories.ts`: `PCG_LIST_DAY` (product: fixed day for the static catalogue check (Pcg_1121_1 starts 2025-01-01))
 - `lib/expense-reports/exploitant-meals.ts`
-- `lib/expense-reports/vat-recovery.ts`: `VAT_TOLERANCE_CENTS`
-- `lib/fees-return/load-fees-return.service.ts`: `MAX_SHAREHOLDERS`
-- `lib/fixed-assets/depreciation-plan.ts`: `ART22_SCAN_DAYS`
+- `lib/expense-reports/vat-recovery.ts`: `VAT_TOLERANCE_CENTS` (product: rounding gap allowed between a typed VAT and the computed one)
+- `lib/fees-return/load-fees-return.service.ts`: `MAX_SHAREHOLDERS` (product: bound of the query)
+- `lib/fixed-assets/depreciation-plan.ts`
 - `lib/fixed-assets/disposal.ts`
-- `lib/fixed-assets/manage-depreciation-records.service.ts`: `ALLOWANCE_DEBITS_FR`
+- `lib/fixed-assets/manage-depreciation-records.service.ts`: `ALLOWANCE_DEBITS_FR` (labels: French list of the accounts @kledg/law names)
 - `lib/general-expenses/rules.ts`
 - `lib/group/export-space.ts`
 - `lib/group/tax-integration.ts`
-- `lib/import/fec/parser.ts`: `TOLERATED_SENSE`
+- `lib/import/fec/parser.ts`: `TOLERATED_SENSE` (product: spellings of the Sens column Kledg accepts beyond the article)
 - `lib/import/fec/plan.ts`
 - `lib/investment-grants/schedule.ts`
 - `lib/invoices/create-in-qonto.service.ts`
 - `lib/invoices/form-2494.ts`
 - `lib/invoices/posting-plan.ts`
 - `lib/invoices/reverse-charge.ts`
-- `lib/invoices/vat-citations.ts`: `LAST_CGI_DAY`
-- `lib/invoices/vat-rates.ts`: `VAT_RATES_HELD_FROM`, `NO_VAT_BP`
+- `lib/invoices/vat-citations.ts`: `LAST_CGI_DAY` (technical: the day before Ordonnance_2025_1247_49.entreeEnVigueur, read from the law)
+- `lib/invoices/vat-rates.ts`: `NO_VAT_BP` (product: the 0 Kledg writes for a line without VAT)
 - `lib/late-payments/legal-interest-rate.ts`
 - `lib/late-payments/payment-delays.ts`
 - `lib/late-payments/rules.ts`
@@ -91,35 +91,32 @@ constants: they are listed under it, and counted below.
 - `lib/loans/rules.ts`
 - `lib/local-taxes/cfe-check.ts`
 - `lib/local-taxes/cfe-declaration.service.tsx`
-- `lib/local-taxes/cvae.ts`: `CVAE_INSTALMENT_DISPENSE_CENTS`
+- `lib/local-taxes/cvae.ts`
 - `lib/local-taxes/export-local-taxes.service.tsx`
 - `lib/local-taxes/ifer.ts`
-- `lib/local-taxes/law-missing.ts`: `BOI_CFE_MINIMUM`, `CFE_MAX_RATE_OF_BASE`
-- `lib/mcp/drafts/expense-reports.ts`: `TICKET_CEILING`, `GIFT_CEILING`
-- `lib/mcp/drafts/simple-mode.ts`: `GIFT_CEILING`
-- `lib/mcp/expense-report-tools.ts`: `TICKET_CEILING`
+- `lib/local-taxes/law-missing.ts`: `BOI_CFE_MINIMUM` (labels: citation of the BOFiP doctrine), `CFE_MAX_RATE_OF_BASE` (no-text: sanity bound; no text gives the national average rate or the additional rates)
 - `lib/mcp/full-control/settings.ts`
 - `lib/mcp/tools.ts`
 - `lib/other-taxes/rules.ts`
 - `lib/other-taxes/tgap-law.ts`
 - `lib/other-taxes/tgap.ts`
-- `lib/payroll-tax/rules.ts`: `HIGHER_RATES_MONTHS`, `UNREAD_RECEIPTS_CENTS`
+- `lib/payroll-tax/rules.ts`: `HIGHER_RATES_MONTHS` (product: Kledg holds one territory a year, so the higher rates apply to twelve months or none)
 - `lib/payroll-tax/sources.ts`
-- `lib/payroll/annual/obligations.ts`: `CSA_DSN_MONTH`
-- `lib/payroll/annual/rules.ts`: `SAMPLE_DAY`, `OETH_THRESHOLD`, `OETH_RATE_BP`, `PEEC_THRESHOLD`, `PEEC_CONTRIBUTION_BP`
+- `lib/payroll/annual/obligations.ts`
+- `lib/payroll/annual/rules.ts`: `SAMPLE_DAY` (product: sample day of the calendar summaries)
 - `lib/payroll/collective-agreement.ts`
 - `lib/payroll/complementary-pension.ts`
-- `lib/payroll/compute-payslip.ts`: `FIRST_PAYROLL_MONTH`, `MONTH`
+- `lib/payroll/compute-payslip.ts`: `FIRST_PAYROLL_MONTH` (product: first month Kledg computes), `MONTH` (technical: format check of a yyyy-mm month)
 - `lib/payroll/dsn/dsn.service.ts`
 - `lib/payroll/end-of-contract-documents.service.ts`
-- `lib/payroll/end-of-contract.ts`: `WORKING_DAYS_OF_A_MONTH`
+- `lib/payroll/end-of-contract.ts`: `WORKING_DAYS_OF_A_MONTH` (product: stand-in schedule; L3141-24 sets no number)
 - `lib/payroll/headcount.service.ts`
 - `lib/payroll/headcount.ts`
 - `lib/pcg/assets/depreciation.ts`
 - `lib/pdf/templates/corporate-tax-pdf.tsx`
 - `lib/premises/law.ts`
 - `lib/premises/rules.ts`
-- `lib/provisions/rules.ts`: `DEFAULT_ALLOWANCE_ACCOUNTS`
+- `lib/provisions/rules.ts`: `DEFAULT_ALLOWANCE_ACCOUNTS` (product: Kledg's default account of each category, checked against the PCG)
 - `lib/provisions/tax.ts`
 - `lib/reconciliation/prefill.ts`
 - `lib/reconciliation/validation.ts`
@@ -130,15 +127,15 @@ constants: they are listed under it, and counted below.
 - `lib/registration-duties/rules.ts`
 - `lib/remuneration/breakdown.ts`
 - `lib/remuneration/income-tax.ts`
-- `lib/remuneration/rules.ts`: `ASSIETTE_UNIQUE_FIRST_DAY`
-- `lib/remuneration/simulate.ts`: `MIN_STEP_CENTS`
+- `lib/remuneration/rules.ts`
+- `lib/remuneration/simulate.ts`: `MIN_STEP_CENTS` (technical: step of the optimiser)
 - `lib/remuneration/social-contributions.ts`
 - `lib/remuneration/sources.ts`
 - `lib/reports/capital-composition/compute.ts`
-- `lib/reports/third-parties/payment-terms.ts`: `MAX_TERMS_DAYS`, `SAMPLE_DAYS`
-- `lib/rules-library/template.ts`: `PCG_LIST_DAY`
+- `lib/reports/third-parties/payment-terms.ts`: `MAX_TERMS_DAYS` (product: bound on typing errors, not a legal cap), `SAMPLE_DAYS` (product: invoice days the terms are tried on)
+- `lib/rules-library/template.ts`: `PCG_LIST_DAY` (product: fixed day for the static catalogue check (Pcg_1121_1 starts 2025-01-01))
 - `lib/simple/categories.ts`
-- `lib/tax-audit/audit-rules.ts`: `PROBE_DUTIES_CENTS`
+- `lib/tax-audit/audit-rules.ts`
 - `lib/tax-audit/export-audit-pack.service.ts`
 - `lib/tax-audit/law-missing.ts`
 - `lib/training-report/compute.ts`
@@ -148,12 +145,12 @@ constants: they are listed under it, and counted below.
 - `lib/vat-returns/compute.ts`
 - `lib/vat-returns/franchise.ts`
 - `lib/vat-returns/imports.ts`
-- `lib/vat-returns/instalments.service.ts`: `NOTICE_MONTHS`
+- `lib/vat-returns/instalments.service.ts`
 - `lib/vat-returns/instalments.ts`
 - `lib/vat-returns/oss-return.ts`
-- `lib/vigilance/rules.ts`: `EXPIRING_DAYS`
+- `lib/vigilance/rules.ts`: `EXPIRING_DAYS` (product: days before the end of validity a document shows as expiring)
 - `lib/year-end/accruals.ts`
-- `lib/year-end/foreign-currency.ts`: `CLOSING_RATE_PATTERN`
+- `lib/year-end/foreign-currency.ts`: `CLOSING_RATE_PATTERN` (technical: format check of a closing rate)
 
 ## Not suited
 

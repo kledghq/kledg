@@ -35,7 +35,7 @@ import * as Cgi_1738 from '@kledg/law/Cgi_1738'
 import * as Cibs_d161_10 from '@kledg/law/Cibs_d161_10'
 import * as Cibs_d171_2 from '@kledg/law/Cibs_d171_2'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
-import { UNIT, cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
+import { UNIT, cents, date, integer, money, percentOf, textInForce } from '@kledg/law/valeurs'
 import { textSources, type TextSource } from '@/lib/law/text-source'
 import { declarationKindOf, type TrackerRecord } from './status'
 import type { Deadline } from '@/lib/deadlines/types'
@@ -74,21 +74,16 @@ const uniqueSources = (list: TextSource[]) => list.filter((x, i) => list.findInd
 const euros = (cents: number) => `${(cents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
 const wholeOrCents = (cents: number) => (cents % 100 === 0 ? `${(cents / 100).toLocaleString('fr-FR')} €` : euros(cents))
 
-/** Duties large enough for the rate of CGI 1738, 1 to pass the minimum and read exactly: 10 000 000 €. */
-const RATE_PROBE_CENTS = 1_000_000_000
-
 /**
- * The terms of the surcharge on `asOf`, as Cgi_1738.majorationTeleprocedure of
- * @kledg/law gives them: its rate (the surcharge on large duties) and its
- * minimum (the surcharge on one cent of duties). Null when the law holds no
- * version for that day.
+ * The terms of the surcharge on `asOf`, as Cgi_1738.parametresTeleprocedure of
+ * @kledg/law gives them: its rate (tauxMajoration) and its minimum
+ * (majorationMinimum). Null when the law holds no version for that day.
  */
 function surchargeTerms(asOf: string): { percent: string; minimum: string } | null {
   if (!textInForce(Cgi_1738, asOf)) return null
-  const onLarge = cents(Cgi_1738.majorationTeleprocedure({ dateAppreciationIn: date(asOf), droitsIn: money(RATE_PROBE_CENTS), documentsIn: integer(1) }).montant)
-  const onCent = cents(Cgi_1738.majorationTeleprocedure({ dateAppreciationIn: date(asOf), droitsIn: money(1), documentsIn: integer(1) }).montant)
-  const percent = ((onLarge / RATE_PROBE_CENTS) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 4 })
-  return { percent: `${percent} %`, minimum: wholeOrCents(onCent) }
+  const terms = Cgi_1738.parametresTeleprocedure({ dateAppreciationIn: date(asOf) })
+  const percent = percentOf(terms.tauxMajoration).toLocaleString('fr-FR', { maximumFractionDigits: 4 })
+  return { percent: `${percent} %`, minimum: wholeOrCents(cents(terms.majorationMinimum)) }
 }
 
 /** Whether the law requires the means on the day, and the articles that say so. */

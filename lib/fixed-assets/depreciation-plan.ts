@@ -37,7 +37,7 @@ import * as Cgian2_23 from '@kledg/law/Cgian2_23'
 import * as Loi_2008_1443_29 from '@kledg/law/Loi_2008_1443_29'
 import * as Pcg_214_12 from '@kledg/law/Pcg_214_12'
 import { cents, date, decimal, decimalOf, int, money, textInForce } from '@kledg/law/valeurs'
-import { largestWhere } from '@/lib/utils/largest-where'
+import { firstVersionDay } from '@/lib/law/held'
 import { formatIsoDateFr, toUtcDateOnly, utcDaysInclusive } from '@/lib/utils/date'
 import { fromCents, toCents } from '@/lib/utils/money'
 
@@ -97,26 +97,13 @@ function daysInWindow(
   return utcDaysInclusive(effectiveStart, windowEnd)
 }
 
-const DAY_MS = 86_400_000
-/** Days searched for the first version of CGI ann. II art. 22 that @kledg/law holds: from 1 January 1960. */
-const ART22_SCAN_FROM = Date.UTC(1960, 0, 1)
-const ART22_SCAN_DAYS = 200 * 366
-
-let firstArticle22Day: string | null | undefined
 /**
- * The first day @kledg/law holds a version of CGI ann. II art. 22 for
- * (Cgian2_22; 1996-07-18 in 0.17.0, LEGI holding no
- * earlier version): found from its answers by a binary search, not copied.
- * Null when it holds none.
+ * The first day @kledg/law holds a version of CGI ann. II art. 22 for: the
+ * first `from` of Cgian2_22.versions (1996-07-18, LEGI holding no earlier
+ * version). Null when it holds none.
  */
 export function decliningAllowedFirstKnownDay(): string | null {
-  if (firstArticle22Day !== undefined) return firstArticle22Day
-  const dayAt = (n: number) => new Date(ART22_SCAN_FROM + n * DAY_MS).toISOString().slice(0, 10)
-  const held = (n: number) => textInForce(Cgian2_22, dayAt(n)) !== null
-  if (!held(ART22_SCAN_DAYS)) return (firstArticle22Day = null)
-  // The last day before the first version, the versions being in force from then on
-  const before = largestWhere(ART22_SCAN_DAYS, (n) => !held(n))
-  return (firstArticle22Day = dayAt(before === null ? 0 : before + 1))
+  return firstVersionDay(Cgian2_22)
 }
 
 /** Whether @kledg/law holds the coefficients of the declining method for an asset acquired that day (CGI art. 39 A, 1; versions from 2000-12-31 in 0.17.0). */

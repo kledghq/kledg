@@ -22,9 +22,9 @@ import { EXPENSE_STATUS_FILTERS } from '@/lib/expense-reports/status'
 import { fromCents } from '@/lib/utils/money'
 import type { MealLineTreatment } from '@/lib/expense-reports/exploitant-meals'
 import * as Cgian2_206 from '@kledg/law/Cgian2_206'
-import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
-import { date, cents, int, money, textInForce, type CDate, type Versioned } from '@kledg/law/valeurs'
-import { formatEuros, lawToday } from '@/lib/utils/law-format'
+import { simplifiedInvoiceCeilingText } from '@/lib/mcp/law-copy'
+import { date, int, textInForce, type CDate, type Versioned } from '@kledg/law/valeurs'
+import { lawToday } from '@/lib/utils/law-format'
 
 /** The day as a Catala date when `module` holds a version on it, else an error naming the rule (copy never falls back to an old figure). */
 function held<Tag extends string>(module: Versioned<Tag>, day: string, rule: string): CDate {
@@ -35,7 +35,6 @@ function held<Tag extends string>(module: Versioned<Tag>, day: string, rule: str
 /** Ceiling of a ticket or simplified invoice for the VAT (CGI ann. II art. 242 nonies A), from @kledg/law on the day the server starts. */
 /** The cases of CGI ann. II art. 206, IV, 2 that exclude passenger transport and staff lodging today (Cgian2_206.admissionNulle). */
 const EXCLUDED_CASES = [Cgian2_206.Depense.TransportDePersonnes(false), Cgian2_206.Depense.LogementGratuitDirigeantsOuPersonnel(false)].map((expense) => `${int(Cgian2_206.admissionNulle({ dateAppreciationIn: held(Cgian2_206, lawToday(), 'CGI ann. II art. 206'), depenseIn: expense, serviceAfferentIn: false }).cas)}°`).join(' and ')
-const TICKET_CEILING = formatEuros(cents(Cgian2_242_nonies_a.mentionsAllegees({ dateAppreciationIn: held(Cgian2_242_nonies_a, lawToday(), 'CGI ann. II art. 242 nonies A'), montantHorsTaxeIn: money(0), facture289I5In: false, emetteurEnFranchiseIn: false, livraison258A258BIn: false, livraisonExoneree262Ter298SexiesIn: false, operation289_0Ii1In: false }).seuil))
 
 /**
  * A meal line under the rule on the meals of the exploitant of a company at
@@ -125,7 +124,7 @@ export function registerExpenseReportReadTools(server: McpServer, access: McpAcc
       title: 'Note de frais',
       description: describeTool({
         summary:
-          `One expense report with its lines: date, supplier, category, account, amount paid, VAT shown and the part recoverable with the reason (no recovery on passenger transport and staff lodging, CGI ann. II art. 206, IV, 2, ${EXCLUDED_CASES}; a receipt over ${TICKET_CEILING} HT needs an invoice in the company name), mileage trips with the scale year applied, its entry and status. For a company taxed at the impôt sur le revenu, each meal alone (MEALS) of the exploitant or an associé carries meal: the deductible part (frais supplémentaires above the home meal value, up to the yearly limit, BOI-BNC-BASE-40-60-60) and the non-deductible part posted to 62568 and added back on the return, with the year’s thresholds and source; status ask when who took the meal is unknown (posting is refused until mealTaker is given). mealRule gives the company taxation and the claimant role.`,
+          `One expense report with its lines: date, supplier, category, account, amount paid, VAT shown and the part recoverable with the reason (no recovery on passenger transport and staff lodging, CGI ann. II art. 206, IV, 2, ${EXCLUDED_CASES}; a receipt over ${simplifiedInvoiceCeilingText(lawToday())} HT needs an invoice in the company name), mileage trips with the scale year applied, its entry and status. For a company taxed at the impôt sur le revenu, each meal alone (MEALS) of the exploitant or an associé carries meal: the deductible part (frais supplémentaires above the home meal value, up to the yearly limit, BOI-BNC-BASE-40-60-60) and the non-deductible part posted to 62568 and added back on the return, with the year’s thresholds and source; status ask when who took the meal is unknown (posting is refused until mealTaker is given). mealRule gives the company taxation and the claimant role.`,
         access: 'read',
         permission: { entries: ['read'] },
         amounts: 'euros',

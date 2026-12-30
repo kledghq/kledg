@@ -35,10 +35,11 @@
  * previous category.
  */
 
-import type * as Ccom_d123_200 from '@kledg/law/Ccom_d123_200'
+import * as Ccom_d123_200 from '@kledg/law/Ccom_d123_200'
 import * as Ccom_l123_16 from '@kledg/law/Ccom_l123_16'
 import type * as Ccom_l123_16_1 from '@kledg/law/Ccom_l123_16_1'
 import { absent, cents, date, integer, money, present } from '@kledg/law/valeurs'
+import { firstVersionDay } from '@/lib/law/held'
 
 export const SIZE_CATEGORIES = ['micro', 'small', 'medium', 'large'] as const
 export type SizeCategory = (typeof SIZE_CATEGORIES)[number]
@@ -105,8 +106,6 @@ function companySize(asOf: string, year: YearSize, previousYear: YearSize | null
   }
 }
 
-/** First opening day @kledg/law holds the thresholds of (D123-200 of 2014): earlier fiscal years are judged with them, with a notice. */
-const FIRST_THRESHOLDS_DAY = '2014-02-20'
 
 const todayIso = () => new Date().toISOString().slice(0, 10)
 
@@ -114,7 +113,9 @@ const todayIso = () => new Date().toISOString().slice(0, 10)
 function sizeOn(year: YearSize, previous: YearSize | null, openedOn?: string | null): CompanySize & { notice: string | null } {
   const asOf = openedOn ?? todayIso()
   let law = companySize(asOf, year, previous)
-  const held = law ? asOf : FIRST_THRESHOLDS_DAY
+  // Before the first version of D123-200 @kledg/law holds (2014), a fiscal year is judged with its thresholds, with a notice.
+  const held = law ? asOf : firstVersionDay(Ccom_d123_200)
+  if (held === null) throw new RangeError('No version of C. com. D123-200 held by @kledg/law')
   if (!law) law = companySize(held, year, previous)
   if (!law) throw new RangeError(`No version of C. com. D123-200 on ${held}`)
   const notice =

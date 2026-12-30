@@ -803,8 +803,8 @@ export function receiptsOf(accounts: ReadonlyArray<{ code: string; totalCents: n
   return { totalCents: Math.max(totalCents, 0), servicesCents: Math.max(servicesCents, 0) }
 }
 
-/** Receipts above any ceiling of the franchise: 10 000 000 000 €. */
-const UNREAD_RECEIPTS_CENTS = 1_000_000_000_000
+/** A probe, not a legal value: receipts above any ceiling of the franchise (10 000 000 000 €), to read the rule alone. */
+const RECEIPTS_PROBE = 1_000_000_000_000
 
 /**
  * The VAT franchise ceilings the receipts of the year before are compared
@@ -823,7 +823,7 @@ export function franchiseCeilingsForPay(year: number): { totalCents: number; ser
   const asOf = `${year}-12-31`
   const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
   // PRODUCT: the receipts of the year before last are not read: taken above every ceiling, so that the lower ceilings apply (before 2025)
-  const unread = { toutesOperations: money(UNREAD_RECEIPTS_CENTS), prestationsDeServices: money(UNREAD_RECEIPTS_CENTS), operationsMetiers: money(0), autresOperations: money(0) }
+  const unread = { toutesOperations: money(RECEIPTS_PROBE), prestationsDeServices: money(RECEIPTS_PROBE), operationsMetiers: money(0), autresOperations: money(0) }
   const facts = { dateAppreciationIn: date(asOf), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, chiffreAffairesPenultiemeAnneeIn: unread, activiteOcculteIn: false, outreMerIn: false, debutActiviteIn: absent }
   const law = Ordonnance_2025_1247_49.franchise({ ...facts, activiteIn: Cibs_l233_3.Activite.Generale(UNIT) })
   return law.code.tag !== 'AucunCode' ? { totalCents: centsOf(law.plafondPrincipal.anneeCivilePrecedente), servicesCents: centsOf(law.plafondSecondaire.anneeCivilePrecedente) } : null

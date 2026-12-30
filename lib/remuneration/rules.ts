@@ -41,7 +41,7 @@ import * as Securite_sociale_r242_2 from '@kledg/law/Securite_sociale_r242_2'
 import * as Travail_l6241_1_1 from '@kledg/law/Travail_l6241_1_1'
 import * as Travail_l6331_3 from '@kledg/law/Travail_l6331_3'
 import * as Travail_l6331_48 from '@kledg/law/Travail_l6331_48'
-import { cents, date, decimal, int, integer, money, UNIT, type Decimal, type Versioned } from '@kledg/law/valeurs'
+import { cents, date, decimal, int, integer, isoDate, money, UNIT, type Decimal, type Versioned } from '@kledg/law/valeurs'
 import { dividendSocialLeviesOf } from '@/lib/dividends/law'
 import { heldScope, LawNotHeldError } from '@/lib/law/held'
 import { bpOf, quantity } from '@/lib/law/numbers'
@@ -58,11 +58,21 @@ export const TNS_TRAINING_KINDS = ['trade', 'trade_with_spouse', 'craft'] as con
 export type TnsTrainingKind = (typeof TNS_TRAINING_KINDS)[number]
 
 /**
- * First period of the assiette unique of the self-employed (LFSS 2024 art. 18, décret n° 2024-688: CSS art.
- * L131-6 and L136-3 for the periods from 1 January 2025). The simulator models it only: for an earlier year it
- * reads the rules of this day, and the page says so. Checked against @kledg/law (Securite_sociale_d136_5.bornesAbattement, Securite_sociale_l136_3.assietteContribution) in the tests.
+ * First period of the assiette unique of the self-employed (LFSS 2024 art. 18, VII: CSS art. L131-6 and L136-3
+ * for the periods from 1 January 2025), as Securite_sociale_l136_3.premierePeriodeAbattement gives it. The
+ * simulator models it only: for an earlier year it reads the rules of that day, and the page says so. Read on
+ * `on`, or, before the loi of 2023 is held, on the first day of the version of L136-3 that brings it.
  */
-const ASSIETTE_UNIQUE_FIRST_DAY = '2025-01-01'
+function assietteUniqueFirstDay(on: string): string {
+  const read = (day: string) => {
+    const r = Securite_sociale_l136_3.premierePeriodeAbattement({ dateAppreciationIn: date(day) })
+    return r.applicable ? isoDate(r.premierJour) : null
+  }
+  const versionDays = Object.values(Securite_sociale_l136_3.versions).flatMap((v) => (v?.from ? [v.from] : [])).sort()
+  const first = read(on) ?? versionDays.map(read).find((d) => d !== null)
+  if (!first) throw new LawNotHeldError('la première période de l’assiette unique d’un non salarié (CSS, art. L136-3)', on)
+  return first
+}
 
 /**
  * Values Kledg uses when an input is left empty: product choices, not legal
@@ -220,7 +230,7 @@ function readContext(settings: ContributionSettings): ContributionContext {
       Securite_sociale_l136_3.assietteDuNonSalarie({ dateAppreciationIn: date(on), montantIn: ZERO, plafondIn: pass }).abattementApplicable,
     )
   const tnsRulesSubstituted = !assietteUnique(january)
-  const tnsAsOf = tnsRulesSubstituted ? ASSIETTE_UNIQUE_FIRST_DAY : january
+  const tnsAsOf = tnsRulesSubstituted ? assietteUniqueFirstDay(january) : january
   const tnsTrainingRule = heldScope(Travail_l6331_48, 'la contribution à la formation d’un non salarié (Code du travail, art. L6331-48)', tnsAsOf, () =>
     Travail_l6331_48.contributionFormation({
       dateAppreciationIn: date(tnsAsOf),

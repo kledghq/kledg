@@ -7,6 +7,14 @@
     "status": "not-suited",
     "note": "24 months is the registries' practice; no text held here sets it"
   },
+  "lib/accounting/pcg-labels.ts": {
+    "constants": {
+      "PARIS_DAY": {
+        "status": "technical",
+        "note": "date formatter of the Paris day"
+      }
+    }
+  },
   "lib/accounting/services/entry-lifecycle.service.ts": {
     "status": "no-rule",
     "note": "entry workflow; cites the texts on records, computes no legal value"
@@ -43,6 +51,22 @@
     "status": "no-rule",
     "note": "stores the payment terms within input bounds; the caps of C. com. L441-10 are warned by lib/reports/third-parties/payment-terms.ts"
   },
+  "lib/companies/siren-lookup.ts": {
+    "constants": {
+      "ISO_DAY": {
+        "status": "technical",
+        "note": "format check of a yyyy-mm-dd day"
+      }
+    }
+  },
+  "lib/corporate-tax/adjustments.ts": {
+    "constants": {
+      "LIST_DAY": {
+        "status": "technical",
+        "note": "day the list of accounts of PCG art. 1121-1 is read on to name the accounts; the fiscal years before it read the list of art. 932-1"
+      }
+    }
+  },
   "lib/corporate-tax/checks.ts": {
     "status": "no-rule",
     "note": "messages on figures computed elsewhere, by @kledg/law"
@@ -63,13 +87,53 @@
     "status": "no-rule",
     "note": "loads the worksheet; MAX_SHAREHOLDERS is a query bound, the deadlines come from the calendar"
   },
+  "lib/corporate-tax/partner-interest-rate.ts": {
+    "constants": {
+      "BOFIP_LIMIT_RATE": {
+        "status": "labels",
+        "note": "citation of the BOFiP doctrine on the monthly weighting"
+      }
+    }
+  },
   "lib/corporate-tax/record-corporate-tax.service.ts": {
     "status": "no-rule",
     "note": "stores the user's answers within input bounds"
   },
+  "lib/corporate-tax/rules.ts": {
+    "constants": {
+      "INSTALMENT_THRESHOLDS": {
+        "status": "labels",
+        "note": "wording of an error message"
+      }
+    }
+  },
   "lib/deadlines/load-deadlines.service.ts": {
     "status": "no-rule",
     "note": "loads the facts; the rules are in engine.ts"
+  },
+  "lib/deadlines/rules.ts": {
+    "constants": {
+      "SUMMARY_DAY": {
+        "status": "product",
+        "note": "the day the summaries are written (today)"
+      },
+      "WITHHOLDING_DAY": {
+        "status": "product",
+        "note": "fixed sample day of the withholding summaries"
+      },
+      "COEFFICIENT_SOURCES": {
+        "status": "technical",
+        "note": "citation of CGI ann. II art. 206 on a fixed day"
+      }
+    }
+  },
+  "lib/dividends/load-dividends.service.ts": {
+    "constants": {
+      "MAX_SHAREHOLDERS": {
+        "status": "product",
+        "note": "bound of the query"
+      }
+    }
   },
   "lib/e-invoicing/document.ts": {
     "status": "no-rule",
@@ -87,6 +151,30 @@
     "status": "no-rule",
     "note": "loads the invoice for the writers; converts quantities to thousandths"
   },
+  "lib/expense-reports/categories.ts": {
+    "constants": {
+      "PCG_LIST_DAY": {
+        "status": "product",
+        "note": "fixed day for the static catalogue check (Pcg_1121_1 starts 2025-01-01)"
+      }
+    }
+  },
+  "lib/expense-reports/vat-recovery.ts": {
+    "constants": {
+      "VAT_TOLERANCE_CENTS": {
+        "status": "product",
+        "note": "rounding gap allowed between a typed VAT and the computed one"
+      }
+    }
+  },
+  "lib/fees-return/load-fees-return.service.ts": {
+    "constants": {
+      "MAX_SHAREHOLDERS": {
+        "status": "product",
+        "note": "bound of the query"
+      }
+    }
+  },
   "lib/fees-return/rules.ts": {
     "status": "no-rule",
     "note": "reads the fees paid in the year from the entries (lettering, then first in, first out); the fee categories come from law-missing.ts (@kledg/law)"
@@ -99,9 +187,25 @@
     "status": "no-rule",
     "note": "books the allowances depreciation-plan.ts computes"
   },
+  "lib/fixed-assets/manage-depreciation-records.service.ts": {
+    "constants": {
+      "ALLOWANCE_DEBITS_FR": {
+        "status": "labels",
+        "note": "French list of the accounts @kledg/law names"
+      }
+    }
+  },
   "lib/general-expenses/load-general-expenses.service.ts": {
     "status": "no-rule",
     "note": "loads the worksheet; MAX_SHAREHOLDERS is a query bound"
+  },
+  "lib/import/fec/parser.ts": {
+    "constants": {
+      "TOLERATED_SENSE": {
+        "status": "product",
+        "note": "spellings of the Sens column Kledg accepts beyond the article"
+      }
+    }
   },
   "lib/invoices/manage-invoices.service.ts": {
     "status": "no-rule",
@@ -114,6 +218,22 @@
   "lib/invoices/stripe-mapping.ts": {
     "status": "no-rule",
     "note": "converts Stripe's tax percentages to basis points"
+  },
+  "lib/invoices/vat-citations.ts": {
+    "constants": {
+      "LAST_CGI_DAY": {
+        "status": "technical",
+        "note": "the day before Ordonnance_2025_1247_49.entreeEnVigueur, read from the law"
+      }
+    }
+  },
+  "lib/invoices/vat-rates.ts": {
+    "constants": {
+      "NO_VAT_BP": {
+        "status": "product",
+        "note": "the 0 Kledg writes for a line without VAT"
+      }
+    }
   },
   "lib/invoices/write-off.ts": {
     "status": "no-rule",
@@ -150,6 +270,18 @@
   "lib/loans/schemas.ts": {
     "status": "no-rule",
     "note": "input schema of the loans"
+  },
+  "lib/local-taxes/law-missing.ts": {
+    "constants": {
+      "BOI_CFE_MINIMUM": {
+        "status": "labels",
+        "note": "citation of the BOFiP doctrine"
+      },
+      "CFE_MAX_RATE_OF_BASE": {
+        "status": "no-text",
+        "note": "sanity bound; no text gives the national average rate or the additional rates"
+      }
+    }
   },
   "lib/local-taxes/load-local-taxes.service.ts": {
     "status": "no-rule",
@@ -203,9 +335,37 @@
     "status": "no-rule",
     "note": "converts a typed percentage"
   },
+  "lib/payroll-tax/rules.ts": {
+    "constants": {
+      "HIGHER_RATES_MONTHS": {
+        "status": "product",
+        "note": "Kledg holds one territory a year, so the higher rates apply to twelve months or none"
+      }
+    }
+  },
   "lib/payroll-tax/schemas.ts": {
     "status": "no-rule",
     "note": "input validation of typed percentages"
+  },
+  "lib/payroll/annual/rules.ts": {
+    "constants": {
+      "SAMPLE_DAY": {
+        "status": "product",
+        "note": "sample day of the calendar summaries"
+      }
+    }
+  },
+  "lib/payroll/compute-payslip.ts": {
+    "constants": {
+      "FIRST_PAYROLL_MONTH": {
+        "status": "product",
+        "note": "first month Kledg computes"
+      },
+      "MONTH": {
+        "status": "technical",
+        "note": "format check of a yyyy-mm month"
+      }
+    }
   },
   "lib/payroll/dsn/codes.ts": {
     "status": "not-suited",
@@ -218,6 +378,14 @@
   "lib/payroll/dsn/write-dsn.ts": {
     "status": "no-rule",
     "note": "writes the DSN file of the cahier technique; the amounts come from the payslips (compute-payslip.ts, @kledg/law)"
+  },
+  "lib/payroll/end-of-contract.ts": {
+    "constants": {
+      "WORKING_DAYS_OF_A_MONTH": {
+        "status": "product",
+        "note": "stand-in schedule; L3141-24 sets no number"
+      }
+    }
   },
   "lib/payroll/pay-period.service.ts": {
     "status": "no-rule",
@@ -255,6 +423,14 @@
     "status": "not-suited",
     "note": "30, 60 and 90 days are review buckets, not a legal rule"
   },
+  "lib/provisions/rules.ts": {
+    "constants": {
+      "DEFAULT_ALLOWANCE_ACCOUNTS": {
+        "status": "product",
+        "note": "Kledg's default account of each category, checked against the PCG"
+      }
+    }
+  },
   "lib/receipts/match-receipt.ts": {
     "status": "not-suited",
     "note": "receipt matching scores, a product heuristic"
@@ -275,6 +451,14 @@
     "status": "no-rule",
     "note": "input schema of the simulator; MAX_CENTS is an input bound, the rules are in the modules that call @kledg/law"
   },
+  "lib/remuneration/simulate.ts": {
+    "constants": {
+      "MIN_STEP_CENTS": {
+        "status": "technical",
+        "note": "step of the optimiser"
+      }
+    }
+  },
   "lib/reports/financial-indicators/indicators.ts": {
     "status": "not-suited",
     "note": "management ratios with no text"
@@ -283,9 +467,29 @@
     "status": "no-rule",
     "note": "report window in months"
   },
+  "lib/reports/third-parties/payment-terms.ts": {
+    "constants": {
+      "MAX_TERMS_DAYS": {
+        "status": "product",
+        "note": "bound on typing errors, not a legal cap"
+      },
+      "SAMPLE_DAYS": {
+        "status": "product",
+        "note": "invoice days the terms are tried on"
+      }
+    }
+  },
   "lib/rules-library/catalog/sources.ts": {
     "status": "no-rule",
     "note": "labels and links of sources"
+  },
+  "lib/rules-library/template.ts": {
+    "constants": {
+      "PCG_LIST_DAY": {
+        "status": "product",
+        "note": "fixed day for the static catalogue check (Pcg_1121_1 starts 2025-01-01)"
+      }
+    }
   },
   "lib/simple/asset-lifetimes.ts": {
     "status": "not-suited",
@@ -322,6 +526,22 @@
   "lib/vat-returns/record-vat-filing.service.ts": {
     "status": "no-rule",
     "note": "records a filing; the rules are in compute.ts and checks.ts"
+  },
+  "lib/vigilance/rules.ts": {
+    "constants": {
+      "EXPIRING_DAYS": {
+        "status": "product",
+        "note": "days before the end of validity a document shows as expiring"
+      }
+    }
+  },
+  "lib/year-end/foreign-currency.ts": {
+    "constants": {
+      "CLOSING_RATE_PATTERN": {
+        "status": "technical",
+        "note": "format check of a closing rate"
+      }
+    }
   },
   "lib/year-end/set-closing-rate.service.ts": {
     "status": "no-rule",

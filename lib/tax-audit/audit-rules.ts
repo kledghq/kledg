@@ -17,7 +17,7 @@ import * as Lpf_l102_b_bis from '@kledg/law/Lpf_l102_b_bis'
 import * as Lpf_l13 from '@kledg/law/Lpf_l13'
 import * as Lpf_l47_a from '@kledg/law/Lpf_l47_a'
 import * as Lpf_l47_aa from '@kledg/law/Lpf_l47_aa'
-import { UNIT, cents, date, integer, isoDate, money, textInForce } from '@kledg/law/valeurs'
+import { UNIT, cents, date, integer, isoDate, percentOf, textInForce } from '@kledg/law/valeurs'
 import { isoDaysBetween } from '@/lib/utils/date'
 import type { TextSource } from '@/lib/law/text-source'
 import { textSourceIn } from '@/lib/law/text-source'
@@ -43,9 +43,6 @@ const notHeld = (what: string, asOf: string) => new Error(`Kledg ne connaît pas
 
 const monthsBetween = (from: string, to: string) => Number(to.slice(0, 4)) * 12 + Number(to.slice(5, 7)) - (Number(from.slice(0, 4)) * 12 + Number(from.slice(5, 7)))
 
-/** Duties large enough for the rate of CGI 1729 D, I to beat its amount (above 2^31 cents). */
-const PROBE_DUTIES_CENTS = 10_000_000_000
-
 
 /** The rules of a tax audit on `asOf`; throws when @kledg/law holds no version of one of them that day. */
 export function auditRules(asOf: string): AuditRules {
@@ -56,15 +53,7 @@ export function auditRules(asOf: string): AuditRules {
   if (!textInForce(Lpf_l47_aa, asOf)) throw notHeld('l’article L47 AA du LPF', asOf)
   const remote = Lpf_l47_aa.delaiExamen({ dateAppreciationIn: day, receptionDeLAvisIn: day, receptionDeLaCopieIn: day })
   if (!textInForce(Cgi_1729_d, asOf)) throw notHeld('l’article 1729 D du CGI', asOf)
-  const fec = (failure: 'presentation' | 'transmission', reassessment: boolean, dutiesCents: number) =>
-    cents(
-      Cgi_1729_d.amende({
-        dateAppreciationIn: day,
-        manquementIn: failure === 'presentation' ? Cgi_1729_d.Manquement.DefautDePresentation(UNIT) : Cgi_1729_d.Manquement.DefautDeTransmission(UNIT),
-        rectificationIn: reassessment,
-        droitsIn: money(dutiesCents),
-      }).amende,
-    )
+  const fec = Cgi_1729_d.parametresAmende({ dateAppreciationIn: day })
   if (!textInForce(Lpf_l13, asOf)) throw notHeld('l’article L13 du LPF', asOf)
   const computerised = Lpf_l13.comptabiliteInformatisee({ dateAppreciationIn: day, comptabiliteInformatiseeIn: true })
   if (!textInForce(Cgi_1734, asOf)) throw notHeld('l’article 1734 du CGI', asOf)
@@ -75,9 +64,9 @@ export function auditRules(asOf: string): AuditRules {
     copiesDays: Number(copies.delaiJours),
     remote: { sendFecDays: isoDaysBetween(asOf, isoDate(remote.envoiDuFichierAuPlusTard)), answerMonths: monthsBetween(asOf, isoDate(remote.reponseDeLAdministrationAuPlusTard)) },
     fecFine: {
-      presentationCents: fec('presentation', false, 0),
-      reassessmentRatePercent: Math.round((fec('presentation', true, PROBE_DUTIES_CENTS) * 100) / PROBE_DUTIES_CENTS),
-      transmissionCents: fec('transmission', false, 0),
+      presentationCents: cents(fec.amendeDefautDePresentation),
+      reassessmentRatePercent: Math.round(percentOf(fec.tauxMajoration)),
+      transmissionCents: cents(fec.amendeDefautDeTransmission),
     },
     processingDocumentationRequired: computerised.documentationDesTraitements,
     communicationFineCents: cents(communication.amendeParDemande),

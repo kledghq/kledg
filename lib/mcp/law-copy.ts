@@ -6,11 +6,13 @@
  */
 
 import { frenchVatRatesOn, vatRatesOfTerritory } from '@/lib/invoices/vat-rates'
-import { lawToday } from '@/lib/utils/law-format'
+import { formatEuros, lawToday } from '@/lib/utils/law-format'
 import type * as Cgi_269 from '@kledg/law/Cgi_269'
 import * as Cgi_272 from '@kledg/law/Cgi_272'
+import * as Cgian2_242_nonies_a from '@kledg/law/Cgian2_242_nonies_a'
+import * as Cgian4_28_00_a from '@kledg/law/Cgian4_28_00_a'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
-import { date, money, UNIT } from '@kledg/law/valeurs'
+import { cents, date, money, textInForce, UNIT } from '@kledg/law/valeurs'
 import * as Pcg_1121_1 from '@kledg/law/Pcg_1121_1'
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
 import { roleAccount } from '@/lib/accounting/pcg-labels'
@@ -135,4 +137,25 @@ export function vatRecoveryText(day: string = lawToday()): string {
     return `after ${label}, ${condition} (${cited})`
   })
   return parts.join('; ')
+}
+
+/**
+ * The amount excluding VAT up to which a ticket or simplified invoice gives the
+ * right to deduct on `day` ("150,00 €"), from @kledg/law
+ * (Cgian2_242_nonies_a.mentionsAllegees); throws when it holds no version that day.
+ */
+export function simplifiedInvoiceCeilingText(day: string = lawToday()): string {
+  if (!textInForce(Cgian2_242_nonies_a, day)) throw new Error(`CGI ann. II art. 242 nonies A: aucune règle de @kledg/law au ${day}`)
+  const r = Cgian2_242_nonies_a.mentionsAllegees({ dateAppreciationIn: date(day), montantHorsTaxeIn: money(0), facture289I5In: false, emetteurEnFranchiseIn: false, livraison258A258BIn: false, livraisonExoneree262Ter298SexiesIn: false, operation289_0Ii1In: false })
+  return formatEuros(cents(r.seuil))
+}
+
+/**
+ * The ceiling including VAT of the gifts of very low value per beneficiary and
+ * per year on `day` ("73,00 €"), from @kledg/law (Cgian4_28_00_a.cadeauTresFaibleValeur);
+ * throws when it holds no version that day.
+ */
+export function giftCeilingText(day: string = lawToday()): string {
+  if (!textInForce(Cgian4_28_00_a, day)) throw new Error(`CGI ann. IV art. 28-00 A: aucune règle de @kledg/law au ${day}`)
+  return formatEuros(cents(Cgian4_28_00_a.cadeauTresFaibleValeur({ dateAppreciationIn: date(day), valeurToutesTaxesComprisesIn: money(0) }).plafond))
 }
