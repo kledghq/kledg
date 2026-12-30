@@ -29,6 +29,14 @@ The status of a rule module can be set by hand in kledg-rules.json:
 {"lib/x/y.ts": {"status": "not-suited" | "no-rule", "note": "why"}}:
 "not-suited", a rule no text here can hold (a product choice, a value set
 outside the texts); "no-rule", a file the scan picks that holds no rule.
+A constant the scan picks in a module can be classified there too, with or
+without a status for the module: {"lib/x/y.ts": {"constants": {"NAME":
+{"status": "product" | "technical" | "labels" | "no-text", "note": "why"}}}}:
+"product", a choice of Kledg (a sample day, a probe, a tolerance); "technical",
+a format, a search bound or a citation; "labels", wording or account labels;
+"no-text", a value no text Kledg follows sets. Only the constants left
+unclassified count; rules-check fails on a classified constant the scan no
+longer finds.
 
 Kledg is this repository: the .ts and .tsx files under lib/, app/ and
 components/, tests left out. The law is read from a checkout of kledghq/law
@@ -342,6 +350,7 @@ RULE_STATUSES = {
     "local": "Local",
 }
 NOT_COVERED = ("local", "parity-server")
+CONSTANT_STATUSES = ("product", "technical", "labels", "no-text")
 
 
 def test_imports():
@@ -430,7 +439,7 @@ def rule_modules():
         if not consts and not computes:
             continue
         calls = re.search(r"from\s+'@kledg/law(?:/[^']*)?'", src) is not None
-        if rel in manual:
+        if "status" in manual.get(rel, {}):
             status = manual[rel]["status"]
         elif calls:
             status = "law"
@@ -443,6 +452,25 @@ def rule_modules():
     return sorted(rows, key=lambda r: natural(r[0]))
 
 
+def classified_constants():
+    """The constants classified by hand in kledg-rules.json: {file: {name: {status, note}}}."""
+    with open(RULES_FILE, encoding="utf-8") as h:
+        manual = json.load(h)
+    out = {}
+    for rel, entry in manual.items():
+        for name, c in entry.get("constants", {}).items():
+            if c.get("status") not in CONSTANT_STATUSES:
+                sys.exit(f"kledg-rules.json: {rel} {name}: status must be one of {', '.join(CONSTANT_STATUSES)}")
+            out.setdefault(rel, {})[name] = c
+    return out
+
+
+def stale_constants(rows):
+    """Classified constants the scan no longer finds in their file."""
+    found = {rel: set(consts) for rel, _, consts, _ in rows}
+    return [f"{rel} {name}" for rel, names in classified_constants().items() for name in names if name not in found.get(rel, set())]
+
+
 def coverage():
     rows = rule_modules()
     counts = defaultdict(int)
@@ -450,7 +478,9 @@ def coverage():
         counts[status] += 1
     total = len(rows)
     done = total - sum(counts[k] for k in NOT_COVERED)
-    leftover = sum(len(c) for _, st, c, _ in rows if st == "law")
+    classified = classified_constants()
+    leftover = sum(1 for rel, st, c, _ in rows if st == "law" for n in c if n not in classified.get(rel, {}))
+    kept = sum(1 for rel, st, c, _ in rows if st == "law" for n in c if n in classified.get(rel, {}))
     out = ["# Coverage of Kledg's rules by @kledg/law", ""]
     out += [
         "Written by `python3 -I compliance/matrix.py rules` from Kledg's `lib/` (tests left",
@@ -462,10 +492,12 @@ def coverage():
         "is local. A parity test checks a local copy and does not count: client code",
         "calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).",
         "The goal is no local module. A module that imports `@kledg/law` may still hold local",
-        "constants: they are listed under it, and counted below.",
+        "constants: they are listed under it, and counted below unless `kledg-rules.json`",
+        "classifies them (product, technical, labels, no-text: their status follows them).",
         "",
         f"**{done} of {total} rule modules covered ({(100 * done // total) if total else 100} %).** "
-        f"{leftover} constants named like legal values remain in modules that call `@kledg/law`.",
+        f"{leftover} constants named like legal values remain in modules that call `@kledg/law`"
+        f" ({kept} more classified as kept).",
         "",
         "| Status | Modules |",
         "|---|---|",
@@ -479,7 +511,9 @@ def coverage():
         for rel, _, consts, note in part:
             line = f"- `{rel}`"
             if consts:
-                line += ": " + ", ".join(f"`{c}`" for c in consts[:12]) + (f" and {len(consts) - 12} more" if len(consts) > 12 else "")
+                kinds = classified.get(rel, {})
+                named = [f"`{c}` ({kinds[c]['status']}: {kinds[c]['note']})" if c in kinds else f"`{c}`" for c in consts]
+                line += ": " + ", ".join(named[:12]) + (f" and {len(named) - 12} more" if len(named) > 12 else "")
             if note:
                 line += f" ({note})"
             out.append(line)
@@ -732,6 +766,9 @@ def main():
             h.write(coverage())
         print(f"COVERAGE.md written from {KLEDG}")
     elif cmd == "rules-check":
+        stale = stale_constants(rule_modules())
+        if stale:
+            sys.exit("kledg-rules.json classifies constants the scan no longer finds: " + ", ".join(stale))
         with open(COVERAGE, encoding="utf-8") as h:
             if h.read() != coverage():
                 sys.exit("COVERAGE.md is not up to date: python3 -I compliance/matrix.py rules")
