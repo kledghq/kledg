@@ -91,7 +91,8 @@ describe('annual payroll obligations, an employer of 300 for years', () => {
     const o = of(r, 'csa')
     expect(o.applies).toBe(true)
     expect(o.amountCents).toBe(120_000_000)
-    expect(o.deadlines[0].date).toBe('2027-05-05')
+    // C. trav. art. L6242-1, VIII: paid with the DSN of the activity period of March of the next year (Travail_l6242_1.periodeDeVersement)
+    expect(o.deadlines[0]).toEqual({ date: '2027-04-05', label: 'Contribution supplémentaire à l’apprentissage de 2026 (DSN de mars 2027)' })
   })
 
   it('lists the deadlines for the calendar under rules of lib/deadlines', () => {
@@ -241,6 +242,7 @@ describe('calendar rules', () => {
     expect(ANNUAL_PAYROLL_RULES['paie-peec-2485'].summary).toContain('au plus tard le 30 avril de la deuxième année')
     expect(ANNUAL_PAYROLL_RULES['paie-oeth'].summary).toContain("L'employeur d'au moins 20 salariés")
     expect(ANNUAL_PAYROLL_RULES['paie-oeth'].summary).toContain("dans la DSN d'avril de l'année suivante")
+    expect(ANNUAL_PAYROLL_RULES['paie-csa'].summary).toContain("déclarée dans la DSN de mars de l'année suivante")
     expect(ANNUAL_PAYROLL_RULES['paie-c2p'].summary).toContain("au plus tard dans la DSN de décembre")
     expect(ANNUAL_PAYROLL_RULES['paie-c2p'].summary).toContain("jusqu'au 5 avril de l'année suivante")
   })

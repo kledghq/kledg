@@ -71,9 +71,6 @@ import { formatBp, formatEuros, formatLawDay, formatPercent } from '@/lib/utils/
 import type { PayrollAnnualFacts } from './facts'
 import type { YearHeadcount } from '../headcount'
 
-// DOCTRINE: the month of the DSN that carries the contribution supplémentaire à l'apprentissage (DSN of April of the next year, URSSAF), no article in @kledg/law.
-const CSA_DSN_MONTH = '04'
-
 export const ANNUAL_OBLIGATION_IDS = ['oeth', 'participation', 'value-sharing', 'peec', 'csa', 'foreign-worker-tax', 'c2p', 'paid-leave-fund', 'apprentice-contract'] as const
 export type AnnualObligationId = (typeof ANNUAL_OBLIGATION_IDS)[number]
 
@@ -527,11 +524,13 @@ function csa(input: AnnualPayrollInput, deadlines: AnnualPayrollDeadline[]): Ann
   const sources = sourcesOf(thresholds.sources, textSources(asOf, [['Code du travail, art. L6242-1', Travail_l6242_1]]), law.sources)
   const quota = `${reached}, au moins ${measure.threshold}\u00a0salariés depuis cinq ans, avec ${formatPercent(law.quotaPercent)} d’alternants`
   if (!law.liable) return { ...base, applies: false, reason: `${quota}${law.progressExemption ? ', en progression d’au moins 10\u00a0%' : ''}\u00a0: pas de contribution.`, sources }
-  const csaPeriod = `${y + 1}-${CSA_DSN_MONTH}`
-  const dsn = dsnOf(csaPeriod, headcount, input.paidInSameMonth)
+  // C. trav. art. L6242-1, VIII: paid with the contributions of the activity period of March of the next year.
+  const payment = Travail_l6242_1.periodeDeVersement({ dateAppreciationIn: date(asOf) })
+  const csaPeriod = payment.applicable ? isoDate(payment.periodeDActivite).slice(0, 7) : null
+  const dsn = csaPeriod ? dsnOf(csaPeriod, headcount, input.paidInSameMonth) : null
   const lines = [`Contribution de ${formatPercent(law.ratePercent)} sur ${formatEuros(law.declaredBaseCents)}\u00a0: ${formatEuros(law.declaredContributionCents)}.`]
   const dated: AnnualObligation['deadlines'] = []
-  if (dsn) {
+  if (csaPeriod && dsn) {
     const label = `Contribution supplémentaire à l’apprentissage de ${y} (${dsnName(csaPeriod)})`
     dated.push({ date: dsn.deadline, label })
     lines.push(`À déclarer dans la ${dsnName(csaPeriod)}, au plus tard le ${formatLawDay(dsn.deadline)}.`)
