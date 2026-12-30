@@ -14,6 +14,9 @@
 import { prisma } from '@/lib/prisma'
 import { addIsoDays, addIsoMonths, calendarDayOf } from '@/lib/utils/date'
 import { todayParis } from '@/lib/accounting/entry-date'
+import * as Securite_sociale_r130_1 from '@kledg/law/Securite_sociale_r130_1'
+import { date, integer, textInForce } from '@kledg/law/valeurs'
+import { quantity, quantityOf } from '@/lib/law/numbers'
 import { averageHeadcount, type ContractSpan } from '@/lib/annexe/headcount'
 import { employerHeadcountOf, type EmployerHeadcount, type YearHeadcount } from './headcount'
 
@@ -87,8 +90,9 @@ export function yearHeadcounts(data: CompanyPayrollData, from: number, to: numbe
 /**
  * The year of the employer's first hire and the headcount on the last day of its month (CSS art. L130-1, I), when
  * the contracts of Kledg show it: the first employment contract starts in `year` and the year before had no
- * employee (an average of 0, or before the company existed). Each employee counts for its working time, as R130-1,
- * II counts the month (a reading: L130-1, I says "l'effectif présent le dernier jour du mois"). Null otherwise.
+ * employee (an average of 0, or before the company existed). Each employee present counts for its part of a whole
+ * month, Securite_sociale_r130_1.partDuSalarie of @kledg/law (R130-1, II: its working time; a reading, L130-1, I
+ * says "l'effectif présent le dernier jour du mois"). Null otherwise, and when R130-1 is not in force that day.
  */
 export function firstHireOf(data: CompanyPayrollData, year: number, previous: YearHeadcount | null): { headcountAtEndOfMonth: number } | null {
   const employees = data.contracts.filter((c) => c.kind !== 'corporate_officer')
@@ -97,7 +101,10 @@ export function firstHireOf(data: CompanyPayrollData, year: number, previous: Ye
   if (Number(first.slice(0, 4)) !== year) return null
   const monthEnd = addIsoDays(addIsoMonths(`${first.slice(0, 7)}-01`, 1), -1)
   const present = employees.filter((c) => c.startDate <= monthEnd && (c.endDate === null || c.endDate >= monthEnd))
-  return { headcountAtEndOfMonth: Math.round(present.reduce((sum, c) => sum + c.workingTimeShare, 0) * 100) / 100 }
+  if (!textInForce(Securite_sociale_r130_1, monthEnd)) return null
+  const daysInMonth = integer(Number(monthEnd.slice(8, 10)), 'daysInMonth')
+  const part = (c: ContractSpan) => quantityOf(Securite_sociale_r130_1.partDuSalarie({ dateAppreciationIn: date(monthEnd), quotiteIn: quantity(c.workingTimeShare, 'workingTimeShare'), joursEmployesIn: daysInMonth, joursDuMoisIn: daysInMonth }).part)
+  return { headcountAtEndOfMonth: Math.round(present.reduce((sum, c) => sum + part(c), 0) * 100) / 100 }
 }
 
 /** The headcount of the pay of `year` (the average of the year before, or the first hire's) and the thresholds it crosses. */

@@ -15,6 +15,10 @@
     "status": "no-rule",
     "note": "loads the annex; converts a rate for display"
   },
+  "lib/annexe/schemas.ts": {
+    "status": "no-rule",
+    "note": "input schema of the annex answers; computes no legal value"
+  },
   "lib/approval/schemas.ts": {
     "status": "no-rule",
     "note": "input schema; MAX_SHARE_CATEGORIES is a form limit, the legal quorums are votes.ts's (@kledg/law)"
@@ -35,6 +39,10 @@
     "status": "not-suited",
     "note": "same 24-month practice for the first fiscal year; shareholder count is a product limit"
   },
+  "lib/companies/payment-terms.service.ts": {
+    "status": "no-rule",
+    "note": "stores the payment terms within input bounds; the caps of C. com. L441-10 are warned by lib/reports/third-parties/payment-terms.ts"
+  },
   "lib/corporate-tax/checks.ts": {
     "status": "no-rule",
     "note": "messages on figures computed elsewhere, by @kledg/law"
@@ -42,6 +50,14 @@
   "lib/corporate-tax/deadline-links.ts": {
     "status": "no-rule",
     "note": "links deadlines to the page; a pattern, no value"
+  },
+  "lib/corporate-tax/export-corporate-tax.service.tsx": {
+    "status": "no-rule",
+    "note": "writes the worksheet as a PDF or a CSV; the figures come from load-corporate-tax.service.ts"
+  },
+  "lib/corporate-tax/law-missing.ts": {
+    "status": "not-suited",
+    "note": "splits the minoration of CIBS art. L421-111 between the CO2 and pollutant tax lines, CO2 first: no text sets it (the amount due is companyBorneVehicleMinoration's)"
   },
   "lib/corporate-tax/load-corporate-tax.service.ts": {
     "status": "no-rule",
@@ -55,6 +71,26 @@
     "status": "no-rule",
     "note": "loads the facts; the rules are in engine.ts"
   },
+  "lib/e-invoicing/document.ts": {
+    "status": "no-rule",
+    "note": "types of the outbound e-invoice and the EN 16931 number formats"
+  },
+  "lib/e-invoicing/e-reporting.ts": {
+    "status": "no-rule",
+    "note": "aggregates the e-reporting data; the periods, due days and transaction categories come from law-missing.ts (@kledg/law)"
+  },
+  "lib/e-invoicing/lifecycle.ts": {
+    "status": "not-suited",
+    "note": "splits each payment over the invoice's rates in proportion of their amounts: CGI ann. II art. 242 nonies P asks the amount received by rate (Cgian2_242_nonies_p.donneesDePaiement) and sets no split; the statuses come from law-missing.ts (@kledg/law)"
+  },
+  "lib/e-invoicing/load-document.service.ts": {
+    "status": "no-rule",
+    "note": "loads the invoice for the writers; converts quantities to thousandths"
+  },
+  "lib/fees-return/rules.ts": {
+    "status": "no-rule",
+    "note": "reads the fees paid in the year from the entries (lettering, then first in, first out); the fee categories come from law-missing.ts (@kledg/law)"
+  },
   "lib/fixed-assets/create-fixed-asset.service.ts": {
     "status": "no-rule",
     "note": "stores an asset; the rules are in plan-rules.ts and depreciation-plan.ts"
@@ -62,6 +98,10 @@
   "lib/fixed-assets/depreciation-entries.ts": {
     "status": "no-rule",
     "note": "books the allowances depreciation-plan.ts computes"
+  },
+  "lib/general-expenses/load-general-expenses.service.ts": {
+    "status": "no-rule",
+    "note": "loads the worksheet; MAX_SHAREHOLDERS is a query bound"
   },
   "lib/invoices/manage-invoices.service.ts": {
     "status": "no-rule",
@@ -79,6 +119,22 @@
     "status": "no-rule",
     "note": "the VAT taken back is lostReceivableVat (provisions/rules.ts, @kledg/law); the rest is the entry's arithmetic"
   },
+  "lib/late-obligations/assess.ts": {
+    "status": "no-rule",
+    "note": "assesses the risk with the rules law.ts calls (@kledg/law); PROJECTION_DAYS are the days after today the page projects"
+  },
+  "lib/late-payments/documents.ts": {
+    "status": "no-rule",
+    "note": "writes the reminder letter; the rates and periods come from rules.ts (@kledg/law)"
+  },
+  "lib/late-payments/law-missing.ts": {
+    "status": "not-suited",
+    "note": "the ECB main refinancing rate is published by the ECB (OJEU C series), not a text held here; Ccom_l441_10.tauxPenalitesRetard takes it as input"
+  },
+  "lib/late-payments/load-late-payments.service.ts": {
+    "status": "no-rule",
+    "note": "loads the late invoices; the penalties come from rules.ts (@kledg/law)"
+  },
   "lib/lettering/rules.ts": {
     "status": "not-suited",
     "note": "which accounts are lettered is bookkeeping practice: PCG 1214-40 and 1214-46 describe the accounts, not lettering"
@@ -86,6 +142,14 @@
   "lib/liasse/get-liasse.service.ts": {
     "status": "no-rule",
     "note": "loads the liasse; converts a share percentage"
+  },
+  "lib/loans/load-loans.service.ts": {
+    "status": "no-rule",
+    "note": "loads the loans register; MAX_SHAREHOLDERS is a query bound"
+  },
+  "lib/loans/schemas.ts": {
+    "status": "no-rule",
+    "note": "input schema of the loans"
   },
   "lib/local-taxes/load-local-taxes.service.ts": {
     "status": "no-rule",
@@ -102,6 +166,14 @@
   "lib/mcp/corporate-tax-tools.ts": {
     "status": "no-rule",
     "note": "tool output in euros"
+  },
+  "lib/mcp/drafts/e-invoicing.ts": {
+    "status": "no-rule",
+    "note": "tool input in euros converted to cents"
+  },
+  "lib/mcp/drafts/small-returns.ts": {
+    "status": "no-rule",
+    "note": "tool descriptions; the base64 size bound of an upload"
   },
   "lib/mcp/full-control/chart.ts": {
     "status": "no-rule",
@@ -123,6 +195,10 @@
     "status": "no-rule",
     "note": "view formatting"
   },
+  "lib/other-taxes/schemas.ts": {
+    "status": "no-rule",
+    "note": "input schema of the vehicle and other taxes"
+  },
   "lib/payroll-tax/load-payroll-tax.service.ts": {
     "status": "no-rule",
     "note": "converts a typed percentage"
@@ -130,6 +206,50 @@
   "lib/payroll-tax/schemas.ts": {
     "status": "no-rule",
     "note": "input validation of typed percentages"
+  },
+  "lib/payroll/dsn/codes.ts": {
+    "status": "not-suited",
+    "note": "DSN codes of the cahier technique; MONTHLY_REPLACEMENT_DAYS_BEFORE_DUE is its window for a replacement (CT 1.4.3.3), no legal text; the due date is Securite_sociale_r133_14 (@kledg/law)"
+  },
+  "lib/payroll/dsn/deadline-facts.service.ts": {
+    "status": "no-rule",
+    "note": "loads the DSN months for the deadlines; MAX_MONTHS is a query bound"
+  },
+  "lib/payroll/dsn/write-dsn.ts": {
+    "status": "no-rule",
+    "note": "writes the DSN file of the cahier technique; the amounts come from the payslips (compute-payslip.ts, @kledg/law)"
+  },
+  "lib/payroll/pay-period.service.ts": {
+    "status": "no-rule",
+    "note": "workflow of the pay months; the payslips are computed by compute-payslip.ts (@kledg/law)"
+  },
+  "lib/payroll/payroll-settings.service.ts": {
+    "status": "no-rule",
+    "note": "stores the payroll settings within input bounds"
+  },
+  "lib/payroll/payslip-layout.ts": {
+    "status": "no-rule",
+    "note": "lays the payslip lines out in the order and with the labels of the model (arrêté du 25 février 2016); the amounts come from compute-payslip.ts (@kledg/law)"
+  },
+  "lib/payroll/schemas.ts": {
+    "status": "no-rule",
+    "note": "input schema of the payroll; MONTH is a month pattern"
+  },
+  "lib/pdf/templates/article-117-answer-pdf.tsx": {
+    "status": "no-rule",
+    "note": "PDF of the answer; amounts in euros for display"
+  },
+  "lib/pdf/templates/payslip-pdf.tsx": {
+    "status": "no-rule",
+    "note": "PDF of the payslip; amounts in euros for display"
+  },
+  "lib/premises/load-premises.service.ts": {
+    "status": "no-rule",
+    "note": "loads the premises; MAX_SHAREHOLDERS is a query bound"
+  },
+  "lib/premises/schemas.ts": {
+    "status": "no-rule",
+    "note": "input schema of the premises and their real-estate taxes"
   },
   "lib/provisions/doubtful-receivables.service.ts": {
     "status": "not-suited",
@@ -139,9 +259,21 @@
     "status": "not-suited",
     "note": "receipt matching scores, a product heuristic"
   },
+  "lib/registers/record-decision.service.ts": {
+    "status": "no-rule",
+    "note": "records a decision; the capital is the shares times the nominal"
+  },
+  "lib/registers/share-ledger.ts": {
+    "status": "no-rule",
+    "note": "movements and holdings of the share register; the percentages are an arithmetic split (largest remainder)"
+  },
   "lib/remuneration/load-remuneration.service.ts": {
     "status": "no-rule",
     "note": "loads the simulator inputs"
+  },
+  "lib/remuneration/schemas.ts": {
+    "status": "no-rule",
+    "note": "input schema of the simulator; MAX_CENTS is an input bound, the rules are in the modules that call @kledg/law"
   },
   "lib/reports/financial-indicators/indicators.ts": {
     "status": "not-suited",
@@ -158,6 +290,10 @@
   "lib/simple/asset-lifetimes.ts": {
     "status": "not-suited",
     "note": "usual useful lives are BOFiP (BOI-BIC-AMT-10-40-30), outside the texts held here"
+  },
+  "lib/simple/expenses-to-review.service.ts": {
+    "status": "no-rule",
+    "note": "loads the transactions to review; HISTORY_DAYS is how far back the reconciliations are read"
   },
   "lib/utils/money.ts": {
     "status": "no-rule",

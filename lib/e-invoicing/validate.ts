@@ -9,8 +9,9 @@
  * BR-G-*, BR-O-*). The checks of the reform carry an identifier of their
  * own (FR-*): the SIREN of the seller and of a French business customer
  * (CGI ann. II art. 242 nonies A, I, 1°), the cadre de facturation (8° bis),
- * the payment mentions to a professional (C. com. L441-9, I), the reference
- * of the invoice a credit note corrects.
+ * the payment mentions to a professional (C. com. L441-9, I, which
+ * Ccom_l441_9.mentionsDeReglement of @kledg/law gives), the reference of
+ * the invoice a credit note corrects.
  *
  * What is not checked: the code lists in full (only the codes Kledg
  * writes), the XML schema itself (the writers follow it, and the documents
@@ -18,6 +19,9 @@
  * the customer's platform is known: the plateforme agréée checks it).
  */
 
+import * as Ccom_l441_9 from '@kledg/law/Ccom_l441_9'
+import { date } from '@kledg/law/valeurs'
+import { heldScope } from '@/lib/law/held'
 import type { OutboundInvoice, OutboundVat, VatCategory } from './document'
 
 export interface ValidationIssue {
@@ -38,6 +42,12 @@ function vatOf(baseCents: number, rateBp: number): number {
 }
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** The payment mentions an invoice to a professional bears on its issue day (C. com. L441-9, I, Ccom_l441_9.mentionsDeReglement of @kledg/law). */
+function paymentMentions(issueDate: string) {
+  return heldScope(Ccom_l441_9, 'l’article L. 441-9 du Code de commerce', issueDate, () => Ccom_l441_9.mentionsDeReglement({ dateAppreciationIn: date(issueDate), activiteProfessionnelleIn: true, bonDeCommandeEtabliIn: false, personneMoraleIn: true, reiterationIn: false }))
+}
 
 export function validateOutbound(doc: OutboundInvoice): ValidationIssue[] {
   const issues: ValidationIssue[] = []
@@ -46,7 +56,7 @@ export function validateOutbound(doc: OutboundInvoice): ValidationIssue[] {
 
   if (!doc.specificationId) error('BR-01', 'Identifiant de spécification (BT-24) absent.')
   if (!doc.number.trim()) error('BR-02', 'La facture n’a pas de numéro : comptabilisez-la pour lui donner son numéro.')
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(doc.issueDate)) error('BR-03', 'Date de facture absente.')
+  if (!ISO_DATE.test(doc.issueDate)) error('BR-03', 'Date de facture absente.')
   if (!['380', '381', '386'].includes(doc.typeCode)) error('BR-04', 'Type de facture inconnu.')
   if (doc.currency !== 'EUR') error('BR-05', 'Kledg émet les factures en euros.')
   if (!doc.seller.name.trim()) error('BR-06', 'Nom de la société absent.')
@@ -88,13 +98,14 @@ export function validateOutbound(doc: OutboundInvoice): ValidationIssue[] {
   if (frenchBusiness && !doc.buyer.siren) error('FR-SIREN-CLIENT', 'Le SIREN du client (1°) est requis : renseignez-le sur sa fiche.')
   if (!/^[BSM][1-9]$/.test(doc.billingFramework)) error('FR-CADRE', 'La nature des opérations (8° bis, cadre de facturation BT-23) est absente.')
   const professional = doc.buyer.siren !== null || doc.buyer.vatNumber !== null
-  if (professional && t.dueCents > 0) {
-    for (const [subject, what] of [
-      ['PMT', 'l’indemnité forfaitaire pour frais de recouvrement'],
-      ['PMD', 'les pénalités de retard'],
-      ['AAB', 'les conditions d’escompte'],
+  if (professional && t.dueCents > 0 && ISO_DATE.test(doc.issueDate)) {
+    const mentions = paymentMentions(doc.issueDate)
+    for (const [subject, what, due] of [
+      ['PMT', 'l’indemnité forfaitaire pour frais de recouvrement', mentions.indemniteForfaitaire],
+      ['PMD', 'les pénalités de retard', mentions.tauxDesPenalites],
+      ['AAB', 'les conditions d’escompte', mentions.conditionsDEscompte],
     ] as const) {
-      if (!doc.notes.some((n) => n.subject === subject)) error(`FR-MENTION-${subject}`, `La facture à un professionnel mentionne ${what} (C. com. art. L441-9).`)
+      if (due && !doc.notes.some((n) => n.subject === subject)) error(`FR-MENTION-${subject}`, `La facture à un professionnel mentionne ${what} (C. com. art. L441-9).`)
     }
   }
   if (doc.typeCode === '381' && !doc.precedingInvoice) warning('FR-AVOIR', 'Un avoir mentionne la facture qu’il rectifie (BT-25) : rattachez-le à sa facture.')

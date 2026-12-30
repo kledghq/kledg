@@ -58,6 +58,7 @@ async function payOf(companyId: string, from: string, to: string, salariesBooked
 
 const balanceOf = (accounts: readonly AccountTotals[], test: (code: string) => boolean) => accounts.filter((a) => test(a.code)).reduce((sum, a) => sum + a.creditCents - a.debitCents, 0)
 /** Capitaux propres of C. trav. art. D3324-4: capital, premiums, reserves, report à nouveau and provisions réglementées, not the result of the year nor the subsidies. */
+// LAW-MISSING: C. trav. art. D3324-4 (the capitaux propres of the special participation reserve) is not in Catala; Travail_l3324_1.reserveSpeciale takes them as input
 const equityOf = (accounts: readonly AccountTotals[]) => balanceOf(accounts, (c) => (c.startsWith('10') && !c.startsWith('109')) || c.startsWith('11') || c.startsWith('14'))
 
 type Fy = { id: string; startDate: Date; endDate: Date }
