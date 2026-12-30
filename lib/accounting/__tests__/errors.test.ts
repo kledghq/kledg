@@ -5,6 +5,7 @@ import { z } from 'zod'
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }))
 
 import { logger } from '@/lib/logger'
+import { LawInputError, LawNotHeldError } from '@/lib/law/held'
 import {
   ConflictError,
   ForbiddenError,
@@ -23,6 +24,12 @@ const prismaError = (code: string) =>
   })
 
 describe('handleError', () => {
+  it('refuses a day the law holds no text for, and an input outside the text, with their message', () => {
+    const notHeld = new LawNotHeldError('la liste des États membres', '2015-06-30')
+    expect(handleError(notHeld)).toEqual({ message: notHeld.message, statusCode: 422 })
+    expect(handleError(new LawInputError('Montant hors du texte'))).toEqual({ message: 'Montant hors du texte', statusCode: 400 })
+  })
+
   it('keeps the status and message of application errors', () => {
     expect(handleError(new ValidationError('Montant invalide'))).toEqual({ message: 'Montant invalide', statusCode: 400 })
     expect(handleError(new UnauthorizedError())).toMatchObject({ statusCode: 401 })

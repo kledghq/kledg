@@ -7,6 +7,7 @@ import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
 import { date, int, textInForce } from '@kledg/law/valeurs'
 import { ZodError } from 'zod'
 import { logger } from '@/lib/logger'
+import { LawInputError, LawNotHeldError } from '@/lib/law/held'
 import { parseDatabaseGuard } from './database-guard'
 
 export class AccountingError extends Error {
@@ -198,6 +199,10 @@ export function handleError(error: unknown): { message: string; statusCode: numb
   if (error instanceof AccountingError) {
     return { message: error.message, statusCode: error.statusCode, ...(error.details && { details: error.details }) }
   }
+
+  // A day @kledg/law holds no text for, or an input outside what the text covers: the request is refused with the French message
+  if (error instanceof LawNotHeldError) return { message: error.message, statusCode: 422 }
+  if (error instanceof LawInputError) return { message: error.message, statusCode: 400 }
 
   if (isClosedFiscalYearDbError(error)) {
     return { message: CLOSED_FISCAL_YEAR_MESSAGE, statusCode: 409 }
