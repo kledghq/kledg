@@ -351,7 +351,7 @@ function columnOf(year: number, territory: PayrollTaxTerritory, rates: { base: n
     const formBase = territory === 'mainland' ? form.lineA : territory === 'guadeloupe_martinique_reunion' ? form.lineB : form.lineC
     return { A: euros(formBase), A1: euros(form.lineA1), A2: euros(form.lineA2), d0: euros(form.lineD0 + form.lineE + form.lineF), d1: euros(form.lineD1), d2: euros(form.lineD2), gross: euros(form.lineG), afterRatio: euros(form.lineI) }
   }
-  // LAW-MISSING: the lines of the 2502-SD of a millésime other than 2025 and 2026 (bases rounded, each line rounded, rapport applied), notice 2502-SD section C (payrollTax2502 holds those two; the other millésimes cannot be downloaded now, impots.gouv.fr in maintenance)
+  // LAW-MISSING: the lines of the 2502-SD of a millésime before 2024 (bases rounded, each line rounded, rapport applied), notice 2502-SD section C (payrollTax2502 holds 2024 to 2026; impots.gouv.fr serves the millésimes from 2024 only, the 2019 to 2023 files are no longer published)
   const A = roundEuro(b.base)
   const A1 = roundEuro(b.first)
   const A2 = roundEuro(b.second)

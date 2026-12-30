@@ -35,7 +35,7 @@
  * - The forms: for the years @kledg/law holds the 1329-DEF (2024 and 2025)
  *   the boxes B to E, I1, J1 and L1 are read from `liquidation` of the Cvae1329def modules,
  *   with its numbered lines 01 to 26 and box K0, and for the years it holds
- *   the relevé 1329-AC (2025 and 2026) the boxes L, M and P from
+ *   the relevé 1329-AC (2024 to 2026) the boxes L, M and P from
  *   `releveDAcompte` of the Cvae1329ac modules, with its lines 01 to 18 and box N0; the other
  *   years compose the rules of the articles above the way the forms lay
  *   them out (the 1329-DEF from `settlementOfLaw`). The 1330-CVAE-SD (2025 and 2026) is `chiffreDAffairesDeReference` of the Cvae1330 modules:
@@ -44,7 +44,7 @@
  * - Instalments (art. 1679 septies): two of 50 % of the CVAE computed on
  *   the last value added declared, when the CVAE of the year before exceeds
  *   1 500 €. `Cgi_1679_septies.acomptesCvae`. No payment for an instalment of 750 € at
- *   most: the rule is written on the forms 1329-AC-SD 2025 and 2026 (line
+ *   most: the rule is written on the forms 1329-AC-SD 2024 to 2026 (line
  *   19) and in no article; `releveDAcompte` of the Cvae1329ac modules applies it to those years,
  *   and Kledg says so for the other years. In 2025 a single instalment of
  *   the contribution complémentaire was due on 15 September (loi n°
@@ -98,11 +98,11 @@ import * as Cgi_223 from '@kledg/law/Cgi_223'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import type { CvaePeriod } from './period'
 
-// LAW-MISSING: dispense of an instalment of CVAE of 750 € at most for the years whose relevé 1329-AC @kledg/law does not hold (it holds 2025 and 2026, line 19; no article holds the rule): the other millésimes of the form cannot be downloaded now (impots.gouv.fr in maintenance)
+// LAW-MISSING: dispense of an instalment of CVAE of 750 € at most for the years whose relevé 1329-AC @kledg/law does not hold (it holds 2024 to 2026, line 19; no article holds the rule): impots.gouv.fr serves the millésimes from 2024 only, the 2019 to 2023 files are no longer published
 /**
  * No payment for an instalment of 750 € at most: "Vous êtes dispensé du
  * paiement de l'acompte si celui-ci est inférieur ou égal à 750 €" (forms
- * 1329-AC-SD 2025 and 2026, line 19). For those years the relevé of
+ * 1329-AC-SD 2024 to 2026, line 19). For those years the relevé of
  * @kledg/law (`releveDAcompte` of the Cvae1329ac modules) says so; for the others Kledg only
  * flags an instalment under this amount as not checked.
  */
@@ -323,7 +323,7 @@ function settlementOfLaw(input: SettlementFigures, wholeValueAddedExempt = false
 
 type LawSettlement = NonNullable<ReturnType<typeof settlementOfLaw>>
 
-// LAW-MISSING: the box layout of the relevé 1329-AC (F = 50 % of E less the dégrèvement, I = F - G - H) for the years @kledg/law holds no relevé of (it holds 2025 and 2026; the other millésimes cannot be downloaded now, impots.gouv.fr in maintenance); boxes B to E come from settlementOfLaw (CGI art. 1586 sexies and 1586 quater)
+// LAW-MISSING: the box layout of the relevé 1329-AC (F = 50 % of E less the dégrèvement, I = F - G - H) for the years @kledg/law holds no relevé of (it holds 2024 to 2026; impots.gouv.fr serves the millésimes from 2024 only, the 2019 to 2023 files are no longer published); boxes B to E come from settlementOfLaw (CGI art. 1586 sexies and 1586 quater)
 /** Boxes B to F as `settlementOfLaw` gives them, shared by the liquidation and the instalments. */
 function baseOfLaw(law: LawSettlement, noValueAddedCap = false): Base {
   const capCents = noValueAddedCap ? 0 : (law.capCents ?? 0)
@@ -660,7 +660,7 @@ export interface CvaeAcomptes {
   additionalTaxCents: number | null
   /** Box P: what the relevé of June asks, CVAE and taxe additionnelle. */
   totalCents: number | null
-  /** Box P of 750 € at most on a relevé @kledg/law holds (2025 and 2026): no payment (line 19 of the 1329-AC-SD). */
+  /** Box P of 750 € at most on a relevé @kledg/law holds (2024 to 2026): no payment (line 19 of the 1329-AC-SD). */
   dispensed: boolean
   /** Box P of 750 € at most in another year: the relevés of 2025 and 2026 dispense from paying, Kledg does not hold the relevé of this year. */
   dispenseNotChecked: boolean
@@ -676,7 +676,7 @@ export interface CvaeAcomptes {
   complementaryCents: number | null
   /** The day the instalment of the contribution complémentaire is due (`Loi_2025_127_62.contributionComplementaire`); null with `complementaryCents`. */
   complementaryDueOn: string | null
-  /** The relevé 1329-AC of June as @kledg/law fills it (2025 and 2026): its numbered lines 01 to 18 in whole euros (04 in percent) and box N0; null for another year. */
+  /** The relevé 1329-AC of June as @kledg/law fills it (2024 to 2026): its numbered lines 01 to 18 in whole euros (04 in percent) and box N0; null for another year. */
   form1329Ac: { millesime: number; lines: Record<string, number>; boxN0: boolean } | null
   /** The relevé of 15 September, with the adjustment of the first instalment (boxes J and K); null when the instalments cannot be computed. */
   second: CvaeSecondInstalment | null
@@ -788,7 +788,7 @@ export function cvaeAcomptes(year: number, previousCvaeCents: number | null, ref
   if (!law.acomptesDus) return { due: false, ...NO_ACOMPTE }
   const secondReference = options.secondReference ?? null
   const boxes = { noValueAddedCap: options.noValueAddedCap, exemptionsCents: options.exemptionsCents, reductionCents: options.reductionCents, additionalTaxExempt: options.additionalTaxExempt }
-  // The relevé of the year, when @kledg/law holds it (1329-AC-SD 2025 and 2026): boxes I to P, line 19 that
+  // The relevé of the year, when @kledg/law holds it (1329-AC-SD 2024 to 2026): boxes I to P, line 19 that
   // dispenses an instalment of 750 € at most, and in 2025 box O of the relevé of September, the single
   // instalment of the contribution complémentaire (L x 2 x 47,4 %, loi n° 2025-127, art. 62, V, F).
   const releveOf = (figures: CvaeReference, period: 'june' | 'september', adjustment?: { increaseCents: number; decreaseCents: number }) =>

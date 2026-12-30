@@ -336,11 +336,12 @@ describe('CVAE instalments (CGI art. 1679 septies, form 1329-AC-SD)', () => {
     expect(cvaeAcomptes(2026, e(1_600), reference(2_700_000, 1_720_000))).toEqual({ due: true, ...NONE, form1329Ac: expect.objectContaining({ millesime: 2026, boxN0: false }), eachCents: e(688), additionalTaxCents: e(64), totalCents: e(752), dispensed: false, second: same(688) })
   })
 
-  it('applies the dispense of 750 € to 2025 and 2026, the years whose relevé says it, and flags the other years', () => {
-    // Neither CGI art. 1679 septies nor another article holds the dispense: it is written on the relevés 1329-AC-SD 2025 and 2026 (line 19)
+  it('applies the dispense of 750 € to 2024 to 2026, the years whose relevé says it, and flags the other years', () => {
+    // Neither CGI art. 1679 septies nor another article holds the dispense: it is written on the relevés 1329-AC-SD 2024 to 2026 (line 19)
+    expect(cvaeAcomptes(2024, e(1_600), reference(1_800_000, 1_500_000))).toMatchObject({ dispensed: true, dispenseNotChecked: false })
     expect(cvaeAcomptes(2025, e(1_600), reference(1_800_000, 1_500_000))).toMatchObject({ dispensed: true, dispenseNotChecked: false })
     expect(cvaeAcomptes(2027, e(1_600), reference(1_800_000, 1_500_000))).toMatchObject({ totalCents: e(291), dispensed: false, dispenseNotChecked: true })
-    expect(cvaeAcomptes(2024, e(1_600), reference(1_800_000, 1_500_000))).toMatchObject({ dispensed: false, dispenseNotChecked: true })
+    expect(cvaeAcomptes(2023, e(1_600), reference(1_800_000, 1_500_000))).toMatchObject({ dispensed: false, dispenseNotChecked: true })
     expect(cvaeAcomptes(2027, e(1_600), reference(2_700_000, 1_720_000))).toMatchObject({ totalCents: e(752), dispensed: false, dispenseNotChecked: false })
   })
 
