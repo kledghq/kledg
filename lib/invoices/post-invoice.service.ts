@@ -63,7 +63,7 @@ import { isFrenchVatRateOn } from './vat-rates'
 import { accountClassIn, chartAccount, classDigit, listed } from '@/lib/accounting/pcg-labels'
 import { earlierVatDueDay, selfAssessedVatDueDay } from './reverse-charge'
 import { SELF_ASSESSED_DUE_ACCOUNTS, selfAssessedKindOf } from './self-assessed-accounts'
-import { isOssCountry, MAX_EU_VAT_RATE_BP, OSS_VAT_ACCOUNT, OSS_VAT_ACCOUNT_LABEL } from './oss'
+import { isOssCountry, MAX_EU_VAT_RATE_BP, natureOfLines, OSS_VAT_ACCOUNT, OSS_VAT_ACCOUNT_LABEL } from './oss'
 import { FOREIGN_VAT_ACCOUNT, isForeignVatCountry } from './foreign-vat'
 import { accountByRoot, accountsByCode } from './ledger-accounts'
 import { listedAccount, openedSubdivision, vatAccount } from './law-accounts'
@@ -225,12 +225,14 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
 
     // Another member state's VAT: a sale through the one-stop shop, posted to 44579; a purchase whose VAT is
     // claimed back from that state (foreign-vat.ts), posted to 4671; at that state's rates
+    // By the nature of the lines: Northern Ireland (XI) is a member state for goods only (natureOfLines), a distance sale or a purchase of goods
     const ossCountry = invoice.vatCountry
     if (ossCountry) {
-      if (invoice.direction === 'PURCHASE' && !isForeignVatCountry(ossCountry, day)) {
+      const nature = natureOfLines(invoice.lines)
+      if (invoice.direction === 'PURCHASE' && !isForeignVatCountry(ossCountry, day, nature)) {
         throw new ValidationError(`${ossCountry} n’est pas un autre État de l’Union : Kledg ne comptabilise pas cette facture avec sa TVA.`)
       }
-      if (invoice.direction === 'SALE' && !isOssCountry(ossCountry, day)) {
+      if (invoice.direction === 'SALE' && !isOssCountry(ossCountry, day, nature)) {
         throw new ValidationError(`La TVA de ${ossCountry} ne se déclare au guichet unique que sur une vente à un particulier d’un autre État de l’Union : Kledg ne comptabilise pas cette facture.`)
       }
       const outOfRange = invoice.vatBreakdown.find((row) => row.vatRateBp < 0 || row.vatRateBp > MAX_EU_VAT_RATE_BP)

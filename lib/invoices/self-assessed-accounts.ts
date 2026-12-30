@@ -33,7 +33,7 @@ import * as Pcg_1131_1 from '@kledg/law/Pcg_1131_1'
 import * as Pcg_1214_44 from '@kledg/law/Pcg_1214_44'
 import { UNIT } from '@kledg/law/valeurs'
 import { chartAccount, currentChartDay, listed, subdivisionIn, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
-import { isVatMemberState } from './oss'
+import { isVatMemberState, type OperationNature } from './oss'
 
 export type SelfAssessedKind = 'intraCommunity' | 'foreignServices' | 'domestic' | 'imports' | 'art2831'
 
@@ -77,16 +77,17 @@ export function isSelfAssessedDueCode(code: string): boolean {
 
 /**
  * Whether a supplier is established on `asOf` in another member state of
- * the law of VAT (isVatMemberState), from its intra-Community VAT number
- * (its two letters, EL for Greece) or, without one, the country of its
- * address. False when neither shows it.
+ * the law of VAT for an operation of `nature` (isVatMemberState: Northern
+ * Ireland, VAT prefix XI, for goods only), from its intra-Community VAT
+ * number (its two letters, EL for Greece) or, without one, the country of
+ * its address. False when neither shows it.
  */
-export function supplierInOtherMemberState(input: { vatNumber?: string | null; country?: string | null }, asOf: string): boolean {
+export function supplierInOtherMemberState(input: { vatNumber?: string | null; country?: string | null }, asOf: string, nature: OperationNature): boolean {
   const prefix = input.vatNumber?.replace(/\s/g, '').slice(0, 2).toUpperCase() ?? ''
   const fromVat = prefix === 'EL' ? 'GR' : prefix
-  if (/^[A-Z]{2}$/.test(fromVat) && isVatMemberState(fromVat, asOf)) return fromVat !== 'FR'
+  if (/^[A-Z]{2}$/.test(fromVat) && isVatMemberState(fromVat, asOf, nature)) return fromVat !== 'FR'
   const country = input.country?.toUpperCase() ?? null
-  return country !== null && country !== 'FR' && isVatMemberState(country, asOf)
+  return country !== null && country !== 'FR' && isVatMemberState(country, asOf, nature)
 }
 
 /**
@@ -103,5 +104,6 @@ export function selfAssessedKindOf(reverseCharge: 'INTRA_EU_ACQUISITION' | 'FORE
   if (reverseCharge === 'DOMESTIC') return 'domestic'
   // Goods located in France bought from a taxable person not established in France (CGI art. 283, 1, second paragraph): 44576, CA3 line B4
   if (reverseCharge === 'NON_ESTABLISHED_SUPPLIER') return 'art2831'
-  return supplierInOtherMemberState(supplier, asOf) ? 'intraCommunity' : 'foreignServices'
+  // A service: Northern Ireland (XI) is not a member state for it (supplierInOtherMemberState)
+  return supplierInOtherMemberState(supplier, asOf, 'SERVICES') ? 'intraCommunity' : 'foreignServices'
 }

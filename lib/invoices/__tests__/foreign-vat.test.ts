@@ -8,15 +8,21 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { euVatRefundClaimOn, euVatRefundYear, FOREIGN_VAT_ACCOUNT, foreignVatNote, isEuVatRate, isForeignVatCountry, type ForeignVatInvoice } from '../foreign-vat'
+import { euVatRefundClaimOn, euVatRefundYear, FOREIGN_VAT_ACCOUNT, foreignVatCountriesOn, foreignVatNote, isEuVatRate, isForeignVatCountry, type ForeignVatInvoice } from '../foreign-vat'
 
 const invoice = (over: Partial<ForeignVatInvoice>): ForeignVatInvoice => ({ id: 'i', number: 'H-1', supplier: 'Hotel', day: '2026-05-12', country: 'DE', baseCents: 20_000, vatCents: 1_400, creditNote: false, ...over })
 
 describe('foreign VAT', () => {
   it('takes the other member states and their rates', () => {
-    expect(isForeignVatCountry('DE', '2026-06-01')).toBe(true)
-    expect(isForeignVatCountry('FR', '2026-06-01')).toBe(false)
-    expect(isForeignVatCountry('US', '2026-06-01')).toBe(false)
+    expect(isForeignVatCountry('DE', '2026-06-01', 'SERVICES')).toBe(true)
+    expect(isForeignVatCountry('FR', '2026-06-01', 'GOODS')).toBe(false)
+    expect(isForeignVatCountry('US', '2026-06-01', 'GOODS')).toBe(false)
+    // Directive 2008/9/CE applies to Northern Ireland for goods (Protocol on Ireland and Northern Ireland art. 8 and 13)
+    expect(isForeignVatCountry('XI', '2026-06-01', 'GOODS')).toBe(true)
+    expect(isForeignVatCountry('XI', '2026-06-01', 'SERVICES')).toBe(false)
+    expect(foreignVatCountriesOn('2026-06-01', 'GOODS')).toContain('XI')
+    expect(foreignVatCountriesOn('2026-06-01', 'SERVICES')).not.toContain('XI')
+    expect(foreignVatCountriesOn('2020-12-31', 'GOODS')).toContain('GB')
     expect(isEuVatRate(2700)).toBe(true)
     expect(isEuVatRate(2800)).toBe(false)
     expect(FOREIGN_VAT_ACCOUNT.root).toBe('4671')

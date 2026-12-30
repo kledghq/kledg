@@ -95,7 +95,8 @@ export function vatRateOf(
   const matches = baseCents > 0 && withinCents(vatOnBaseCents(baseCents, rateBp), taxCents, 1)
   const mismatch = `taxe de ${taxCents / 100} € sur ${baseCents / 100} € qui ne correspond pas au taux de ${percent(rateBp)}`
   if (country && !FRENCH_VAT_COUNTRIES.has(country)) {
-    if (!isOssCountry(country, day)) return { refused: `TVA de ${country} à ${percent(rateBp)}\u00a0: pays hors de l’Union européenne, à saisir dans Kledg` }
+    // Kledg cannot tell a distance sale of goods from a service on a Stripe line (no nature mapped, the lines are imported as services): read as services, so Northern Ireland (XI) stays outside the Union here
+    if (!isOssCountry(country, day, 'SERVICES')) return { refused: `TVA de ${country} à ${percent(rateBp)}\u00a0: pays hors de l’Union européenne, à saisir dans Kledg` }
     if (rateBp <= 0 || rateBp > MAX_EU_VAT_RATE_BP) return { refused: `taux de TVA de ${percent(rateBp)} inconnu dans l’Union européenne` }
     if (!matches) return { refused: mismatch }
     return { rateBp, country }

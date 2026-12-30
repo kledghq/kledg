@@ -93,7 +93,8 @@ export function invoiceStoragePlace(asOf: string, env: Env = process.env): Invoi
     return { country, declaredBy, status: 'france', declarationRequired: france.declarePlace, message: 'Les factures sont stockées en France, par voie électronique avec un accès en ligne : rien à déclarer.', sources: france.sources }
   }
   // The storage of invoices in another member state is the one of Directive 2006/112/CE art. 245, which L102 C transposes: a reference to the member states of the law of VAT (isVatMemberState, the United Kingdom included until 2020-12-31)
-  const eu = isVatMemberState(country, asOf) ? rule(asOf, 'eu') : null
+  // Not a rule on goods: read as services, so Northern Ireland (XI) is not a member state for the storage (Protocol on Ireland and Northern Ireland art. 8 and 13)
+  const eu = isVatMemberState(country, asOf, 'SERVICES') ? rule(asOf, 'eu') : null
   if (eu?.allowed) {
     return {
       country,

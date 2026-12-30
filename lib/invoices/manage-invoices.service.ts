@@ -70,6 +70,7 @@ import { VAT_EXEMPTION_CODES, invoiceExemptionMentions, isVatExemption, type Vat
 import { zeroRatedMention, zeroRatedOperationsOf } from './zero-rated'
 import { isFrenchVatRateOn, vatRateTerritoryWarning, vatTerritoryOf } from './vat-rates'
 import { foreignVatNote, isEuVatRate, foreignVatCountriesOn } from './foreign-vat'
+import { natureOfLines } from './oss'
 import { intraEuDueDayOfMonth, REVERSE_CHARGE_KINDS, reverseChargeDefaultRateBp, reverseChargeNote, reverseChargeVatCents } from './reverse-charge'
 import { DEPOSIT_INVOICE_TYPE } from './posting-plan'
 import { ossThresholdOn } from './oss-threshold.service'
@@ -229,11 +230,14 @@ function reverseChargeData(
  * invoice, of a member state on the day of the invoice. A sale keeps the
  * column the one-stop shop import sets.
  */
-function foreignVatData(direction: InvoiceDirection, input: { reverseCharge?: string | null; typeCode?: string; issueDate: string }, country: string | null): { vatCountry: string | null } {
+function foreignVatData(direction: InvoiceDirection, input: { reverseCharge?: string | null; typeCode?: string; issueDate: string; lines: ReadonlyArray<{ nature: string }> }, country: string | null): { vatCountry: string | null } {
   if (!country) return { vatCountry: null }
   if (direction !== 'PURCHASE') throw new ValidationError('Seule une facture d’achat porte la TVA d’un autre État membre à se faire rembourser.')
-  // A member state on the day of the invoice (isVatMemberState); none before the first version of TUE art. 52 held
-  if (!foreignVatCountriesOn(input.issueDate).includes(country)) throw new ValidationError('Choisissez un autre État de l’Union européenne que la France.')
+  // A member state on the day of the invoice for the nature of its lines (isVatMemberState, natureOfLines: Northern Ireland for goods only); none before the first version of TUE art. 52 held
+  if (!foreignVatCountriesOn(input.issueDate, natureOfLines(input.lines)).includes(country)) {
+    const goodsOnly = foreignVatCountriesOn(input.issueDate, 'GOODS').includes(country)
+    throw new ValidationError(goodsOnly ? 'La TVA d’Irlande du Nord ne se demande que sur des biens\u00a0: passez toutes les lignes en biens, ou choisissez un autre État de l’Union européenne.' : 'Choisissez un autre État de l’Union européenne que la France.')
+  }
   if (input.reverseCharge) throw new ValidationError('Une facture portant la TVA d’un autre État membre n’est pas en autoliquidation : retirez l’une des deux.')
   if (input.typeCode === DEPOSIT_INVOICE_TYPE) throw new ValidationError('Kledg ne comptabilise pas une facture d’acompte portant la TVA d’un autre État membre.')
   return { vatCountry: country }

@@ -31,6 +31,10 @@ describe('invoiceStoragePlace', () => {
     expect(place.message).toContain('convention d’assistance mutuelle')
   })
 
+  it('reads Northern Ireland (XI) as outside the Union for the storage, not a rule on goods (Protocol on Ireland and Northern Ireland art. 8 and 13)', () => {
+    expect(invoiceStoragePlace(DAY, { KLEDG_DATA_COUNTRY: 'XI' })).toMatchObject({ country: 'XI', status: 'check' })
+  })
+
   it('says it does not know without configuration, and ignores a malformed country', () => {
     for (const env of [{}, { KLEDG_DATA_COUNTRY: 'France' }]) {
       const place = invoiceStoragePlace(DAY, env)

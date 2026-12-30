@@ -19,13 +19,15 @@ import { isVatMemberState } from './oss'
 
 export type ZeroRatedOperation = 'intra-eu-supply' | 'export' | 'service-outside-france'
 
-/** The zero-rated operation of a 0 % line without a recorded exemption, sold on `issueDate` to a customer outside France; 'other' for goods to a customer of another member state (isVatMemberState) without a VAT number; null otherwise. */
+/** The zero-rated operation of a 0 % line without a recorded exemption, sold on `issueDate` to a customer outside France; 'other' for goods to a customer of another member state (isVatMemberState for goods, Northern Ireland included from its VAT prefix XI) without a VAT number; null otherwise. */
 export function zeroRatedOperationOf(line: { vatRateBp: number; vatExemption: string | null; nature: string }, buyer: { country: string | null; vatNumber: string | null }, issueDate: string): ZeroRatedOperation | 'other' | null {
   if (line.vatRateBp > 0 || line.vatExemption) return null
-  const country = buyer.country ?? buyer.vatNumber?.slice(0, 2) ?? 'FR'
+  // A customer of Northern Ireland has an address in GB: its VAT prefix XI says it (Protocol on Ireland and Northern Ireland art. 8 and 13)
+  const prefix = buyer.vatNumber?.replace(/\s/g, '').slice(0, 2).toUpperCase()
+  const country = prefix === 'XI' ? 'XI' : (buyer.country ?? buyer.vatNumber?.slice(0, 2) ?? 'FR')
   if (country === 'FR') return null
   if (line.nature !== 'GOODS') return 'service-outside-france'
-  if (!isVatMemberState(country, issueDate)) return 'export'
+  if (!isVatMemberState(country, issueDate, 'GOODS')) return 'export'
   // Goods to a customer of another member state without a VAT number: not an exempt intra-Community supply
   return buyer.vatNumber ? 'intra-eu-supply' : 'other'
 }

@@ -318,7 +318,7 @@ function selfAssessmentMention(day: string): string {
  * customer are an exempt intra-Community supply, not a reverse charge.
  */
 export function customerSelfAssesses(invoice: { lines: ReadonlyArray<{ vatRateBp: number; vatExemption: string | null; nature: string }>; tiers: { vatNumber: string | null } | null }, day: string): boolean {
-  if (!invoice.tiers?.vatNumber || !supplierInOtherMemberState({ vatNumber: invoice.tiers.vatNumber }, day)) return false
+  if (!invoice.tiers?.vatNumber || !supplierInOtherMemberState({ vatNumber: invoice.tiers.vatNumber }, day, 'SERVICES')) return false
   if (!invoice.lines.some((line) => line.nature === 'SERVICES' && line.vatRateBp === 0 && !isVatExemption(line.vatExemption))) return false
   const owes = euCustomerOwesServiceVat({ vatNumber: invoice.tiers.vatNumber }, day)
   if (owes === null) throw new ValidationError(`Kledg ne connaît pas la règle du lieu des prestations de services en vigueur le ${day}.`)
