@@ -14,6 +14,7 @@ import { Amount, Field, formatDisplayDate } from '@/components/shared'
 import { euros, useJson } from '@/components/features/year-end/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import { foreignVatCountriesOn } from '@/lib/invoices/foreign-vat'
+import { memberStateLabel } from '@/lib/invoices/oss'
 import { localDateToIso } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { EU_REGISTER_LABELS, EU_REGISTER_SITUATIONS } from '@/lib/vat-returns/eu-goods-register'
@@ -164,9 +165,10 @@ export function EuGoodsRegisterCard({ companyId, canWrite, suggested }: { compan
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {foreignVatCountriesOn(draft.movedOn || localDateToIso(new Date())).map((c) => (
+                  {/* Goods: Northern Ireland included from 2021-01-01 (lib/invoices/oss.ts) */}
+                  {foreignVatCountriesOn(draft.movedOn || localDateToIso(new Date()), 'GOODS').map((c) => (
                     <SelectItem key={c} value={c}>
-                      {c}
+                      {memberStateLabel(c)}
                     </SelectItem>
                   ))}
                 </SelectContent>

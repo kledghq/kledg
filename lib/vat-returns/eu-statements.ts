@@ -107,7 +107,8 @@ const normalizeVat = (vat: string) => vat.replace(/[\s.-]/g, '').toUpperCase()
 /** The operation of art. 289 B a line is, null when it goes on no statement; 'missing-vat' for goods at 0 % to a customer without a VAT number. */
 function operationOf(invoice: EuStatementInvoice, line: EuStatementInvoice['lines'][number], day: string): EuStatementOperation | 'missing-vat' | 'no-rule' | null {
   if (invoice.vatCountry !== null || line.vatRateBp !== 0 || isVatExemption(line.vatExemption)) return null
-  if (!supplierInOtherMemberState(invoice.customer, day)) return null
+  // By the nature of the line: Northern Ireland (XI) is a member state for an intra-Community supply of goods, not for a service of the DES
+  if (!supplierInOtherMemberState(invoice.customer, day, line.nature)) return null
   if (line.nature === 'GOODS') return invoice.customer.vatNumber?.trim() ? 'intraEuSupply' : 'missing-vat'
   const owes = euCustomerOwesServiceVat(invoice.customer, day)
   if (owes === null) return 'no-rule'

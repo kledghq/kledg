@@ -33,8 +33,8 @@ export const EuGoodsMovementBodySchema = z
     counterparty: optionalText(200),
     closedOn: calendarDay('Date de fin invalide').nullish(),
   })
-  // Another member state on the day the goods move (isVatMemberState); none before the first version of TUE art. 52 held
-  .refine((body) => foreignVatCountriesOn(body.movedOn).includes(body.memberState), { error: 'Choisissez un autre État de l’Union européenne que la France.', path: ['memberState'] })
+  // Another member state on the day the goods move (isVatMemberState for goods, Northern Ireland included); none before the first version of TUE art. 52 held
+  .refine((body) => foreignVatCountriesOn(body.movedOn, 'GOODS').includes(body.memberState), { error: 'Choisissez un autre État de l’Union européenne que la France.', path: ['memberState'] })
 export type EuGoodsMovementBody = z.infer<typeof EuGoodsMovementBodySchema>
 
 export interface EuGoodsRegisterView {

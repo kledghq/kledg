@@ -87,6 +87,19 @@ describe('euStatementsOf (CGI art. 289 B)', () => {
     expect(issues).toEqual([{ invoiceId: 'novat', number: 'NOVAT', customer: 'García', reason: 'goods-without-vat-number' }])
   })
 
+  it('lists the goods to a customer of Northern Ireland (XI) from 2021-01-01, not its services (Protocol on Ireland and Northern Ireland art. 8 and 13)', () => {
+    const customer = { name: 'Belfast Ltd', vatNumber: 'XI123456789', country: 'GB' }
+    const { statements } = euStatementsOf(
+      [
+        invoice({ id: 'g', customer }),
+        invoice({ id: 's', customer, lines: [{ nature: 'SERVICES', vatRateBp: 0, vatExemption: null, baseCents: 50_000 }] }),
+      ],
+      COMPANY,
+    )
+    expect(statements.map((s) => [s.statement, s.month])).toEqual([['goods', '2026-03']])
+    expect(statements[0].customers).toEqual([{ vatNumber: 'XI123456789', name: 'Belfast Ltd', amountCents: 100_000, invoices: ['G'] }])
+  })
+
   it('gives the fines of CGI art. 1788 A, 1 and 2 for a statement filed late or with omissions', () => {
     expect(euStatementFines('2026-03-31')).toMatchObject({ lateCents: 75_000, lateAfterNoticeCents: 150_000, perOmissionCents: 1_500, omissionsCapCents: 150_000 })
   })

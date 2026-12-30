@@ -26,6 +26,7 @@ const RATES = new Map(
     taxRate('txr_de19', 19, 'DE'),
     taxRate('txr_fi255', 25.5, 'FI'),
     taxRate('txr_gb20', 20, 'GB'),
+    taxRate('txr_xi20', 20, 'XI'),
     taxRate('txr_manual20', 20, null, null),
     taxRate('txr_us', 8.875, 'US', 'sales_tax'),
   ].map((rate) => [rate.id, rate]),
@@ -98,6 +99,8 @@ describe('vatRateOf', () => {
 
   it('refuses the VAT of a country outside the Union, and another state’s tax that does not match its rate', () => {
     expect(vatRateOf(25000, 5000, RATES.get('txr_gb20')!, 'GB', '2026-06-01')).toMatchObject({ refused: expect.stringContaining('hors de l’Union') })
+    // Kledg cannot tell goods from services on a Stripe line: read as services, Northern Ireland (XI) stays outside
+    expect(vatRateOf(25000, 5000, RATES.get('txr_xi20')!, 'GB', '2026-06-01')).toMatchObject({ refused: expect.stringContaining('hors de l’Union') })
     expect(vatRateOf(10000, 2000, RATES.get('txr_de19')!, 'DE', '2026-06-01')).toMatchObject({ refused: expect.stringContaining('ne correspond pas') })
     expect(vatRateOf(10000, 3000, taxRate('txr_x', 30, 'DE'), 'DE', '2026-06-01')).toMatchObject({ refused: expect.stringContaining('inconnu dans l’Union') })
   })

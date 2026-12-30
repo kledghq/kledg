@@ -21,6 +21,7 @@ import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate, frenchVatRatesBp, parseQuantity } from '@/lib/invoices/amounts'
 import { REVERSE_CHARGE_KINDS, REVERSE_CHARGE_LABELS, reverseChargeDefaultRateBp } from '@/lib/invoices/reverse-charge'
 import { foreignVatCountriesOn } from '@/lib/invoices/foreign-vat'
+import { memberStateLabel } from '@/lib/invoices/oss'
 import { localDateToIso } from '@/lib/utils/date'
 import { formatLawDay } from '@/lib/utils/law-format'
 import * as Ordonnance_2025_1247_49 from '@kledg/law/Ordonnance_2025_1247_49'
@@ -637,10 +638,10 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value={NO_FOREIGN_VAT}>Non, TVA française ou sans TVA</SelectItem>
-                        {/* The member states whose VAT a purchase may bear on its day: all of the Union but France (lib/invoices/foreign-vat.ts) */}
-                        {foreignVatCountriesOn(issueDateChoice).map((country) => (
+                        {/* The member states whose VAT a purchase may bear on its day: all of the Union but France (lib/invoices/foreign-vat.ts); for goods, the wider list (Northern Ireland included), the server checks the nature of the lines */}
+                        {foreignVatCountriesOn(issueDateChoice, 'GOODS').map((country) => (
                           <SelectItem key={country} value={country}>
-                            {country}
+                            {memberStateLabel(country)}
                           </SelectItem>
                         ))}
                       </SelectContent>

@@ -35,6 +35,12 @@ describe('payload of a Qonto client invoice (GAPS 148)', () => {
     // Goods to a customer of another member state without a VAT number, or to a French customer: none
     expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: null, address: { country: 'DE' } } }, '2026-06-01')).toEqual([])
     expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 2000, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: null, address: { country: 'FR' } } }, '2026-06-01')).toEqual([])
+
+    // A customer of Northern Ireland (address in GB, VAT prefix XI): an intra-Community supply of goods from 2021-01-01 (Protocol on Ireland and Northern Ireland art. 8 and 13), an export without the XI number
+    const xi = { vatNumber: 'XI123456789', address: { country: 'GB' } }
+    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'GOODS' }], tiers: xi }, '2026-06-01')).toEqual(['intra-eu-supply'])
+    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: 'GB123456789', address: { country: 'GB' } } }, '2026-06-01')).toEqual(['export'])
+    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'SERVICES' }], tiers: xi }, '2026-06-01')).toEqual(['service-outside-france'])
   })
 
   it('gives the legal basis and the mention of an exempt line', () => {
