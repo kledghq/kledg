@@ -18,20 +18,20 @@ fails when a `calls` row's file no longer imports the function named.
 - **not-suited**: doctrine that cannot be quoted, or a judgment call.
 - **no-rule**: a product choice or a UI limit that looks like a legal value.
 
-**1192 rules: 1007 call `@kledg/law`.**
+**1192 rules: 1009 call `@kledg/law`.**
 
 | Domain | Calls @kledg/law | Partly calls | @kledg/law has it, unused | Missing in @kledg/law | Not suited | No rule | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Accounting (PCG)](#accounting-pcg) | 152 | 0 | 0 | 0 | 31 | 20 | 203 |
 | [Bookkeeping and FEC](#bookkeeping-and-fec) | 52 | 0 | 0 | 0 | 9 | 6 | 67 |
-| [VAT](#vat) | 187 | 0 | 0 | 1 | 26 | 11 | 225 |
+| [VAT](#vat) | 188 | 0 | 0 | 0 | 26 | 11 | 225 |
 | [Corporate tax](#corporate-tax) | 152 | 0 | 0 | 0 | 18 | 3 | 173 |
 | [Local taxes](#local-taxes) | 68 | 0 | 0 | 0 | 5 | 1 | 74 |
 | [Forms](#forms) | 101 | 1 | 0 | 0 | 13 | 5 | 120 |
 | [Company law](#company-law) | 109 | 3 | 0 | 0 | 4 | 4 | 120 |
-| [Remuneration and payroll](#remuneration-and-payroll) | 126 | 0 | 0 | 1 | 5 | 3 | 135 |
+| [Remuneration and payroll](#remuneration-and-payroll) | 127 | 0 | 0 | 0 | 5 | 3 | 135 |
 | [Other](#other) | 60 | 0 | 0 | 0 | 11 | 4 | 75 |
-| **Total** | **1007** | **4** | **0** | **2** | **122** | **57** | **1192** |
+| **Total** | **1009** | **4** | **0** | **0** | **122** | **57** | **1192** |
 
 ## Differences from the text
 
@@ -560,7 +560,7 @@ Where Kledg's value or logic differs from the text in force ("suspect": not sett
 | VAT-222 | `components/features/companies/tax-regime-history.tsx:204` `vatExemptReasons (hospitalisation)` | Hospitalisation and care in a health establishment exempt from VAT | CGI art. 261, 4, 1° bis; CIBS art. L213-96 | calls | `Ordonnance_2025_1247_49.exonerationDuMotif` | motif SoinsEnEtablissementDeSante (private establishment holding the authorisation, therapeutic aim: PRODUCT, picking the ground says so); provision CGI 261, 4, 1° bis until 2026, CIBS L213-96, 1° from 2027 |
 | VAT-223 | `components/features/companies/tax-regime-history.tsx:141` `vatExemptReasons (non-profit)` | Non-profit organisations exempt from VAT | CGI art. 261, 7 | not-suited |  | PRODUCT: a SASU shares its profits and cannot meet the disinterested management; kept as a stored reason with no provision |
 | VAT-224 | `lib/e-invoicing/validate.ts:102` `validateOutbound (FR-MENTION-PMT, PMD, AAB)` | An e-invoice to a professional customer carries the fixed recovery indemnity, the late payment penalties and the discount terms | C. com. art. L441-9, I | calls | `Ccom_l441_9.mentionsDeReglement` | which of the three mentions are due on the issue day; the BT and notes they go in are EN 16931's |
-| VAT-225 | `lib/e-invoicing/load-e-invoicing.service.ts:52` `loadEInvoicing (revenueCents)` | The revenue of a fiscal year other than twelve months is brought to twelve months for the size category of the reform | Décret n° 2008-1354, art. 2 ("calculées sur une base annuelle") | missing |  | Decret_2008_1354_3.categorieDEntreprise takes the annual revenue as input; article 2 (annual basis, last fiscal year closed) is to write |
+| VAT-225 | `lib/e-invoicing/load-e-invoicing.service.ts:53` `annualFigures` | The revenue of a fiscal year other than twelve months is brought to twelve months for the size category of the reform | Décret n° 2008-1354, art. 2 ("calculées sur une base annuelle") | calls | `Decret_2008_1354_3.categorieDeLExercice` | dureeEnMois and chiffreDAffairesAnnuel (0.74.0) on the raw figures of the reference year, read on its closing day; the category stays eInvoicingCategory's |
 | VAT-226 | `lib/e-invoicing/lifecycle.ts:70` `derivedReceipts` | A payment of an invoice is split over its services by rate in proportion of their amounts with VAT, the goods part dropped | CGI ann. II art. 242 nonies P, I, 3° and 4° | not-suited | `Cgian2_242_nonies_p.donneesDePaiement` | the text asks the amount received by rate and sets no split: the proportional split is Kledg's reading |
 | VAT-227 | `lib/vat-returns/instalments.service.ts:95` `noticeMonths, instalmentsPaidBefore` | Months of the 3514 notices of the réel simplifié (July and December; April, July, October and December before 2015) | CGI art. 287, 3 | calls | `Cgi_287.texteApplicableRegimeSimplifie`, `Cgi_287.acomptesRegimeSimplifie` | moisAcompte of acomptesRegimeSimplifie on 1 January of the year; none when no simplified regime is held |
 
@@ -1207,7 +1207,7 @@ Where Kledg's value or logic differs from the text in force ("suspect": not sett
 | PAY-130 | `lib/payroll/collective-agreement.ts:15` `computePayslip` | Conventional dismissal indemnity compared with the legal one, the higher applying (IDCC 1486) | IDCC 1486, CCN 1987 art. 18 and 19, CCN 2021 art. 4.5; C. trav. art. L1234-9, R1234-2, R1234-4 (not cited) | calls | `Idcc1486_ccn_4_5.indemniteDuJour` | called for IDCC 1486, 1979 and 2216 from the payslip and end of contract |
 | PAY-131 | `lib/payroll/collective-agreement.ts:18` `computePayslip` | Yearly pay floor of the IDCC 1486 working-time arrangements: réalisation de missions (115 % of the minimum and the plafond de la sécurité sociale), forfait annuel en jours (120 %, 122 % at position 2.3) | IDCC 1486, accord du 22 juin 1999, chap. II, art. 3 and 4.4 (not cited) | calls | `Idcc1486_duree_travail_3_1.plancherDuJour`, `Idcc1486_duree_travail_4_4.plancherForfaitJours` | called for IDCC 1486, 1979 and 2216 from the payslip and end of contract |
 | PAY-132 | `lib/payroll/headcount.service.ts:97` `firstHireOf` | The headcount on the last day of the month of the first hire counts each employee present for its working time | CSS art. L130-1, I; R130-1, II | calls | `Securite_sociale_r130_1.partDuSalarie` | each present employee's part of a whole month; counting the working time on the last day is a reading of L130-1, I |
-| PAY-133 | `lib/payroll/annual/annual.service.ts:62` `equityOf` | Capitaux propres of the special participation reserve: capital, premiums, reserves, report à nouveau and provisions réglementées (accounts 10 except 109, 11, 14) | C. trav. art. D3324-4 | missing |  | Travail_l3324_1.reserveSpeciale takes the capitaux propres as input; D3324-4 (what they hold, read on the PCG accounts) is to write |
+| PAY-133 | `lib/payroll/annual/annual.service.ts:93` `participationEquity` | Capitaux propres of the special participation reserve: capital, premiums, reserves, report à nouveau and provisions réglementées (accounts 101, 104, 105 to 107, 11, 14; 108 for an EI), capital changes weighted by days, quarter-end current accounts of a partnership | C. trav. art. D3324-4 | calls | `Travail_d3324_4.capitauxPropres` | capitauxPropresRetenus (0.74.0) goes to Travail_l3324_1.reserveSpeciale; provisions that bore the tax, assets abroad and long debts passed as 0, 105 and 107 kept in the reserves (GAPS 309) |
 | PAY-134 | `lib/remuneration/rules.ts:66` `assietteUniqueFirstDay` | First period of the assiette unique of the self-employed: the periods from 1 January 2025; an earlier year is simulated with the rules of that day | Loi n° 2023-1250 art. 18, VII; CSS art. L136-3 | calls | `Securite_sociale_l136_3.premierePeriodeAbattement` | premierJour (0.73.0), read on 1 January of the year, or on the first day of the version of L136-3 that brings it |
 | PAY-135 | `lib/payroll/annual/rules.ts:74` `ANNUAL_PAYROLL_RULES (paie-peec-2485, paie-csa)` | Calendar summaries: the 2 % cotisation when the PEEC is not invested, the DSN of March that pays the contribution supplémentaire à l'apprentissage | CCH art. L313-4; C. trav. art. L6242-1, VIII | calls | `Construction_et_de_l_habitation_l313_4.cotisation`, `Travail_l6242_1.periodeDeVersement` | taux and periodeDActivite (0.73.0) on the sample day of the summaries |
 

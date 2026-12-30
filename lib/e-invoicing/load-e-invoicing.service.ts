@@ -9,7 +9,6 @@ import { NotFoundError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { isTurnoverAccount } from '@/lib/approval/get-approval.service'
-import { fiscalYearMonths } from '@/lib/approval/size'
 import { loadYearBalances } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { generateBalanceSheet } from '@/lib/reports/balance-sheet/generate-balance-sheet.service'
@@ -28,6 +27,9 @@ import { legalMentions, legalMentionsInputOf, type MentionField } from '@/lib/le
 const IDENTITY_FIELDS: ReadonlySet<MentionField> = new Set(['legalType', 'shareCapital', 'rcsCity'])
 import { EInvoicingSettingsSchema, parseEInvoicingSettings, type EInvoicingSettings } from './settings'
 import type { TextSource } from '@/lib/law/text-source'
+import { heldScope, LawNotHeldError } from '@/lib/law/held'
+import * as Decret200813543 from '@kledg/law/Decret_2008_1354_3'
+import { cents, date, decimal, int, money } from '@kledg/law/valeurs'
 
 const day = (d: Date) => calendarDayOf(d) as string
 
@@ -39,6 +41,31 @@ const MENTION_WHEN: Record<ReformMentionId, string> = {
   debitsOption: 'Prestataire ayant opté pour les débits.',
 }
 
+/**
+ * The length in months and the chiffre d'affaires annuel of the reference
+ * fiscal year, from Decret_2008_1354_3.categorieDeLExercice (décret
+ * n° 2008-1354, art. 2: the data of the last fiscal year closed "sont
+ * calculées sur une base annuelle"), read on its closing day on the raw
+ * revenue of the year. The category itself is eInvoicingCategory's, which
+ * reads an unknown headcount the prudent way: the headcount given here
+ * (0 when unknown) only feeds the category this call also returns, unused.
+ */
+export function annualFigures(year: { start: string; end: string; revenueCents: number; totalAssetsCents: number; employees: number | null }): { months: number; revenueCents: number } {
+  const law = heldScope(
+    Decret200813543,
+    'le décret n° 2008-1354, art. 2 et 3',
+    year.end,
+    () =>
+      Decret200813543.categorieDeLExercice({
+        dateAppreciationIn: date(year.end),
+        effectifIn: decimal(String(year.employees ?? 0)),
+        exerciceIn: { debut: date(year.start), fin: date(year.end), chiffreDAffaires: money(year.revenueCents, 'revenueCents'), totalDeBilan: money(year.totalAssetsCents, 'totalAssetsCents') },
+      }),
+  )
+  if (!law.applicable) throw new LawNotHeldError('le décret n° 2008-1354, art. 2 et 3', year.end)
+  return { months: int(law.dureeEnMois), revenueCents: cents(law.chiffreDAffairesAnnuel) }
+}
+
 async function referenceFigures(companyId: string, headcount: number | null, today: string): Promise<{ figures: CategoryFigures; year: { id: string; start: string; end: string; revenueCents: number; totalAssetsCents: number; months: number } } | null> {
   const years = await prisma.fiscalYear.findMany({ where: { companyId }, select: { id: true, startDate: true, endDate: true } })
   const fy = pickReferenceYear(years, today)
@@ -46,12 +73,9 @@ async function referenceFigures(companyId: string, headcount: number | null, tod
   const rows = await loadYearBalances(prisma, companyId, fy.id, { excludeJournalCodes: [CLOSING_JOURNAL.code] })
   const end = day(fy.endDate)
   const revenue = rows.filter((r) => isTurnoverAccount(r.code, end)).reduce((s, r) => s + r.creditCents - r.debitCents, 0)
-  const months = fiscalYearMonths(day(fy.startDate), end)
-  // Chiffre d'affaires annuel: brought to twelve months (décret 2008-1354, art. 2: the data "sont calculées sur une base annuelle")
-  // LAW-MISSING: décret 2008-1354 art. 2 (annual basis of the data of the last fiscal year) is not in Catala; Decret_2008_1354_3.categorieDEntreprise takes the annual figure as input
-  const revenueCents = Math.round((revenue * 12) / months)
   const sheet = await generateBalanceSheet(companyId, fy.id, 'complete')
   const totalAssetsCents = toCents(sheet.actifTotal) ?? 0
+  const { months, revenueCents } = annualFigures({ start: day(fy.startDate), end, revenueCents: revenue, totalAssetsCents, employees: headcount })
   return { figures: { employees: headcount, revenueCents, totalAssetsCents }, year: { id: fy.id, start: day(fy.startDate), end, revenueCents, totalAssetsCents, months } }
 }
 
